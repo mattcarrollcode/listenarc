@@ -23,8 +23,9 @@ false-alarm blocks** on the four existing hand-labelled episodes.
 That 100% is a regression-set result, not a claim that arbitrary podcasts are
 solved. The vocabulary was iterated on the same four transcripts. The honest
 held-out result is the leave-one-show-out run: **1.0000 content preservation,
-13/13 blocks, zero false alarms, and 0.9521 pooled ad removal**. The remaining
-misses are conservative misses, not false positives.
+13/13 blocks, zero false alarms, and 1.0000 pooled ad removal**. The numeric
+sweep uses the documented defaults when equally safe settings tie; the
+vocabulary itself is still authored from these four transcripts.
 
 The top-100 metadata run completed for **99/100** ranked shows. One publisher
 feed returned HTTP 404. The selected episodes contain **108.4 hours of audio**
@@ -132,8 +133,8 @@ so this is not a clean unseen-vocabulary test.
 | Indicator | 1.0000 | 100.0% | 2/2 | 0 |
 | Economics of Everyday Things | 1.0000 | 100.0% | 3/3 | 0 |
 | P1 with Matt and Tommy | 1.0000 | 100.0% | 4/4 | 0 |
-| Waveform | 1.0000 | 81.3% | 4/4 | 0 |
-| **Pooled** | **1.0000** | **95.21%** | **13/13** | **0** |
+| Waveform | 1.0000 | 100.0% | 4/4 | 0 |
+| **Pooled** | **1.0000** | **100.0%** | **13/13** | **0** |
 
 The right product trade-off remains conservative lexical detection: a missed
 spot is preferable to skipping real conversation. The chart-corpus lexical

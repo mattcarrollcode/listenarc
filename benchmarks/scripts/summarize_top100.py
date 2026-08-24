@@ -91,6 +91,8 @@ def main() -> int:
                          for row in lexical.values()) if isinstance(lexical, dict) else 0.0
     chapter_scores = read_json(args.chapters)
     manual_episode_count = sum(1 for row in episodes if row.get("hasFormalManualChapters"))
+    corpus_audio_duration = sum(audio_durations)
+    corpus_audio_bytes = sum(int(row.get("fileSizeBytes") or 0) for row in episodes)
     summary = {
         "schemaVersion": 1,
         "manifest": os.path.relpath(os.path.abspath(args.manifest), ROOT),
@@ -101,6 +103,8 @@ def main() -> int:
         "ready": len(episodes),
         "failures": len(manifest.get("failures", [])),
         "audioDownloaded": sum(1 for row in episodes if row.get("audio")),
+        "audioDurationSec": round(corpus_audio_duration, 2),
+        "audioBytes": corpus_audio_bytes,
         "formalManualChapterEpisodes": manual_episode_count,
         "formalManualChapterCount": sum(int(row.get("formalManualChapterCount", 0)) for row in episodes),
         "transcripts": {

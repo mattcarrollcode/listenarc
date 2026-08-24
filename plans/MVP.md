@@ -32,6 +32,8 @@ Only 2 of 99 chart shows publish chapter metadata, so generated chapters are the
 - Lock screen, Control Centre, AirPods controls
 - **Playlists** and a play queue
 - **Automatic ad skipping**, with visible segments and undo
+- **Ad annotation and correction** — mark missed ads, remove false ones, adjust boundaries
+- **Annotation export** from Settings, so real listening becomes training data
 - On-device transcription and chapter generation
 - Background downloads and background processing
 - Settings: skip on/off, default and per-show speed, download and storage policy
@@ -97,16 +99,89 @@ CarPlay, Apple Watch, Siri and App Intents, widgets, cross-device sync, transcri
                                       // localPath?, playPosition, isPlayed
                                       // processingState, transcriptPath?
 @Model final class AdSegment {        // start, end, confidence, evidence,
-                                      // userOverride: .none/.notAnAd/.isAnAd
+                                      // source: .detector/.user
+                                      // userOverride: .none/.notAnAd/.adjusted
+@Model final class Annotation {       // episode, start, end, type, category,
+                                      // source: .quickMark/.transcriptSelection,
+                                      // needsReview, createdAt, detectorVersion
+@Model final class PassiveSignal {    // episode, kind, at, createdAt
 @Model final class Chapter {          // start, title
 @Model final class Playlist {         // name, ordered episodes, rules?
 ```
+
+**Keep `AdSegment` and `Annotation` separate.** The detector's output is regenerated whenever the parser version changes; the user's annotations must survive that untouched, because they're ground truth and the detector isn't. Storing a correction as a mutation of a prediction would lose the label the next time we reprocess.
 
 `AdSegment.evidence` carries the matched phrases straight from the detector. Surfacing *why* something was skipped is what makes the feature debuggable by us and trustworthy for you.
 
 ---
 
-## 5. Milestones
+## 5. Annotation and export
+
+This is the data flywheel. The detector's remaining 4.8% recall gap lives in ads that don't announce themselves, and the only way to find those at scale is real listening on real subscriptions. Every correction is a labelled example.
+
+### The design decision that makes this work: annotate on the transcript, not the timeline
+
+Dragging time handles on a phone is fiddly and imprecise, and it produces annotations at a granularity the parser can't use. But we already have a timestamped transcript, and **the parser operates on transcript segments** — so let the user select *transcript lines*.
+
+Tapping the first and last line of an ad is fast, accurate, and lands the annotation exactly on the boundary the parser reasons about. A dragged timestamp of `142.7s` has to be mapped back onto a segment anyway; a selected line already is one. Time handles stay available as a fallback for episodes without a transcript yet.
+
+### Three annotation actions
+
+| Action | When | Interaction |
+|---|---|---|
+| **Mark as ad** | Detector missed it (false negative) | Select transcript lines → *Mark as ad* |
+| **Not an ad** | Detector was wrong (false positive) | *Undo* on the skip toast, or *Not an ad* on the segment |
+| **Adjust** | Right ad, wrong edges | Drag the selection to extend or shorten |
+
+Deleting an annotation restores the detector's original prediction, so a mis-tap is never destructive.
+
+### Two capture modes, because listening and editing are different situations
+
+**In the moment** — while playing, often in a pocket or a car. Two controls only: *that was an ad* and *that wasn't an ad*. The first drops a marker at the playhead and flags it **needs review**; it does not attempt precise boundaries, because the user isn't looking at the screen. Available on the lock screen.
+
+**Sitting down** — the episode's annotation view, with the transcript, detector predictions inline, and each prediction's matched evidence phrases shown. Rough markers from listening appear here for refinement. Seeing *why* the detector fired is what makes disagreeing with it possible.
+
+### Passive signals
+
+Two behaviours are free labels, captured locally and included in the export, clearly marked as weak:
+
+- **Scrubbing back right after a skip** — the skip was probably wrong.
+- **Manually skipping forward through a span we didn't flag** — probably a missed ad.
+
+Both are noisy and neither ever triggers a skip on its own. They're hypotheses for us to review, not decisions. Disclosed in Settings, with an off switch.
+
+### Export
+
+**Settings → Export annotation data**, producing a JSONL file via the share sheet.
+
+**Export at episode granularity, not annotation granularity.** A file of only corrections tells us what we got wrong and nothing about what we got right, which makes it a bug list rather than an evaluation set. So exporting an annotated episode includes *every* detector prediction for it, annotated or not — true positives, false positives, misses, and untouched correct spans together. That is what lets us measure whether a parser change actually improved things instead of just moving errors around.
+
+```jsonl
+{"schema":1,"episode":{"show":"…","feedURL":"…","guid":"…","title":"…",
+   "duration":4974.9,"format_hint":"conversational"},
+ "detector":{"version":"lexical-v2","app":"0.3.1"},
+ "predictions":[{"start":42.1,"end":118.4,"evidence":["this message comes from",
+   "dot com slash"],"user":"confirmed"}],
+ "annotations":[{"start":2210.0,"end":2287.5,"type":"missed_ad",
+   "source":"transcript_selection","category":"host_read","confidence":"certain"}],
+ "passive":[{"kind":"scrub_back_after_skip","at":118.4}],
+ "transcript":[{"start":41.0,"end":44.2,"text":"…"}]}
+```
+
+**The transcript excerpts are the essential part.** Timestamps alone cannot improve a *lexical* parser — we need the words that should have matched. Export windows of transcript around each prediction and annotation (at least the parser's own context: `LOOKAHEAD=16` segments and a 60s evidence radius), not the whole episode.
+
+### Privacy
+
+This is the first thing in the app that sends data anywhere, so it has to be handled carefully or it undermines the core promise.
+
+- **User-initiated only.** No automatic upload, no background sync, no telemetry. The app has no network destination of ours.
+- **Show what's in it.** A preview before sharing — episode count, annotation count, and the fact that transcript excerpts are included.
+- **Per-episode opt-out**, and a way to clear all annotation data.
+- The promise in `PLAN.md` R6 is that nothing leaves the device *on its own*. A file the user deliberately exports and hands over is not a violation, but the distinction only holds if the app never blurs it.
+
+---
+
+## 6. Milestones
 
 Each is independently runnable. Ship to the device at every step.
 
@@ -121,16 +196,16 @@ Podcast Index search and subscribe. Show and episode browsing with artwork. Back
 Wrap `SpeechAnalyzer` as a service. **Port the lexical detector, with the golden test.** Concurrent download-and-transcribe, front-to-back, resumable. Playback skips segments; the scrubber marks them; a *skipped 62s · undo* toast appears; the head-start gate shows *checking for ads…* on unprocessed episodes. Processing state visible in the UI.
 **Done when:** you play a fresh episode and don't hear the pre-roll.
 
-### M3 · Living in it (~1 week)
-Playlists and queue with drag-to-reorder. Per-show speed. Chapter generation with a reduce pass and ad exclusion; chapter list with tap-to-seek. The two correction gestures, applied locally. Settings. Empty states, errors, offline behaviour.
-**Done when:** you've used it for a week and the complaints are about features, not bugs.
+### M3 · Living in it (~1.5 weeks)
+Playlists and queue with drag-to-reorder. Per-show speed. Chapter generation with a reduce pass and ad exclusion; chapter list with tap-to-seek. **Annotation and export (§5)**: in-the-moment gestures, the transcript-selection annotation view, passive signals, JSONL export. Settings. Empty states, errors, offline behaviour.
+**Done when:** you've used it for a week, the complaints are about features rather than bugs, and you can hand over an export.
 
 ### M4 · Iterate
 Driven by what M3 turns up.
 
 ---
 
-## 6. Risks
+## 7. Risks
 
 | Risk | Why it bites | Mitigation |
 |---|---|---|
@@ -140,11 +215,13 @@ Driven by what M3 turns up.
 | **Head-start feels broken** | Users abandon a spinner | ~3s for two minutes of audio at measured speed. Show progress, allow play-anyway |
 | **Feed parsing** | Real RSS is malformed in endless ways | Never crash on a bad feed; log and skip. AntennaPod's issue tracker is the reference |
 | **SwiftData migration** | Deferred cost, not avoided | Trigger recorded in §3 |
+| **Annotation feels like homework** | If correcting is tedious nobody does it, and the flywheel never spins | Two taps in the moment; refinement strictly optional; never prompt or nag |
+| **Export leaks more than expected** | It contains transcript excerpts of copyrighted audio | User-initiated only, preview before sharing, export windows rather than whole transcripts |
 | **Detection on unseen shows** | v2's vocabulary was iterated on four transcripts | Held-out numbers are good but the sample is small; your real subscriptions are the next test set — log misses |
 
 ---
 
-## 7. What "usable" means
+## 8. What "usable" means
 
 Concretely, so we can tell whether M3 is done:
 
@@ -160,9 +237,11 @@ Concretely, so we can tell whether M3 is done:
 
 ---
 
-## 8. Open questions
+## 9. Open questions
 
 1. **Auto-skip by default, or confirm-first?** Leaning auto-skip with undo — measured precision makes this defensible — but you'll know within a day of real use. (`PLAN.md` §8.5)
 2. **Chapters in the MVP, or M4?** They work already and only need a reduce pass, but they're not why you'd switch apps. Suggest M3, cut without regret if M2 runs long.
 3. **Processing policy** — every downloaded episode, or only queued ones? Every episode is simpler and the measured cost is low, but it burns battery on things you never play. Start with queued-only plus a "process all" toggle.
-4. **Where do misses get logged** so your real listening becomes the next evaluation corpus? Even a local JSON we pull off the device would work, and it's the cheapest path to a bigger test set.
+4. ~~Where do misses get logged?~~ **Answered — §5.** Real listening becomes the corpus.
+5. **Should annotation ask for a category** (host-read / programmatic / promo / self-promo)? It's valuable for a future model and useless to the lexical parser, and every extra tap costs completion rate. Suggest: optional, never blocking, defaulted from the detector's own guess.
+6. **How much transcript context to export?** At minimum the parser's own window (16 segments, 60s evidence radius). More context is more useful to a future encoder model and a larger privacy surface. Suggest starting at ±60s and revisiting once we see real exports.

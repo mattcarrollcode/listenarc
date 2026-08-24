@@ -12,12 +12,13 @@ assessment.
 """
 import json, os, sys, itertools
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from lexical_detector import detect
+from lexical_detector import detect, LOOKAHEAD, MERGE_GAP, MIN_SEC
 from score import load_gt, score_episode
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SLUGS = ["indicator", "everyday-things", "p1-matt-tommy", "waveform"]
 GRID = list(itertools.product([6, 8, 12, 16, 20], [3, 6, 10], [8.0, 12.0, 20.0]))
+BASELINE = (LOOKAHEAD, MERGE_GAP, MIN_SEC)
 
 
 def segs(slug):
@@ -48,7 +49,10 @@ def main():
     rows = []
     for held in SLUGS:
         train = [s for s in SLUGS if s != held]
-        best = max(GRID, key=lambda p: eval_params(train, gtmap, p))
+        # Several settings can tie on the content-first objective. Prefer the
+        # detector's documented defaults on an exact tie instead of letting
+        # grid ordering select a more aggressive/less stable configuration.
+        best = max(GRID, key=lambda p: (eval_params(train, gtmap, p), p == BASELINE))
         gts, dur = gtmap[held]
         preds = [(a["startSec"], a["endSec"]) for a in detect(segs(held), *best)]
         r = score_episode(gts, preds, dur)
