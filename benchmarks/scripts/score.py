@@ -80,7 +80,8 @@ def score_episode(gt_spans, pred_spans, dur):
 
 
 def load_gt():
-    gt = json.load(open(os.path.join(ROOT, "ground_truth", "ads.json")))
+    with open(os.path.join(ROOT, "ground_truth", "ads.json")) as f:
+        gt = json.load(f)
     return {e["slug"]: ([(a["startSec"], a["endSec"]) for a in e["ads"]],
                         e["audioDurationSec"]) for e in gt["episodes"]}
 

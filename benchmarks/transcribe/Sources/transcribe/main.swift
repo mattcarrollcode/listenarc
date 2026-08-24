@@ -256,6 +256,29 @@ do {
                               installedLocalesAfter: installedAfter,
                               maximumReservedLocales: AssetInventory.maximumReservedLocales)
     log("asset status after install: \(statusAfterInstall)")
+} catch {
+    // Asset installation is an external system service.  A host with no
+    // supported/downloadable locale must be reported as blocked rather than
+    // crashing at the top level and making a corpus runner retry the same
+    // machine-wide failure once per episode.
+    log("BLOCKED: speech asset unavailable: \(error)")
+    struct Blocked: Codable {
+        let slug: String
+        let audioPath: String
+        let locale: String
+        let reason: String
+        let hostModel: String
+        let osVersion: String
+    }
+    let blocked = Blocked(slug: slug, audioPath: audioURL.path,
+                         locale: resolvedLocale.identifier,
+                         reason: String(describing: error),
+                         hostModel: sysctlString("hw.model"),
+                         osVersion: ProcessInfo.processInfo.operatingSystemVersionString)
+    if let data = try? enc.encode(blocked) {
+        try? data.write(to: outURL.appendingPathComponent("\(slug).blocked.json"))
+    }
+    exit(64)
 }
 
 // ------------------------------------------------ audio prep

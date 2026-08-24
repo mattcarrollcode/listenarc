@@ -4,7 +4,8 @@ A feasibility experiment: can an iOS podcast app transcribe episodes and detect 
 entirely on device, using Apple's `SpeechAnalyzer` (Speech framework) and
 `SystemLanguageModel` (FoundationModels)?
 
-**Read [`ASSESSMENT.md`](ASSESSMENT.md) for results and the verdict.**
+**Read [`ASSESSMENT.md`](ASSESSMENT.md) for the original four-show results and
+[`ASSESSMENT2.MD`](ASSESSMENT2.MD) for the chart-corpus results.**
 
 > **Headline:** transcription works well and is fast enough on a real iPhone
 > (39.5x sustained, no thermal decay). The on-device LLM runs reliably but
@@ -12,6 +13,14 @@ entirely on device, using Apple's `SpeechAnalyzer` (Speech framework) and
 > content wrongly skipped out of 3h19m. A **model-free lexical detector beats it
 > outright**: precision 1.000, content-preservation 1.0000, 71% of ad audio removed,
 > 31 ms per episode. See ASSESSMENT.md.
+
+> **Round 2:** the benchmark now builds a dated Apple Podcasts top-100 snapshot,
+> downloads one latest episode per ranked show, runs the macOS transcription and
+> FoundationModels chapter passes, and scores the lexical parser separately. On
+> the four hand-labelled regression episodes, lexical v2 reaches **1.000 precision,
+> 1.000 recall, 1.0000 content preservation, and 13/13 blocks**; the chart corpus
+> reports publisher chapter coverage instead of pretending that missing metadata
+> is a model failure. See ASSESSMENT2.MD.
 
 ## Requirements
 
@@ -24,23 +33,30 @@ entirely on device, using Apple's `SpeechAnalyzer` (Speech framework) and
 
 ```
 benchmarks/
-  scripts/fetch_episodes.py     # step 1: RSS -> newest episode -> data/audio/
+  scripts/fetch_episodes.py     # four-show RSS fixture
+  scripts/fetch_top100.py       # Apple chart/Podcast Index -> latest episode corpus
   transcribe/                   # step 2: SwiftPM tool, SpeechAnalyzer
   analyze/                      # step 3: SwiftPM tool, SystemLanguageModel
   probe/                        # one-shot capability probe
-  scripts/run_transcribe.sh     # run step 2 over all four episodes
-  scripts/run_analyze.sh        # run step 3 over all four transcripts
+  scripts/run_transcribe.sh     # run the original four-show fixture
+  scripts/run_analyze.sh        # run the original four-show fixture
+  scripts/run_top100_transcribe.sh # manifest-driven macOS transcription
+  scripts/run_top100_analyze.sh    # manifest-driven chapters/ad analysis
   scripts/selftest.sh           # validate chunk/stitch math without the model
   scripts/verify_boundaries.py  # verify timestamps against the audio
-  scripts/lexical_detector.py   # model-free pattern baseline
+  scripts/lexical_detector.py   # model-free lexical v2 detector
   scripts/score.py              # precision/recall/content-preservation
   scripts/loo_lexical.py        # leave-one-episode-out validation of the baseline
+  scripts/score_chapters.py     # model chapters vs publisher metadata
+  scripts/summarize_top100.py   # corpus-wide status/latency summary
+  scripts/test_benchmarks.py    # deterministic parser/metadata regression tests
   devicebench/                  # iOS app: same pipeline on a physical iPhone
   ground_truth/ads.json         # hand-built ad ground truth (13 blocks)
   data/audio/                   # gitignored
   data/transcripts/             # .txt + .json + .metrics.json per episode
   data/analysis/                # chunk plans, prompts, token measurements
-  ASSESSMENT.md
+  ASSESSMENT.md                # original four-show assessment
+  ASSESSMENT2.MD               # top-100 extension assessment
 ```
 
 ## Re-running everything
@@ -83,6 +99,57 @@ xcrun devicectl device copy from --device <DEVICE_ID> --domain-type appDataConta
 xcrun devicectl device uninstall app --device <DEVICE_ID> com.matthewcarroll.kincrew
 ```
 
+## Top-100 chart corpus
+
+The default corpus source is Apple’s current US Podcasts chart. The chart feed
+establishes rank; Apple’s iTunes lookup endpoint resolves each chart ID to the
+publisher RSS feed. This is intentional: the iTunes Search API is relevance
+ranked, not a top-chart API. Podcast Index trending is available with
+`PODCASTINDEX_API_KEY` and `PODCASTINDEX_API_SECRET`.
+
+```bash
+cd benchmarks
+
+# Metadata-only is useful for checking chart/feed/chapter coverage first.
+python3 scripts/fetch_top100.py --limit 100 --metadata-only
+
+# Full run: one newest non-trailer episode per ranked show. Audio is generated
+# data under data/audio/top100/ and is not committed.
+python3 scripts/fetch_top100.py --limit 100
+
+swift build --package-path transcribe -c release
+./scripts/run_top100_transcribe.sh --locale en-US
+
+swift build --package-path analyze -c release
+MODE=chapters ./scripts/run_top100_analyze.sh
+
+python3 scripts/lexical_detector.py \
+  --manifest data/top100/manifest.json \
+  --out data/analysis/top100_lexical.json
+python3 scripts/score_chapters.py
+python3 scripts/summarize_top100.py
+python3 scripts/test_benchmarks.py
+```
+
+The fetcher writes `data/top100/manifest.json` with chart rank, retrieval time,
+RSS/enclosure provenance, SHA-256, failures, transcript/analysis paths, and
+publisher chapter metadata. A show is included in formal chapter scoring only
+when its episode provides `podcast:chapters`, Podlove Simple Chapters, or
+embedded media chapters. `--include-show-notes` records timestamp headings as a
+separate, explicitly weaker candidate source.
+
+The top-100 runners are resumable. A failed publisher feed is recorded in the
+manifest; a missing transcript or unavailable Apple asset is reported and is not
+silently converted into a zero score. `transcribe` exits 64 for a host-wide
+speech-asset block, and the corpus runner stops rather than repeating the same
+system-service failure for every episode.
+
+The lexical parser has no publisher chapter dependency and can run as soon as
+transcripts exist. Its chart-corpus output is a detection inventory, not an ad
+precision/recall claim: the top-100 corpus has no hand-labelled ad boundaries.
+Use `ground_truth/ads.json` and `scripts/score.py` for the labelled regression
+set; use `scripts/loo_lexical.py` for held-out parameter validation.
+
 Every step is safe to re-run. Completed work is skipped via checkpoint files
 (`data/transcripts/<slug>.state.json`, `data/analysis/<slug>.chunks.jsonl`).
 
@@ -102,7 +169,7 @@ Every step is safe to re-run. Completed work is skipped via checkpoint files
 | Flag | Meaning |
 |---|---|
 | `--transcript <json> --slug <name>` | required |
-| `--mode separate\|combined\|both` | separate = one pass for ads, one for chapters |
+| `--mode ads\|chapters\|separate\|combined\|both` | run only the requested pass(es); `separate` runs ads and chapters independently |
 | `--body-budget 3500` | chars of transcript per chunk (calibrated, see ASSESSMENT.md §5) |
 | `--overlap 1200` | chars of previous chunk replayed as context |
 | `--dry-run` | write the chunk plan, make no model calls |

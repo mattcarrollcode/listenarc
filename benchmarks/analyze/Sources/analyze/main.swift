@@ -20,7 +20,7 @@ final class Flag: @unchecked Sendable {
 var transcriptPath: String?
 var slug: String?
 var outDir = "data/analysis"
-var mode = "separate"          // separate | combined | both
+var mode = "separate"          // ads | chapters | separate | combined | both
 var bodyBudget = 3500   // calibrated: see ASSESSMENT.md "Chunk sizing"
 var overlapChars = 1200
 var dryRun = false
@@ -45,7 +45,7 @@ while let a = it.next() {
     }
 }
 guard let transcriptPath, let slug else {
-    log("usage: analyze --transcript <json> --slug <name> [--out dir] [--mode separate|combined|both] [--dry-run] [--emit-prompts]")
+    log("usage: analyze --transcript <json> --slug <name> [--out dir] [--mode ads|chapters|separate|combined|both] [--dry-run] [--emit-prompts]")
     exit(2)
 }
 
@@ -320,6 +320,8 @@ func runPass(_ pass: String) async {
 
 var passes: [String] = []
 switch mode {
+case "ads": passes = ["ads"]
+case "chapters": passes = ["chapters"]
 case "separate": passes = ["ads", "chapters"]
 case "combined": passes = ["combined"]
 default: passes = ["ads", "chapters", "combined"]

@@ -1,5 +1,13 @@
 .DS_Store
 benchmarks/data/audio/
+benchmarks/data/top100/chart.json
+benchmarks/data/top100/feeds/
+benchmarks/data/top100/manifest.json
+benchmarks/data/transcripts/top100/
+benchmarks/data/analysis/top100/
+benchmarks/data/analysis/top100_lexical.json
+benchmarks/data/analysis/top100_chapter_scores.json
+benchmarks/data/analysis/top100_summary.json
 *.mp3
 *.m4a
 *.wav
