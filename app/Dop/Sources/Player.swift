@@ -52,6 +52,31 @@ final class PlayerService: NSObject {
     private var skipSuppressedUntil: Double = -1
     private var skipToastTask: Task<Void, Never>?
 
+    /// Holds the periodic-time-observer registration so it can be undone from
+    /// `deinit`, which is nonisolated and therefore cannot touch main-actor
+    /// state. AVPlayer raises if it is deallocated while an observer is still
+    /// registered, so this cannot rely on `load` being called again to clean up.
+    private final class ObserverBox: @unchecked Sendable {
+        private var player: AVPlayer?
+        private var token: Any?
+
+        func store(player: AVPlayer, token: Any) {
+            cancel()
+            self.player = player
+            self.token = token
+        }
+
+        func cancel() {
+            if let token, let player { player.removeTimeObserver(token) }
+            token = nil
+            player = nil
+        }
+    }
+
+    private let observerBox = ObserverBox()
+
+    deinit { observerBox.cancel() }
+
     override init() {
         super.init()
         let defaults = UserDefaults.standard
@@ -77,7 +102,8 @@ final class PlayerService: NSObject {
         else { source = URL(string: episode.enclosureURL) }
         guard let url = source, Self.isPlayableURL(url) else { return false }
 
-        if let observer { player?.removeTimeObserver(observer); self.observer = nil }
+        observerBox.cancel()
+        observer = nil
         artworkTask?.cancel()
         nowPlayingArtwork = nil
         playbackSegments = Self.validPlaybackSegments(
@@ -95,11 +121,13 @@ final class PlayerService: NSObject {
         if self.time > 1 {
             player.seek(to: CMTime(seconds: self.time, preferredTimescale: 600))
         }
-        observer = player.addPeriodicTimeObserver(
+        let token = player.addPeriodicTimeObserver(
             forInterval: CMTime(seconds: 0.25, preferredTimescale: 600), queue: .main
         ) { [weak self] t in
             Task { @MainActor in self?.tick(t.seconds) }
         }
+        observer = token
+        observerBox.store(player: player, token: token)
         if autoplay { play() }
         updateNowPlaying()
         loadNowPlayingArtwork(for: episode)
@@ -283,16 +311,52 @@ final class PlayerService: NSObject {
         .sorted { $0.start < $1.start }
     }
 
-    private static func makeNowPlayingArtwork(for image: UIImage) -> MPMediaItemArtwork? {
+    /// `nonisolated` is load-bearing. `PlayerService` is `@MainActor`, so a
+    /// closure created inside it inherits main-actor isolation — but
+    /// MediaPlayer invokes this handler on its own background queue
+    /// (`-[MPMediaItemArtwork jpegDataWithSize:]`). Swift 6 then asserts the
+    /// executor and traps with SIGTRAP, roughly a third of a second after
+    /// playback starts. Marking the factory `nonisolated` keeps the escaping
+    /// closure free of isolation so it can legally run anywhere.
+    nonisolated private static func makeNowPlayingArtwork(
+        for image: UIImage
+    ) -> MPMediaItemArtwork? {
         let size = image.size
         guard size.width.isFinite, size.height.isFinite,
               size.width > 0, size.height > 0 else { return nil }
 
-        // Keep the handler's image bounded and use a fixed valid bounds size;
-        // corrupt or enormous legacy artwork must not reach MediaPlayer.
-        let thumbnail = image.preparingThumbnail(of: CGSize(width: 600, height: 600)) ?? image
-        return MPMediaItemArtwork(boundsSize: CGSize(width: 600, height: 600)) { _ in
-            thumbnail
+        // Bound the source once, on whatever thread built it.
+        let bounded = image.preparingThumbnail(of: CGSize(width: 600, height: 600)) ?? image
+        guard let source = bounded.cgImage else { return nil }
+        let boundsSize = CGSize(width: source.width, height: source.height)
+
+        // MediaPlayer invokes this handler on a background thread and requires
+        // an image whose size matches the size it asked for. Both halves of
+        // that matter: returning a fixed image raises NSInvalidArgumentException
+        // on a mismatch, and redrawing with UIKit (UIGraphicsImageRenderer)
+        // off the main thread trips the main-thread checker. Core Graphics is
+        // thread-safe, so scale with CGContext and hand back a CGImage-backed
+        // UIImage at scale 1, whose `size` is exactly what was requested.
+        return MPMediaItemArtwork(boundsSize: boundsSize) { requested in
+            let fallback = UIImage(cgImage: source, scale: 1, orientation: .up)
+            guard requested.width.isFinite, requested.height.isFinite else { return fallback }
+            let width = Int(requested.width.rounded())
+            let height = Int(requested.height.rounded())
+            guard width > 0, height > 0 else { return fallback }
+            if width == source.width && height == source.height { return fallback }
+
+            let space = source.colorSpace ?? CGColorSpaceCreateDeviceRGB()
+            guard let context = CGContext(
+                data: nil, width: width, height: height,
+                bitsPerComponent: 8, bytesPerRow: 0, space: space,
+                bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue
+                    | CGBitmapInfo.byteOrder32Little.rawValue
+            ) else { return fallback }
+
+            context.interpolationQuality = .high
+            context.draw(source, in: CGRect(x: 0, y: 0, width: width, height: height))
+            guard let scaled = context.makeImage() else { return fallback }
+            return UIImage(cgImage: scaled, scale: 1, orientation: .up)
         }
     }
 

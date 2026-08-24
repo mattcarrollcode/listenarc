@@ -23,6 +23,16 @@ struct RootView: View {
     @State private var player = PlayerService()
     @State private var app = AppModel()
     @State private var pipeline: Pipeline?
+
+    /// Never build this inline in `body`: `pipeline ?? Pipeline(context:)`
+    /// mints a new pipeline on every render pass, so in-flight progress and
+    /// the running-guard set are silently discarded.
+    private func resolvedPipeline() -> Pipeline {
+        if let pipeline { return pipeline }
+        let created = Pipeline(context: context)
+        Task { @MainActor in if pipeline == nil { pipeline = created } }
+        return created
+    }
     @State private var tab = UserDefaults.standard.integer(forKey: "startTab")
     @State private var sampleEpisode: Episode?
 
@@ -47,25 +57,35 @@ struct RootView: View {
     }
 
     var body: some View {
-        // Keep the tab host stable when playback starts. A conditional
-        // tabViewBottomAccessory leaves an empty accessory container behind
-        // on iOS, so use a zero-sized safe-area inset until an episode exists.
-        tabs
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                if player.current != nil {
+        // `safeAreaInset` on a TabView lays the accessory out *below* the tab
+        // bar, covering it. `tabViewBottomAccessory` is the API that docks
+        // above the bar. Branching the whole TabView (rather than making the
+        // accessory content conditional) is deliberate: a conditional accessory
+        // leaves an empty container docked when nothing is playing.
+        Group {
+            if player.current != nil {
+                tabs.tabViewBottomAccessory {
                     MiniPlayer()
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 8)
-                        .background(.bar)
+                        // Accessory content resolves outside the chain the
+                        // `.environment` calls below establish, exactly like a
+                        // sheet, so inject at the boundary.
+                        .environment(player)
+                        .environment(app)
+                        .environment(resolvedPipeline())
+                        .modelContext(context)
                 }
+            } else {
+                tabs
             }
+        }
         .environment(player)
         .environment(app)
-        .environment(pipeline ?? Pipeline(context: context))
+        .environment(resolvedPipeline())
         .task {
             if pipeline == nil { pipeline = Pipeline(context: context) }
             await seedIfEmpty()
             seedQueueIfRequested()
+            autoPlayIfRequested()
             if let pipeline {
                 EpisodeAutomation.prepareQueuedEpisodes(
                     podcasts.flatMap(\.episodes), app: app, pipeline: pipeline)
@@ -81,11 +101,15 @@ struct RootView: View {
                 // SwiftUI is building the player sheet.
                 .environment(player)
                 .environment(app)
-                .environment(pipeline ?? Pipeline(context: context))
+                .environment(resolvedPipeline())
                 .modelContext(context)
         }
         .sheet(item: $sampleEpisode) { episode in
             NavigationStack { AnnotationView(episode: episode) }
+                .environment(player)
+                .environment(app)
+                .environment(resolvedPipeline())
+                .modelContext(context)
         }
     }
 
@@ -116,6 +140,21 @@ struct RootView: View {
 }
 
 extension RootView {
+    /// Debug hook: `-autoPlay 1` starts playback immediately so the crash
+    /// path can be reproduced without tapping.
+    func autoPlayIfRequested() {
+        guard UserDefaults.standard.bool(forKey: "autoPlay") else { return }
+        let candidates = podcasts.flatMap(\.episodes)
+            .filter { !$0.enclosureURL.isEmpty }
+            .sorted { $0.pubDate > $1.pubDate }
+        guard let episode = candidates.first else {
+            return
+        }
+        // Deliberately does not present the player sheet: this hook exists to
+        // exercise playback, and the mini player is what needs inspecting.
+        player.load(episode)
+    }
+
     /// Debug hook: `-seedQueue 1` queues a few undownloaded episodes so the
     /// queue and forecast UI can be inspected without tapping through.
     func seedQueueIfRequested() {
