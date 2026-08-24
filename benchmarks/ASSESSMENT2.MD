@@ -34,6 +34,10 @@ publisher chapter metadata, representing **25 chapter starts**. Therefore a
 top-100 chapter score must report metadata coverage first; treating the other
 97 episodes as chapter-model failures would be invalid.
 
+The macOS transcription pass completed **99/99 downloadable episodes** with
+zero speech-asset blocks: **97,670 timed segments**, mean RTF **52.036×**
+(median **50.270×**).
+
 ## 1. Corpus construction [MEASURED]
 
 `scripts/fetch_top100.py` uses Apple’s current chart feed to establish rank and
@@ -64,11 +68,11 @@ Snapshot from `data/top100/manifest.json`:
 | Formal chapter starts | 25 |
 
 The two chapter-bearing episodes were rank 51, *Tony Mantor’s: Almost Live…
-Nashville* (16 starts, cloud/embedded metadata) and rank 66, *Finding Peak with
-Ryan Hanley* (9 embedded starts). The fetcher de-duplicates starts across
-metadata sources. Ordinary timestamp headings in descriptions are available
-only with `--include-show-notes` and remain labelled as weaker show-note
-candidates.
+Nashville* (16 deduplicated starts from `podcast:chapters`, PSC, and embedded
+media) and rank 66, *Finding Peak with Ryan Hanley* (9 embedded-media starts).
+The fetcher de-duplicates starts across metadata sources. Ordinary timestamp
+headings in descriptions are available only with `--include-show-notes` and
+remain labelled as weaker show-note candidates.
 
 The chart is a dated snapshot, not a stable definition of “the top podcasts.”
 Repeat the fetch to get a new cohort; keep the manifest when comparing runs.
@@ -141,7 +145,7 @@ spot is preferable to skipping real conversation. The chart-corpus lexical
 output is an inventory only because no ad ground truth was authored for those
 99 heterogeneous episodes.
 
-## 4. macOS transcription [MEASURED / RUN STATUS]
+## 4. macOS transcription [MEASURED]
 
 The first sandboxed corpus attempt exposed a harness problem. `SpeechTranscriber`
 reported available, but `AssetInventory` could not install the speech asset and
@@ -150,36 +154,56 @@ same host-wide failure for every rank.
 
 The tool now catches asset-install errors, writes `<slug>.blocked.json`, exits
 64, and the corpus runner stops after the first host-wide block. With the
-required macOS system-service access, the first three completed episodes
-measured:
+required macOS system-service access, the full downloaded corpus measured:
 
-| Rank | Audio | Processing | RTF |
-|---:|---:|---:|---:|
-| 1 | 1,621.4 s | 29.9 s | 54.14× |
-| 2 | 3,612.6 s | 67.1 s | 53.82× |
-| 3 | 5,329.3 s | 112.2 s | 47.52× |
+| Metric | Result |
+|---|---:|
+| Downloadable episodes transcribed | 99 / 99 |
+| Blocked by speech asset | 0 |
+| Timed transcript segments | 97,670 |
+| Mean / median RTF | 52.036× / 50.270× |
+| RTF p05 / p95 | 43.916× / 63.195× |
 
-The transcript runner is resumable; the final corpus totals are emitted by
-`scripts/summarize_top100.py` once the run completes. The important operational
-finding is that speech-asset availability is a host prerequisite independent of
+The transcript runner is resumable. The important operational finding is that
+speech-asset availability is a host prerequisite independent of
 `SpeechTranscriber.isAvailable`; benchmark reports must include the asset
-status and blocked count.
+status and blocked count. The corpus wrapper also now exits cleanly after the
+final manifest row instead of leaving a post-run shell bookkeeping error.
 
-## 5. Apple chapter model and publisher ground truth
+## 5. Apple chapter model and publisher ground truth [MEASURED ON FORMAL SUBSET]
 
 The chapter evaluator matches starts one-to-one and reports precision, recall,
 F1, mean absolute start error, title similarity, and interval IoU at 15, 30, and
 60 seconds. Missing analysis files are “unavailable,” not zero predictions.
 
 `SystemLanguageModel` was available on the host with a 4096-token context. A
-rank-1 smoke run completed the separate ads and chapters passes; the chapter
-pass produced grounded line-based chapter starts. The new `--mode chapters`
-option permits running only the chapter pass over the two episodes with formal
-publisher metadata, avoiding an unnecessary ad pass when the chapter score is
-the question.
+rank-1 smoke run completed the separate ads, chapters, and combined passes. The
+measured publisher-ground-truth run used `--mode chapters` on ranks 51 and 66;
+it completed 34/35 chunks, produced 31 model chapters, and had one
+`guardrailViolation` chunk on rank 66.
 
-The current chart result has too little formal ground truth for a population-wide
-chapter accuracy claim. The correct next run is:
+Per-episode results at a 30-second start tolerance:
+
+| Rank | Publisher starts | Model starts | Chunks | Precision | Recall | F1 |
+|---:|---:|---:|---:|---:|---:|---:|
+| 51 | 16 | 15 | 8 / 8 | 0.6000 | 0.5625 | 0.5806 |
+| 66 | 9 | 16 | 18 / 19 | 0.1250 | 0.2222 | 0.1600 |
+
+Pooled formal-subset scores:
+
+| Start tolerance | Matched | False positives | Missed | Precision | Recall | F1 | Mean start error |
+|---:|---:|---:|---:|---:|---:|---:|---:|
+| 15 s | 6 / 25 | 25 | 19 | 0.1935 | 0.2400 | 0.2143 | 7.513 s |
+| 30 s | 11 / 25 | 20 | 14 | 0.3548 | 0.4400 | 0.3929 | 12.809 s |
+| 60 s | 15 / 25 | 16 | 10 | 0.4839 | 0.6000 | 0.5357 | 19.580 s |
+
+Mean title similarity was 0.208 at 30 seconds and mean interval IoU was
+0.450. These results show substantial over-segmentation and weak title
+agreement on this tiny formal subset; they are not a population-wide chapter
+accuracy claim. The other 97 ready episodes have no formal publisher chapter
+track against which to score.
+
+The reproducible formal evaluation is:
 
 ```bash
 TOP100_RANKS=51,66 MODE=chapters ./scripts/run_top100_analyze.sh
@@ -188,7 +212,9 @@ python3 scripts/score_chapters.py
 
 That score answers “how close was the Apple model to the publisher’s chapter
 track where a publisher supplied one?” It does not answer whether an episode
-without a chapter track lacks meaningful topics.
+without a chapter track lacks meaningful topics. A full-corpus chapters-only
+run remains available for inventory work, but its unlabeled predictions should
+not be converted into accuracy.
 
 ## 6. Reproduction
 
@@ -198,7 +224,10 @@ python3 scripts/fetch_top100.py --limit 100
 swift build --package-path transcribe -c release
 ./scripts/run_top100_transcribe.sh --locale en-US
 swift build --package-path analyze -c release
-MODE=chapters ./scripts/run_top100_analyze.sh
+# Measured publisher-ground-truth chapter run:
+TOP100_RANKS=51,66 MODE=chapters ./scripts/run_top100_analyze.sh
+# Optional: generate chapter predictions for every completed transcript.
+# MODE=chapters ./scripts/run_top100_analyze.sh
 python3 scripts/lexical_detector.py --manifest data/top100/manifest.json
 python3 scripts/score_chapters.py
 python3 scripts/summarize_top100.py
@@ -217,6 +246,8 @@ Apple lookup behavior follows Apple’s
 - The chart is US, current, and volatile; this is one snapshot.
 - One of 100 feeds was unavailable, and two of 99 supplied formal chapter
   metadata. Chapter results therefore have wide coverage limitations.
+- The Apple chapter-model measurement covers the rank-1 smoke episode plus the
+  two formal chapter episodes; it is not a full 99-episode chapter-model run.
 - The lexical ad result has no chart-corpus ad labels. Do not report its number
   of predicted seconds as precision or recall.
 - The lexical vocabulary remains fitted to the original four episodes, despite
@@ -228,8 +259,9 @@ Apple lookup behavior follows Apple’s
 
 **Verdict:** the engineering extension is ready for repeated 100-show runs. The
 lexical parser is the strongest ad path and should remain conservative. Apple’s
-on-device transcription path is fast enough when its speech asset is installed,
-but asset availability must be measured and surfaced. Apple chapter quality can
-be judged only on the small subset with formal publisher chapters; the benchmark
-now makes that limitation explicit instead of manufacturing a misleading 100%
-or 0% result.
+on-device transcription path completed the 99 downloadable episodes at a mean
+52.036× RTF when its speech asset was installed. The Apple chapter model’s
+formal-subset result was modest (30-second pooled F1 0.3929; 60-second F1
+0.5357), and can only be generalized after more publishers expose chapter
+tracks. The benchmark now makes that limitation explicit instead of
+manufacturing a misleading 100% or 0% result.

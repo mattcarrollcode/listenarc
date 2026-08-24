@@ -121,6 +121,10 @@ struct EpisodeDetailView: View {
     @Environment(Pipeline.self) private var pipeline
     @Environment(PlayerService.self) private var player
     @Environment(AppModel.self) private var app
+    @Environment(\.modelContext) private var context
+
+    private var live: PipelineProgress? { pipeline.progress(for: episode.guid) }
+    private var isQueued: Bool { episode.addedToQueueAt != nil }
 
     var body: some View {
         List {
@@ -134,40 +138,48 @@ struct EpisodeDetailView: View {
                     }
                 }
             }
+
+            Section {
+                PipelineStepsView(progress: live ?? Pipeline.forecast(for: episode))
+                    .padding(.vertical, 4)
+                if episode.processing != .ready && !(live?.isWorking ?? false) {
+                    Button {
+                        pipeline.process(episode)
+                    } label: {
+                        Label("Prepare episode", systemImage: "wand.and.sparkles")
+                    }
+                }
+            } header: {
+                Text("Preparation")
+            } footer: {
+                if episode.processing != .ready {
+                    Text("Each episode is downloaded, transcribed on device, then scanned for ads. Times before a step starts are estimates.")
+                }
+            }
+
             Section {
                 Button {
                     player.load(episode)
                     app.showingPlayer = true
                 } label: { Label("Play", systemImage: "play.fill") }
 
-                if episode.processing != .ready {
-                    Button {
-                        pipeline.process(episode)
-                    } label: {
-                        Label(episode.isDownloaded ? "Find ads" : "Download and find ads",
-                              systemImage: "wand.and.sparkles")
-                    }
-                    .disabled(pipeline.isRunning(episode.guid))
+                Button {
+                    episode.addedToQueueAt = isQueued ? nil : .now
+                    try? context.save()
+                } label: {
+                    Label(isQueued ? "Remove from queue" : "Add to queue",
+                          systemImage: isQueued ? "minus.circle" : "text.append")
                 }
 
                 NavigationLink {
                     AnnotationView(episode: episode)
                 } label: { Label("Ads and transcript", systemImage: "scissors") }
             }
-            if let progress = pipeline.progress(for: episode.guid), progress.state.isWorking {
-                Section {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(progress.note).font(.caption)
-                        ProgressView(value: progress.fraction)
-                    }
-                }
-            }
         }
         .navigationTitle("Episode")
         .navigationBarTitleDisplayMode(.inline)
     }
 }
-
 
 private struct DetectedRow: View {
     let segment: AdSegment

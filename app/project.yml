@@ -8,9 +8,8 @@ settings:
   base:
     SWIFT_VERSION: "6.0"
     SWIFT_APPROACHABLE_CONCURRENCY: YES
-    DEVELOPMENT_TEAM: ""
-    CODE_SIGNING_REQUIRED: NO
-    CODE_SIGNING_ALLOWED: NO
+    DEVELOPMENT_TEAM: DDVFBD62K8
+    CODE_SIGN_STYLE: Automatic
 targets:
   Dop:
     type: application
@@ -31,5 +30,8 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.matthewcarroll.dop
+        DEVELOPMENT_TEAM: DDVFBD62K8
+        CODE_SIGN_STYLE: Automatic
+        CODE_SIGN_IDENTITY: "Apple Development"
         GENERATE_INFOPLIST_FILE: NO
         TARGETED_DEVICE_FAMILY: "1"

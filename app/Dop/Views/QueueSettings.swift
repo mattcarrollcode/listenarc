@@ -20,20 +20,7 @@ struct QueueView: View {
                 } else {
                     List {
                         ForEach(queued) { episode in
-                            HStack(spacing: 12) {
-                                Artwork(url: episode.podcast?.artworkURL, size: 44, corner: 8)
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(episode.title).font(.subheadline).lineLimit(2)
-                                    Text(episode.podcast?.title ?? "")
-                                        .font(.caption).foregroundStyle(.secondary)
-                                }
-                                Spacer()
-                                Button {
-                                    player.load(episode)
-                                    app.showingPlayer = true
-                                } label: { Image(systemName: "play.circle") }
-                                    .buttonStyle(.plain)
-                            }
+                            QueueRow(episode: episode)
                         }
                         .onDelete { indexes in
                             for i in indexes { queued[i].addedToQueueAt = nil }
@@ -47,6 +34,45 @@ struct QueueView: View {
             .navigationTitle("Queue")
             .toolbar { EditButton() }
         }
+    }
+}
+
+private struct QueueRow: View {
+    let episode: Episode
+    @Environment(Pipeline.self) private var pipeline
+    @Environment(PlayerService.self) private var player
+    @Environment(AppModel.self) private var app
+
+    private var live: PipelineProgress? { pipeline.progress(for: episode.guid) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 12) {
+                Artwork(url: episode.podcast?.artworkURL, size: 44, corner: 8)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(episode.title).font(.subheadline).lineLimit(2)
+                    Text(episode.podcast?.title ?? "")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer()
+                Button {
+                    player.load(episode)
+                    app.showingPlayer = true
+                } label: { Image(systemName: "play.circle") }
+                    .buttonStyle(.plain)
+            }
+            if episode.processing != .ready {
+                PipelineStepsView(progress: live ?? Pipeline.forecast(for: episode),
+                                  compact: true)
+                if !(live?.isWorking ?? false) {
+                    Button("Prepare now") { pipeline.process(episode) }
+                        .font(.caption2.weight(.semibold))
+                        .buttonStyle(.plain)
+                        .foregroundStyle(.tint)
+                }
+            }
+        }
+        .padding(.vertical, 2)
     }
 }
 

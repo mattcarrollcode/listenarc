@@ -34,15 +34,14 @@ while IFS=$'\t' read -r slug audio; do
     break
   fi
   [ "$status" -eq 0 ] || fail=1
-done < <(python3 - "$MANIFEST" <<'PY'
+done < <(python3 -c '
 import json, os, sys
 with open(sys.argv[1], encoding="utf-8") as f:
     manifest = json.load(f)
+ranks = [int(value) for value in os.environ.get("TOP100_RANKS", "").split(",") if value.strip().isdigit()]
 for row in manifest.get("episodes", []):
-    ranks = [int(value) for value in os.environ.get("TOP100_RANKS", "").split(",") if value.strip().isdigit()]
     if ranks and int(row.get("rank", 0)) not in ranks:
         continue
     print("\t".join((str(row.get("slug", "")), str(row.get("audio", "")))))
-PY
-)
+' "$MANIFEST")
 exit "$fail"

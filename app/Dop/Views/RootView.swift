@@ -49,6 +49,7 @@ struct RootView: View {
         .task {
             if pipeline == nil { pipeline = Pipeline(context: context) }
             await seedIfEmpty()
+            seedQueueIfRequested()
             await autoProcessIfRequested()
         }
         .sheet(isPresented: $app.showingPlayer) {
@@ -87,6 +88,17 @@ struct RootView: View {
 }
 
 extension RootView {
+    /// Debug hook: `-seedQueue 1` queues a few undownloaded episodes so the
+    /// queue and forecast UI can be inspected without tapping through.
+    func seedQueueIfRequested() {
+        guard UserDefaults.standard.bool(forKey: "seedQueue") else { return }
+        let candidates = podcasts.flatMap(\.episodes)
+            .filter { $0.addedToQueueAt == nil && $0.duration > 60 }
+            .sorted { $0.pubDate > $1.pubDate }
+        for episode in candidates.prefix(4) { episode.addedToQueueAt = .now }
+        try? context.save()
+    }
+
     /// Debug hook: `-autoProcess 1` runs the full pipeline on the shortest
     /// available episode so the ad path can be exercised without tapping.
     func autoProcessIfRequested() async {
@@ -141,7 +153,8 @@ func addPodcast(feed: String, parsed: ParsedFeed, context: ModelContext,
     for item in parsed.items.prefix(50) where !known.contains(item.guid) {
         let episode = Episode(guid: item.guid, title: item.title, subtitle: item.subtitle,
                               pubDate: item.pubDate, duration: item.duration,
-                              enclosureURL: item.enclosureURL)
+                              enclosureURL: item.enclosureURL,
+                              enclosureLength: item.enclosureLength)
         episode.podcast = podcast
         context.insert(episode)
     }

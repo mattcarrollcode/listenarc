@@ -81,6 +81,7 @@ struct ParsedItem: Sendable {
     var pubDate = Date.distantPast
     var duration: Double = 0
     var enclosureURL = ""
+    var enclosureLength: Int64 = 0
 }
 
 /// Deliberately forgiving. Real podcast RSS is malformed in endless ways and
@@ -110,7 +111,10 @@ final class FeedParser: NSObject, XMLParserDelegate {
         case "image": inImage = true
         case "enclosure":
             if attrs["type"]?.hasPrefix("audio") ?? true,
-               let url = attrs["url"] { item?.enclosureURL = url }
+               let url = attrs["url"] {
+                item?.enclosureURL = url
+                item?.enclosureLength = Int64(attrs["length"] ?? "") ?? 0
+            }
         case "itunes:image":
             if let href = attrs["href"] {
                 if item != nil { } else if feed.artworkURL == nil { feed.artworkURL = href }
@@ -220,7 +224,7 @@ actor DownloadService {
 
     /// Returns the local filename on success.
     func download(guid: String, from urlString: String,
-                  progress: @Sendable @escaping (Double) -> Void) async throws -> String {
+                  progress: @Sendable @escaping (Int64, Int64) -> Void) async throws -> String {
         guard let url = URL(string: urlString) else { throw URLError(.badURL) }
         active.insert(guid)
         defer { active.remove(guid) }
@@ -228,7 +232,12 @@ actor DownloadService {
         let ext = url.pathExtension.isEmpty ? "mp3" : url.pathExtension
         let name = "\(Self.safeName(guid)).\(ext)"
         let dest = Self.audioDirectory.appending(path: name)
-        if FileManager.default.fileExists(atPath: dest.path) { return name }
+        if FileManager.default.fileExists(atPath: dest.path) {
+            let size = (try? FileManager.default
+                .attributesOfItem(atPath: dest.path)[.size] as? Int64) ?? 0
+            progress(size ?? 0, size ?? 0)
+            return name
+        }
 
         let (bytes, response) = try await URLSession.shared.bytes(from: url)
         let total = response.expectedContentLength
@@ -237,13 +246,13 @@ actor DownloadService {
         var lastReport = Date.distantPast
         for try await byte in bytes {
             data.append(byte)
-            if total > 0, Date().timeIntervalSince(lastReport) > 0.2 {
+            if Date().timeIntervalSince(lastReport) > 0.15 {
                 lastReport = Date()
-                progress(Double(data.count) / Double(total))
+                progress(Int64(data.count), total)
             }
         }
         try data.write(to: dest)
-        progress(1.0)
+        progress(Int64(data.count), Int64(data.count))
         return name
     }
 

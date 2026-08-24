@@ -9,28 +9,35 @@ struct SearchView: View {
     @State private var top: [SearchResult] = []
     @State private var busy = false
     @State private var adding: String?
+    @State private var searchTask: Task<Void, Never>?
+    /// Nothing has been searched yet, so "no results" would be a lie.
+    @State private var hasSearched = false
 
     private var subscribed: Set<String> { Set(podcasts.map(\.feedURL)) }
-    private var shown: [SearchResult] { query.isEmpty ? top : results }
+    private var trimmed: String { query.trimmingCharacters(in: .whitespaces) }
+    private var showingTop: Bool { trimmed.isEmpty }
+    private var shown: [SearchResult] { showingTop ? top : results }
 
     var body: some View {
         NavigationStack {
             List {
-                if !query.isEmpty && shown.isEmpty && !busy {
-                    ContentUnavailableView.search(text: query)
-                        .listRowSeparator(.hidden)
-                }
-                if query.isEmpty && !top.isEmpty {
-                    Section("Popular") { rows }
-                } else {
+                if showingTop {
+                    if !top.isEmpty { Section("Popular") { rows } }
+                } else if !shown.isEmpty {
                     rows
+                } else if hasSearched && !busy {
+                    ContentUnavailableView.search(text: trimmed)
+                        .listRowSeparator(.hidden)
                 }
             }
             .listStyle(.plain)
             .navigationTitle("Search")
             .searchable(text: $query, prompt: "Podcasts")
-            .onSubmit(of: .search) { Task { await runSearch() } }
-            .overlay { if busy { ProgressView() } }
+            .onChange(of: query) { _, newValue in scheduleSearch(newValue) }
+            .onSubmit(of: .search) { runNow() }
+            .overlay {
+                if busy && shown.isEmpty { ProgressView() }
+            }
             .task { await loadTop() }
         }
     }
@@ -64,11 +71,39 @@ struct SearchView: View {
         top = (try? await PodcastSearch.top()) ?? []
     }
 
-    private func runSearch() async {
-        guard !query.trimmingCharacters(in: .whitespaces).isEmpty else { return }
+    /// Type-ahead with a debounce. Cancelling the in-flight task on every
+    /// keystroke keeps us from racing responses out of order — the last query
+    /// typed is always the one whose results land.
+    private func scheduleSearch(_ text: String) {
+        searchTask?.cancel()
+        let term = text.trimmingCharacters(in: .whitespaces)
+        guard term.count >= 2 else {
+            results = []
+            hasSearched = false
+            busy = false
+            return
+        }
+        searchTask = Task {
+            try? await Task.sleep(for: .milliseconds(300))
+            guard !Task.isCancelled else { return }
+            await perform(term)
+        }
+    }
+
+    private func runNow() {
+        searchTask?.cancel()
+        let term = trimmed
+        guard !term.isEmpty else { return }
+        searchTask = Task { await perform(term) }
+    }
+
+    private func perform(_ term: String) async {
         busy = true
         defer { busy = false }
-        results = (try? await PodcastSearch.search(query)) ?? []
+        let found = (try? await PodcastSearch.search(term)) ?? []
+        guard !Task.isCancelled else { return }
+        results = found
+        hasSearched = true
     }
 
     private func subscribe(_ result: SearchResult) async {

@@ -16,7 +16,7 @@ entirely on device, using Apple's `SpeechAnalyzer` (Speech framework) and
 
 > **Round 2:** the benchmark now builds a dated Apple Podcasts top-100 snapshot,
 > downloads one latest episode per ranked show, runs the macOS transcription and
-> FoundationModels chapter passes, and scores the lexical parser separately. On
+> FoundationModels chapter pass, and scores the lexical parser separately. On
 > the four hand-labelled regression episodes, lexical v2 reaches **1.000 precision,
 > 1.000 recall, 1.0000 content preservation, and 13/13 blocks**; the chart corpus
 > reports publisher chapter coverage instead of pretending that missing metadata
@@ -121,7 +121,10 @@ swift build --package-path transcribe -c release
 ./scripts/run_top100_transcribe.sh --locale en-US
 
 swift build --package-path analyze -c release
-MODE=chapters ./scripts/run_top100_analyze.sh
+# Measured publisher-ground-truth chapter run (ranks 51 and 66):
+TOP100_RANKS=51,66 MODE=chapters ./scripts/run_top100_analyze.sh
+# Optional full chapter inventory for all completed transcripts:
+# MODE=chapters ./scripts/run_top100_analyze.sh
 
 python3 scripts/lexical_detector.py \
   --manifest data/top100/manifest.json \
@@ -149,6 +152,14 @@ transcripts exist. Its chart-corpus output is a detection inventory, not an ad
 precision/recall claim: the top-100 corpus has no hand-labelled ad boundaries.
 Use `ground_truth/ads.json` and `scripts/score.py` for the labelled regression
 set; use `scripts/loo_lexical.py` for held-out parameter validation.
+
+The completed 2026-08-24 run produced 99/100 usable episodes, 99/99 completed
+macOS transcripts, 108.4 hours of audio, 8.28 GB of downloaded audio, and
+97,670 timed transcript segments. Only two episodes exposed formal publisher
+chapters (25 starts total); the Apple chapter model predicted 31 chapters on
+that subset, with pooled F1 0.3929 at 30 seconds and 0.5357 at 60 seconds.
+The top-100 lexical output contains 210 predicted blocks across 99 transcripts,
+but has no ad labels and therefore is not an accuracy score.
 
 Every step is safe to re-run. Completed work is skipped via checkpoint files
 (`data/transcripts/<slug>.state.json`, `data/analysis/<slug>.chunks.jsonl`).

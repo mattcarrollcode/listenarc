@@ -2,81 +2,133 @@ import Foundation
 import SwiftData
 import Observation
 
-/// download → transcribe → ads → chapters, in that order.
+/// download → transcribe → find ads, in that order.
 ///
 /// Ads come before chapters because ads gate playback and chapters don't
 /// (plans/PLAN.md D4). Processing runs front-to-back so the head of the
 /// episode — where pre-rolls live — is covered first.
+///
+/// Every stage reports a fraction and an ETA. Before a stage starts the ETA is
+/// predicted from the episode's duration (see `Estimates`); once it's running
+/// the prediction is replaced by a measured rate.
 @MainActor
 @Observable
 final class Pipeline {
-    struct Progress: Sendable, Equatable {
-        var state: ProcessingState = .none
-        var fraction: Double = 0
-        var note: String = ""
-    }
-
-    private(set) var progressByGUID: [String: Progress] = [:]
+    private(set) var progressByGUID: [String: PipelineProgress] = [:]
     private(set) var lastError: String?
     private var running: Set<String> = []
     private let context: ModelContext
 
     init(context: ModelContext) { self.context = context }
 
-    func progress(for guid: String) -> Progress? { progressByGUID[guid] }
-
+    func progress(for guid: String) -> PipelineProgress? { progressByGUID[guid] }
     func isRunning(_ guid: String) -> Bool { running.contains(guid) }
 
-    /// Download if needed, then transcribe and detect ads.
+    /// What the whole pipeline will cost, before any of it has started.
+    /// Lets the UI show "about 3 min" on an episode nobody has touched yet.
+    static func forecast(for episode: Episode) -> PipelineProgress {
+        var p = PipelineProgress()
+        let bytes = Estimates.downloadBytes(duration: episode.duration,
+                                            declared: episode.enclosureLength)
+        if episode.isDownloaded {
+            p.download.phase = .done
+            p.download.fraction = 1
+            p.download.eta = nil
+        } else {
+            // No measured network rate yet, so assume a modest 2 MB/s. This is
+            // the weakest of the three estimates and is replaced within a
+            // second of the download actually starting.
+            p.download.eta = bytes > 0 ? bytes / 2_000_000 : nil
+        }
+        p.transcribe.eta = Estimates.transcriptionSeconds(audioDuration: episode.duration)
+        p.analyze.eta = Estimates.analysisSeconds
+        return p
+    }
+
     func process(_ episode: Episode) {
         let guid = episode.guid
         guard !running.contains(guid) else { return }
         running.insert(guid)
+
         let enclosure = episode.enclosureURL
+        let audioDuration = episode.duration
+        let declaredBytes = episode.enclosureLength
+
+        progressByGUID[guid] = Self.forecast(for: episode)
 
         Task { [weak self] in
             guard let self else { return }
-            defer {
-                self.running.remove(guid)
-            }
+            defer { self.running.remove(guid) }
             do {
-                // 1. Download
-                var fileName = episode.localFileName
+                // ── 1. Download ────────────────────────────────────────────
                 if episode.localURL == nil {
-                    self.set(guid, .downloading, 0, "Downloading")
+                    self.mutate(guid) { $0.download.phase = .active }
                     episode.processing = .downloading
-                    fileName = try await DownloadService.shared.download(
+
+                    let estimator = RateBox()
+                    let fileName = try await DownloadService.shared.download(
                         guid: guid, from: enclosure
-                    ) { [weak self] f in
-                        Task { @MainActor in self?.set(guid, .downloading, f, "Downloading") }
+                    ) { received, total in
+                        let expected = total > 0
+                            ? Double(total)
+                            : Estimates.downloadBytes(duration: audioDuration,
+                                                      declared: declaredBytes)
+                        let eta = estimator.tick(Double(received),
+                                                 remaining: max(0, expected - Double(received)))
+                        Task { @MainActor in
+                            self.mutate(guid) {
+                                $0.download.fraction = expected > 0
+                                    ? min(1, Double(received) / expected) : 0
+                                $0.download.eta = eta
+                                $0.download.isEstimate = false
+                            }
+                        }
                     }
                     episode.localFileName = fileName
                     try? self.context.save()
                 }
+                self.mutate(guid) {
+                    $0.download.phase = .done
+                    $0.download.fraction = 1
+                    $0.download.eta = nil
+                }
+
                 guard let audioURL = episode.localURL else {
                     throw PipelineError.missingAudio
                 }
 
-                // 2. Transcribe
-                self.set(guid, .transcribing, 0, "Transcribing on device")
+                // ── 2. Transcribe ──────────────────────────────────────────
+                self.mutate(guid) { $0.transcribe.phase = .active }
                 episode.processing = .transcribing
-                NSLog("DOP transcribe: start %@", audioURL.lastPathComponent)
-                let segments = try await TranscriptionService.transcribe(url: audioURL) {
-                    [weak self] f in
-                    Task { @MainActor in self?.set(guid, .transcribing, f, "Transcribing on device") }
-                }
-                NSLog("DOP transcribe: done, %d segments", segments.count)
-                episode.transcriptJSON = try? JSONEncoder().encode(segments)
 
-                // 3. Ads
-                self.set(guid, .analyzing, 0.5, "Finding ads")
-                episode.processing = .analyzing
-                let blocks = AdDetector.detect(segments)
-                NSLog("DOP detect: %d ad blocks", blocks.count)
-                for b in blocks {
-                    NSLog("DOP   ad %.1f-%.1f %@", b.startSec, b.endSec,
-                          b.evidence.prefix(3).joined(separator: " | "))
+                // Seed the estimator with the measured device rate so the very
+                // first ETA is sane rather than blank.
+                let estimator = RateBox(seed: Estimates.transcriptionRealtimeFactor)
+                let segments = try await TranscriptionService.transcribe(url: audioURL) {
+                    fraction in
+                    let handled = fraction * audioDuration
+                    let eta = estimator.tick(handled,
+                                             remaining: max(0, audioDuration - handled))
+                    Task { @MainActor in
+                        self.mutate(guid) {
+                            $0.transcribe.fraction = fraction
+                            $0.transcribe.eta = eta
+                            $0.transcribe.isEstimate = false
+                        }
+                    }
                 }
+                episode.transcriptJSON = try? JSONEncoder().encode(segments)
+                self.mutate(guid) {
+                    $0.transcribe.phase = .done
+                    $0.transcribe.fraction = 1
+                    $0.transcribe.eta = nil
+                }
+
+                // ── 3. Find ads ────────────────────────────────────────────
+                self.mutate(guid) { $0.analyze.phase = .active }
+                episode.processing = .analyzing
+
+                let blocks = AdDetector.detect(segments)
                 for existing in episode.adSegments where existing.source == .detector {
                     self.context.delete(existing)
                 }
@@ -89,19 +141,27 @@ final class Pipeline {
 
                 episode.processing = .ready
                 try? self.context.save()
-                self.set(guid, .ready, 1, "\(blocks.count) ad break\(blocks.count == 1 ? "" : "s")")
+                self.mutate(guid) {
+                    $0.analyze.phase = .done
+                    $0.analyze.fraction = 1
+                    $0.analyze.eta = nil
+                }
             } catch {
                 episode.processing = .failed
                 try? self.context.save()
-                NSLog("DOP pipeline FAILED: %@", String(describing: error))
                 self.lastError = error.localizedDescription
-                self.set(guid, .failed, 0, error.localizedDescription)
+                self.mutate(guid) {
+                    $0.failure = error.localizedDescription
+                    if $0.download.isActive { $0.download.phase = .failed }
+                    if $0.transcribe.isActive { $0.transcribe.phase = .failed }
+                    if $0.analyze.isActive { $0.analyze.phase = .failed }
+                }
             }
         }
     }
 
-    /// Re-run detection on a stored transcript. Cheap (31 ms/episode measured),
-    /// so it's fine to call after a detector change.
+    /// Re-run detection on a stored transcript. 31 ms measured, so it's fine to
+    /// call this after any detector change.
     func redetect(_ episode: Episode) {
         guard let data = episode.transcriptJSON,
               let segments = try? JSONDecoder().decode([TranscriptSegment].self, from: data)
@@ -118,9 +178,10 @@ final class Pipeline {
         try? context.save()
     }
 
-    private func set(_ guid: String, _ state: ProcessingState,
-                     _ fraction: Double, _ note: String) {
-        progressByGUID[guid] = Progress(state: state, fraction: fraction, note: note)
+    private func mutate(_ guid: String, _ body: (inout PipelineProgress) -> Void) {
+        var current = progressByGUID[guid] ?? PipelineProgress()
+        body(&current)
+        progressByGUID[guid] = current
     }
 
     enum PipelineError: LocalizedError {
@@ -130,6 +191,24 @@ final class Pipeline {
             case .missingAudio: return "The episode audio couldn't be found after downloading."
             }
         }
+    }
+}
+
+/// Thread-safe wrapper so progress callbacks (which arrive off the main actor)
+/// can share one estimator.
+final class RateBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var estimator: RateEstimator
+
+    init(seed: Double? = nil) {
+        estimator = RateEstimator(seed: seed)
+    }
+
+    func tick(_ value: Double, remaining: Double) -> Double? {
+        lock.lock()
+        defer { lock.unlock() }
+        estimator.update(value)
+        return estimator.eta(remaining: remaining)
     }
 }
 

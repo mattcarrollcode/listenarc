@@ -57,6 +57,7 @@ enum UserOverride: Int, Codable, Sendable { case none = 0, notAnAd, adjusted }
     var pubDate: Date
     var duration: Double
     var enclosureURL: String
+    var enclosureLength: Int64
     var localFileName: String?
     var playPosition: Double
     var isPlayed: Bool
@@ -93,13 +94,14 @@ enum UserOverride: Int, Codable, Sendable { case none = 0, notAnAd, adjusted }
     }
 
     init(guid: String, title: String, subtitle: String = "", pubDate: Date,
-         duration: Double, enclosureURL: String) {
+         duration: Double, enclosureURL: String, enclosureLength: Int64 = 0) {
         self.guid = guid
         self.title = title
         self.subtitle = subtitle
         self.pubDate = pubDate
         self.duration = duration
         self.enclosureURL = enclosureURL
+        self.enclosureLength = enclosureLength
         self.playPosition = 0
         self.isPlayed = false
         self.processingRaw = ProcessingState.none.rawValue
