@@ -1,5 +1,6 @@
 import SwiftUI
 import SwiftData
+import UIKit
 
 @main
 struct ListenArcApp: App {
@@ -67,17 +68,43 @@ func formatDurationShort(_ seconds: Double) -> String {
     return "\(minutes) min"
 }
 
+@MainActor
+enum ArtworkCache {
+    private static let cache = NSCache<NSString, UIImage>()
+
+    static func image(for url: String) -> UIImage? {
+        cache.object(forKey: url as NSString)
+    }
+
+    static func insert(_ image: UIImage, for url: String) {
+        cache.setObject(image, forKey: url as NSString)
+    }
+}
+
 struct Artwork: View {
     let url: String?
     var size: CGFloat = 56
     var corner: CGFloat = 10
 
+    @State private var loadedImage: UIImage?
+    @State private var loadedURL: String?
+
+    init(url: String?, size: CGFloat = 56, corner: CGFloat = 10) {
+        self.url = url
+        self.size = size
+        self.corner = corner
+        let cached = url.flatMap { ArtworkCache.image(for: $0) }
+        _loadedImage = State(initialValue: cached)
+        _loadedURL = State(initialValue: cached == nil ? nil : url)
+    }
+
     var body: some View {
-        AsyncImage(url: url.flatMap(URL.init(string:))) { phase in
-            switch phase {
-            case .success(let image):
-                image.resizable().aspectRatio(contentMode: .fill)
-            default:
+        Group {
+            if let image = loadedImage, loadedURL == url {
+                Image(uiImage: image)
+                    .resizable()
+                    .aspectRatio(contentMode: .fill)
+            } else {
                 ZStack {
                     Rectangle().fill(.quaternary)
                     Image(systemName: "waveform")
@@ -88,5 +115,27 @@ struct Artwork: View {
         }
         .frame(width: size, height: size)
         .clipShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
+        .task(id: url) { await loadImage() }
+    }
+
+    private func loadImage() async {
+        guard let url, let remoteURL = URL(string: url) else {
+            loadedImage = nil
+            loadedURL = nil
+            return
+        }
+
+        if let cached = ArtworkCache.image(for: url) {
+            loadedImage = cached
+            loadedURL = url
+            return
+        }
+
+        guard let (data, _) = try? await URLSession.shared.data(from: remoteURL),
+              !Task.isCancelled,
+              let image = UIImage(data: data) else { return }
+        ArtworkCache.insert(image, for: url)
+        loadedImage = image
+        loadedURL = url
     }
 }

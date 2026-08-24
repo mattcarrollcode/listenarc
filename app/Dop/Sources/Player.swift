@@ -1,6 +1,7 @@
 import Foundation
 import AVFoundation
 import MediaPlayer
+import UIKit
 import Observation
 import SwiftData
 
@@ -18,6 +19,13 @@ final class PlayerService: NSObject {
         let from: Double
         let to: Double
         var duration: Double { to - from }
+    }
+
+    private struct PlaybackSegment {
+        let start: Double
+        let end: Double
+
+        var duration: Double { end - start }
     }
 
     private(set) var current: Episode?
@@ -38,13 +46,16 @@ final class PlayerService: NSObject {
 
     private var player: AVPlayer?
     private var observer: Any?
+    private var artworkTask: Task<Void, Never>?
+    private var nowPlayingArtwork: MPMediaItemArtwork?
+    private var playbackSegments: [PlaybackSegment] = []
     private var skipSuppressedUntil: Double = -1
     private var skipToastTask: Task<Void, Never>?
 
     override init() {
         super.init()
         let defaults = UserDefaults.standard
-        rate = defaults.object(forKey: "defaultRate") as? Double ?? 1.0
+        rate = Self.validRate(defaults.object(forKey: "defaultRate") as? Double ?? 1.0)
         skipAdsEnabled = defaults.object(forKey: "skipAds") as? Bool ?? true
         configureSession()
         configureRemoteCommands()
@@ -59,24 +70,30 @@ final class PlayerService: NSObject {
         }
     }
 
-    func load(_ episode: Episode, autoplay: Bool = true) {
+    @discardableResult
+    func load(_ episode: Episode, autoplay: Bool = true) -> Bool {
         let source: URL?
         if let local = episode.localURL { source = local }
         else { source = URL(string: episode.enclosureURL) }
-        guard let url = source else { return }
+        guard let url = source, Self.isPlayableURL(url) else { return false }
 
         if let observer { player?.removeTimeObserver(observer); self.observer = nil }
+        artworkTask?.cancel()
+        nowPlayingArtwork = nil
+        playbackSegments = Self.validPlaybackSegments(
+            episode.activeAdSegments,
+            duration: Self.validDuration(episode.duration))
         let item = AVPlayerItem(url: url)
         let player = AVPlayer(playerItem: item)
         player.automaticallyWaitsToMinimizeStalling = true
         self.player = player
         self.current = episode
-        self.duration = episode.duration
-        self.time = episode.playPosition
+        self.duration = Self.validDuration(episode.duration)
+        self.time = Self.validTime(episode.playPosition, duration: self.duration)
         self.skipSuppressedUntil = -1
 
-        if episode.playPosition > 1 {
-            player.seek(to: CMTime(seconds: episode.playPosition, preferredTimescale: 600))
+        if self.time > 1 {
+            player.seek(to: CMTime(seconds: self.time, preferredTimescale: 600))
         }
         observer = player.addPeriodicTimeObserver(
             forInterval: CMTime(seconds: 0.25, preferredTimescale: 600), queue: .main
@@ -85,11 +102,18 @@ final class PlayerService: NSObject {
         }
         if autoplay { play() }
         updateNowPlaying()
+        loadNowPlayingArtwork(for: episode)
+        return true
     }
 
     func play() {
         guard let player else { return }
-        player.rate = Float(rate)
+        let safeRate = Self.validRate(rate)
+        if safeRate != rate { rate = safeRate }
+        // Set the default before starting. Setting the live rate while an
+        // item is still loading is an unnecessary startup race.
+        player.defaultRate = Float(safeRate)
+        player.play()
         isPlaying = true
         updateNowPlaying()
     }
@@ -105,7 +129,9 @@ final class PlayerService: NSObject {
 
     func seek(to seconds: Double) {
         guard let player else { return }
-        let clamped = max(0, min(seconds, duration > 0 ? duration : seconds))
+        guard seconds.isFinite else { return }
+        let upperBound = duration.isFinite && duration > 0 ? duration : seconds
+        let clamped = max(0, min(seconds, upperBound))
         // A deliberate seek into an ad shouldn't immediately bounce back out.
         skipSuppressedUntil = clamped + 1
         player.seek(to: CMTime(seconds: clamped, preferredTimescale: 600))
@@ -125,21 +151,23 @@ final class PlayerService: NSObject {
 
     private func tick(_ seconds: Double) {
         guard seconds.isFinite else { return }
-        time = seconds
-        if duration <= 0, let d = player?.currentItem?.duration.seconds, d.isFinite {
+        if duration <= 0, let d = player?.currentItem?.duration.seconds,
+           d.isFinite, d > 0 {
             duration = d
         }
+        let safeTime = Self.validTime(seconds, duration: duration)
+        time = safeTime
         if let episode = current {
-            episode.playPosition = seconds
+            episode.playPosition = safeTime
         }
-        guard skipAdsEnabled, let episode = current else { return }
-        guard seconds > skipSuppressedUntil else { return }
+        guard skipAdsEnabled, current != nil else { return }
+        guard safeTime > skipSuppressedUntil else { return }
 
-        for segment in episode.activeAdSegments {
+        for segment in playbackSegments {
             let minSkip = 5.0
             guard segment.duration >= minSkip else { continue }
-            if seconds >= segment.start && seconds < segment.end - 0.3 {
-                let event = SkipEvent(from: seconds, to: segment.end)
+            if safeTime >= segment.start && safeTime < segment.end - 0.3 {
+                let event = SkipEvent(from: safeTime, to: segment.end)
                 skipSuppressedUntil = segment.end
                 player?.seek(to: CMTime(seconds: segment.end, preferredTimescale: 600))
                 time = segment.end
@@ -186,14 +214,94 @@ final class PlayerService: NSObject {
 
     private func updateNowPlaying() {
         guard let episode = current else { return }
+        let elapsed = Self.validTime(time, duration: duration)
         var info: [String: Any] = [
             MPMediaItemPropertyTitle: episode.title,
             MPMediaItemPropertyArtist: episode.podcast?.title ?? "",
-            MPNowPlayingInfoPropertyElapsedPlaybackTime: time,
-            MPNowPlayingInfoPropertyPlaybackRate: isPlaying ? rate : 0
+            MPNowPlayingInfoPropertyElapsedPlaybackTime: elapsed,
+            MPNowPlayingInfoPropertyPlaybackRate: isPlaying ? Self.validRate(rate) : 0
         ]
-        if duration > 0 { info[MPMediaItemPropertyPlaybackDuration] = duration }
+        if duration.isFinite && duration > 0 {
+            info[MPMediaItemPropertyPlaybackDuration] = duration
+        }
+        if let nowPlayingArtwork {
+            info[MPMediaItemPropertyArtwork] = nowPlayingArtwork
+        }
         MPNowPlayingInfoCenter.default().nowPlayingInfo = info
+    }
+
+    private func loadNowPlayingArtwork(for episode: Episode) {
+        guard let artworkString = episode.podcast?.artworkURL,
+              let url = URL(string: artworkString) else { return }
+
+        if let cached = ArtworkCache.image(for: artworkString),
+           let artwork = Self.makeNowPlayingArtwork(for: cached) {
+            nowPlayingArtwork = artwork
+            updateNowPlaying()
+            return
+        }
+
+        let guid = episode.guid
+        artworkTask = Task { @MainActor [weak self] in
+            guard let (data, _) = try? await URLSession.shared.data(from: url),
+                  !Task.isCancelled,
+                  let image = UIImage(data: data),
+                  let artwork = Self.makeNowPlayingArtwork(for: image),
+                  self?.current?.guid == guid else { return }
+            ArtworkCache.insert(image, for: artworkString)
+            self?.nowPlayingArtwork = artwork
+            self?.updateNowPlaying()
+        }
+    }
+
+    private static func validRate(_ value: Double) -> Double {
+        guard value.isFinite, value > 0, value <= 4 else { return 1.0 }
+        return value
+    }
+
+    private static func validDuration(_ value: Double) -> Double {
+        guard value.isFinite, value > 0 else { return 0 }
+        return value
+    }
+
+    private static func validTime(_ value: Double, duration: Double) -> Double {
+        guard value.isFinite, value >= 0 else { return 0 }
+        guard duration.isFinite, duration > 0 else { return value }
+        return min(value, duration)
+    }
+
+    private static func validPlaybackSegments(_ segments: [AdSegment],
+                                              duration: Double) -> [PlaybackSegment] {
+        segments.compactMap { segment in
+            guard segment.start.isFinite, segment.end.isFinite,
+                  segment.start >= 0, segment.end > segment.start else { return nil }
+            let end = duration > 0 ? min(segment.end, duration) : segment.end
+            guard end > segment.start else { return nil }
+            guard segment.override != .notAnAd else { return nil }
+            return PlaybackSegment(start: segment.start, end: end)
+        }
+        .sorted { $0.start < $1.start }
+    }
+
+    private static func makeNowPlayingArtwork(for image: UIImage) -> MPMediaItemArtwork? {
+        let size = image.size
+        guard size.width.isFinite, size.height.isFinite,
+              size.width > 0, size.height > 0 else { return nil }
+
+        // Keep the handler's image bounded and use a fixed valid bounds size;
+        // corrupt or enormous legacy artwork must not reach MediaPlayer.
+        let thumbnail = image.preparingThumbnail(of: CGSize(width: 600, height: 600)) ?? image
+        return MPMediaItemArtwork(boundsSize: CGSize(width: 600, height: 600)) { _ in
+            thumbnail
+        }
+    }
+
+    private static func isPlayableURL(_ url: URL) -> Bool {
+        if url.isFileURL {
+            return FileManager.default.fileExists(atPath: url.path)
+        }
+        guard let scheme = url.scheme?.lowercased() else { return false }
+        return scheme == "http" || scheme == "https"
     }
 }
 
