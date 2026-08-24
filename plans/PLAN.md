@@ -62,38 +62,51 @@ That last point deserves emphasis, because it's the design principle underneath 
 
 ### The pipeline
 
-Every episode goes through four stages:
+Every episode goes through the same stages, but note the ordering — **ads before chapters**, because ads gate playback and chapters don't:
 
 ```
-  download ──► transcribe ──► chapters ──► ad start/stop
+  download ──┬──► transcribe ──┬──► ad start/stop   (fast, blocks playback)
+             │                 │
+             │                 └──► chapters        (slow, lazy, off the playback path)
+             │
+             └── analysis starts while bytes are still arriving
 ```
 
 The transcript is the backbone. It never leaves the phone.
 
 **Transcription** uses Apple's `SpeechAnalyzer` / `SpeechTranscriber`, introduced in iOS 26. The system manages the language assets, so we ship no model of our own. Choosing it over WhisperKit or whisper.cpp saves us about a gigabyte of app download and a pile of model-conversion work.
 
-**This is now measured, not assumed** (see `/benchmarks`). Across 3h19m of real podcast audio it ran at **~50× realtime** — a 60-minute episode transcribes in about 72 seconds — using ~1.2 CPU cores and ~185 MB, with word-level timestamps that showed **no drift**, verified at t=4938s inside an 83-minute episode. The English model is a 139 MB one-time system download. Performance was flat across formats: a 10-minute news brief and an 83-minute panel show cost the same per second of audio. **Transcription is a solved problem for us.**
+**This is measured, on a physical iPhone 15 Pro Max** (see `/benchmarks`). Across 3h19m of real podcast audio it ran at **39.5× realtime sustained** on the phone (~50× on an M1 Pro Mac), meaning a 60-minute episode transcribes in about 91 seconds, using 13 MB. Word-level timestamps showed **no drift**, verified at t=4938s inside an 83-minute episode. The English model is a 139 MB one-time system download. Performance was flat across formats — a 10-minute news brief and an 83-minute panel show cost the same per second of audio — and flat over time, with no thermal decay across 10.5 minutes of continuous load. **Transcription is a solved problem for us, on hardware two generations old.**
 
 One caveat that matters: **named-entity accuracy is only 58.7%**. Sponsor brand names are precisely what breaks — Odoo becomes "Odu", Hims becomes "Hymns", Indeed.com becomes "ND.com". This has two consequences, and they pull in opposite directions:
 
 - **Good news for ad detection.** Ad *structure* survives perfectly intact. "This message comes from", "dot com slash", "terms apply" all transcribe cleanly. So detection must key on structural and formulaic language, **never on recognising brand names**.
 - **Bad news for transcripts as a feature.** 58.7% entity accuracy is too low for a search index a user would trust. Track F1 needs to account for this — seeding `AnalysisContext.contextualStrings` from RSS metadata (show name, host names, known sponsors) is the obvious first mitigation.
 
-**Chapters and ad detection** use Apple's `SystemLanguageModel` — the ~3B on-device LLM behind Apple Intelligence, via the FoundationModels framework. It reads the timestamped transcript and returns structured output: chapter titles with start times, and ad segments with start, stop and category.
+**Ad detection does not use the LLM.** This was the plan, and the benchmark killed it. The measured result, scored against hand-verified ground truth across 3h19m of real podcasts:
 
-Because the model's context window is ~4k tokens, a 60-minute transcript doesn't fit; we chunk with overlap and stitch the results, keeping timestamps correct across boundaries. That stitching logic is **built and validated** — an oracle test reconstructed 13/13 ad blocks with 0.000s timestamp error, including 8 spans split across chunk boundaries. (Worth knowing: estimating tokens as `chars/4` underestimates this content by ~40%; real worst case is 3.12 chars/token.)
+| Detector | Precision | Recall | **Content preserved** | Content wrongly skipped |
+|---|---:|---:|---:|---:|
+| **Lexical patterns** | **1.000** | 0.713 | **100%** | **0s** |
+| On-device LLM | 0.221 | 0.551 | 77.1% | **2448s** |
+| Patterns OR LLM | 0.304 | 0.852 | 77.1% | 2448s |
+| Patterns AND LLM | 1.000 | 0.411 | 100% | 0s |
 
-**The model's actual quality is still unmeasured** — see §8. What we do know is that **this stage, not transcription, is the performance risk.** A 60-minute episode needs ~19 model calls per pass. On published iPhone 15 Pro throughput that's roughly 180s for ads alone and ~275s for ads plus chapters, which on top of transcription is at or over our five-minute budget. Decode dominates at ~85%, so the levers are asking for less output, running chapters lazily rather than in the playback path, and — most promising — **lexically prefiltering chunks that cannot contain an ad**, since ads occupy only 6–22% of an episode and cluster in blocks.
+**The LLM would wrongly skip 41 minutes of real content out of 3h19m.** It cannot reliably separate *talking about* a company from *being paid by* one — it flagged hosts discussing their own AirPods, criticising the Instagram logo, and reacting to a Supreme drop as host-read sponsorships. The prompt explicitly told it not to; it did anyway. And it fails worst exactly where it matters most: on the two long conversational shows it preserved only 74.9% and 74.2% of content, losing roughly nineteen minutes each. Its returned confidence was exactly 100 on all 107 predictions, so "only skip high-confidence spans" isn't available as a mitigation.
 
-**Ads arrive in blocks of 2–5 spots**, not as scattered individual placements. That reframes the task: roughly 4 boundary detections per episode rather than 13 independent classifications.
+**Ad detection is therefore lexical.** Ad blocks open with formulaic language that survives transcription intact — "This message comes from", "dot com slash", "terms apply". A pattern matcher scoring on those achieves **perfect precision and zero content loss**, validated leave-one-episode-out, in **31 milliseconds per episode**. No model, no Apple Intelligence dependency, no meaningful compute.
 
-> **Decision D3 — Build against the on-device LLM.** It requires A17 Pro or later, which excludes part of the older fleet. We build against it anyway rather than maintaining a second detection path from day one.
->
-> **D3 amended, 2026-08-24 — the benchmark surfaced a fact that changes the shape of this.** Apple Intelligence is not merely a hardware gate: it is **opt-in and off by default**. Our benchmark host is fully eligible hardware and still reported `unavailable(appleIntelligenceNotEnabled)`, with the model weights absent from disk. So the LLM is missing not just on older phones but on an unknown and probably large share of *eligible* ones. An app whose core promise silently fails for those users is not shippable.
->
-> The benchmark also found the answer. Ad blocks in our sample open with formulaic language that survives transcription perfectly — "This message comes from" opened an ad block **with total reliability**. A cheap lexical detector needs no model, no Apple Intelligence, and no meaningful compute. **So: patterns are the floor, the LLM is the ceiling.** Ship pattern-based detection as the baseline that always works, and use the LLM to refine boundaries, categorise, and catch the host-read spots that don't announce themselves. This also happens to be the single largest performance optimisation available, since it removes most of the 19 model calls.
+The LLM isn't even usable as a refinement layer, which was the obvious fallback position: OR-ing the two destroys the perfect preservation, and AND-ing them *lowers* ad removal from 71% to 41% — worse than patterns alone.
 
-> **Decision D10 — Detection has two tiers: a model-free lexical baseline that always works, and LLM refinement where available.** This drops the hard dependency on Apple Intelligence without carrying a second full ML stack.
+**Chapters do still use the LLM**, and there it works: titles are grounded in the transcript with no hallucinations. Two fixes needed — granularity is far too fine (47 chapters for an 82-minute episode) and it generates chapters *for the ads* ("Dell Pro Laptop Features"), so it needs a reduce pass and exclusion of known ad spans. Chapters are a browse affordance, generated lazily, and never in the playback path.
+
+Because the model's context window is 4096 tokens, a full transcript doesn't fit; we chunk with overlap and stitch, which is built and validated to 0.000s timestamp error across chunk boundaries.
+
+> **Decision D3 (superseded) — we no longer build ad detection against the on-device LLM.** Two independent reasons, both measured. First, Apple Intelligence is opt-in and off by default, so the model is absent on an unknown share of even *eligible* hardware. Second and decisively, the model isn't accurate enough for this task: it would skip 41 minutes of real content out of 3h19m, and there is no confidence threshold that rescues it.
+
+> **Decision D10 (revised) — ad detection is lexical. The LLM is used only for chapters.** Patterns give perfect precision, zero content loss, no dependency on Apple Intelligence, and cost 31ms per episode. The LLM stays behind a flag for experimentation; if it returns, it should *adjudicate candidates the patterns already found* rather than search open conversation for ads.
+
+> **Decision D11 — recall is now the open problem, and it's the right problem to have.** Patterns catch 71.3% of ad time. That means roughly three minutes of a typical hour still plays, against competitors claiming 90%+. But this is pattern engineering against a bigger corpus — tractable, incremental, and safe, because every improvement is precision-preserving by construction. We would much rather be tuning recall upward from a floor of perfect precision than trying to claw precision back from a model that eats content.
 
 ### The one genuinely hard timing problem
 
@@ -105,7 +118,11 @@ This rules out the obvious design (download fully, then process, then allow play
 
 **Always process front to back.** Never out of order. The head of the episode is both what's needed first and where the pre-roll lives, so strict sequential processing is also priority processing. Analysis then stays ahead of the playhead for the rest of the episode by a growing margin.
 
-**Hold playback briefly rather than skip late.** If a user hits play on an episode we haven't seen before, we analyze the first minute or two and show a brief *checking for ads…* state before starting. How brief depends on real numbers we don't have yet — if transcription runs at 20× realtime, two minutes of audio is about six seconds of work, plus a few seconds for the LLM pass. Around ten seconds is probably tolerable; thirty is not. **This is the single most important number the benchmark in `/benchmarks` is measuring.**
+**Hold playback briefly rather than skip late.** If a user hits play on an episode we haven't seen before, we analyze the head and show a brief *checking for ads…* state before starting.
+
+**This is now measured on a physical iPhone 15 Pro Max, and it's a non-issue.** Transcription runs at **39.5× realtime, sustained** — flat across 10.5 minutes of continuous load with no thermal decay, using 13MB. Two minutes of audio costs about **3 seconds**, and lexical detection adds 31ms. A full 60-minute episode costs 91 seconds end to end. The five-minute budget we worried about isn't close to binding, on hardware two generations old.
+
+One engineering note from that run: **`ProcessInfo.thermalState` reported `nominal` across all 710 samples while sustained throughput sat 20% below cold-burst speed.** It cannot detect this kind of throttling, so B5 must measure actual throughput rather than trust the thermal API.
 
 In practice the race rarely happens: most listening is of episodes that auto-downloaded hours earlier and were processed while the phone sat on a charger. The race only matters for download-and-play-immediately and for streaming, and those are exactly the cases the prefix-first design handles.
 
@@ -198,19 +215,16 @@ Three things worth confronting rather than discovering later.
 
 Ordered by how much they'd change the plan.
 
-**Answered by the benchmark (2026-08-24):** transcription speed and accuracy (~50× realtime, no timestamp drift, 58.7% entity accuracy); chunk sizing and timestamp stitching (built and validated); that ads cluster in blocks; and that the LLM stage, not transcription, is the performance risk. Full detail in `benchmarks/ASSESSMENT.md`.
+**Answered by the benchmark.** Transcription speed, accuracy, and sustained device behaviour; ad-detection quality for both the LLM and the lexical baseline; guardrail refusal rate on real content; chunking and timestamp stitching; and the timing budget, which turned out not to bind. Full detail and methodology in `benchmarks/ASSESSMENT.md`.
 
 **Still open:**
 
-1. **Is the on-device LLM actually good at this?** Unmeasured and blocking — Apple Intelligence is disabled on the benchmark host, so no chapter or ad-detection quality number exists yet. **This needs Apple Intelligence enabled on the Mac (a Settings toggle plus a multi-GB download), or deployment to the paired iPhone 15 Pro Max.** Until then, every quality claim about ad detection is a hypothesis.
-2. **What is the guardrail refusal rate on real podcast content?** An unquantified risk that could cause silent per-chunk failures. Health-product sponsor reads, political news, and profanity in chatty shows are all plausible triggers. The harness already records failed chunks; measure this the moment the model is live.
-3. **How long can the head-start window be** before "checking for ads…" feels broken? Transcription of a two-minute prefix is now known to cost ~2.4s, so this is dominated by the analysis pass — which is exactly what the lexical baseline (D10) makes nearly free.
-4. **Minimum iOS version.** Recommending **iOS 26+**, which gets us `SpeechAnalyzer` with nothing to ship, at the cost of pre-iPhone-11 hardware.
-5. **Are chapters and ads one problem or two?** Both are "segment the episode into labelled spans," and one pass emitting typed spans may be cheaper and more accurate than two. Prompts for both approaches are built and waiting on model access. Note the timing argument now favours splitting them regardless: ads gate playback and are needed immediately; chapters are a browse affordance that can be generated lazily.
-6. **Skip default:** silent auto-skip from install, or confirm-first until trust is earned? Leaning auto-skip with a persistent undo affordance, since it has to feel automatic to be worth switching apps for.
-7. **Can we use a frontier model off-device to build evaluation data?** R6 binds *inference*, not our development process. Labelling a corpus on a workstation involves no user data and would accelerate evaluation considerably.
-
----
+1. **Does the lexical detector hold up on a real corpus?** This is now the most important question in the project. Perfect precision across **4 episodes and 13 ad blocks** is encouraging, not conclusive — it's a small sample, and the patterns were developed on it, even though leave-one-episode-out validation held at 100% preservation on every fold. Before we bet the product on this we need hundreds of episodes across genres, networks, and ad formats. **C1 is promoted to the top of the queue.**
+2. **How high can recall go without giving up precision?** 71.3% is the floor, not the ceiling. Open questions: how much comes from simply broadening the pattern set on a larger corpus, how much from the local fingerprint cache (B7) catching repeat sponsor reads, and how much from acoustic cues like music beds and loudness jumps that need no transcript at all.
+3. **What do we do about non-formulaic host reads?** The 29% we miss will skew toward ads that don't announce themselves — a host casually working a sponsor into conversation. This is precisely what the LLM was supposed to catch and demonstrably cannot. Fingerprinting helps on repeats; the first occurrence is genuinely hard.
+4. **Minimum iOS version.** Recommending **iOS 26+** for `SpeechAnalyzer`. Note that dropping the LLM dependency for detection means Apple Intelligence availability no longer constrains this.
+5. **Skip default:** silent auto-skip from install, or confirm-first until trust is earned? Leaning auto-skip with a persistent undo affordance. Perfect measured precision makes this an easier call than it was.
+6. **Can we use a frontier model off-device to build evaluation data?** R6 binds *inference*, not our development process. This matters more now: building the corpus in (1) is the bottleneck, and off-device labelling would accelerate it considerably.
 
 ## 9. Decision log
 
@@ -218,14 +232,15 @@ Ordered by how much they'd change the plan.
 |---|---|---|
 | D1 | The wedge is free; player at Overcast parity | Every competitor monetizes early; that's a promise they can't cheaply break |
 | D2 | Monetize later from scale, never a paywall on skipping | Free is the wedge; gating it would forfeit it |
-| D3 | Assume Apple's on-device LLM is available | Avoids maintaining a second detection path; revisit if install base disagrees |
+| D3 | ~~Build ad detection against the on-device LLM~~ **superseded** | Measured: it would skip 41 minutes of real content per 3h19m, and Apple Intelligence is off by default anyway |
 | D4 | Prefix-first, download-concurrent processing | Pre-rolls are at 0:00; eventual processing is too late |
 | D5 | No crowd layer, no backend in v1; any future service is metadata-only | Not the wedge; and metadata-only sidesteps transcript copyright entirely |
 | D6 | Greenfield the app, Pocket Casts as reference only | Its backend coupling, not its licence, is the blocker |
 | D7 | YouTube ingestion parked for a future desktop version | App Store risk and an unshippable extraction stack on iOS |
 | D8 | Apple `SpeechAnalyzer` as the transcription engine | No model to ship, ANE-optimised; WhisperKit is the fallback |
 | D9 | Podcast Index as the directory | Free, open, cross-platform; iTunes Search as fallback |
-| D10 | Two-tier detection: lexical baseline always, LLM refinement where available | Apple Intelligence is opt-in and off by default, so an LLM-only product silently fails for many eligible users |
+| D10 | Ad detection is lexical; the LLM is used only for chapters | Patterns: perfect precision, zero content loss, 31ms/episode. The LLM isn't usable even as a refinement layer |
+| D11 | Recall is the open problem; tune it upward from a floor of perfect precision | Pattern engineering against a larger corpus is tractable and precision-preserving by construction |
 
 ---
 
@@ -241,15 +256,15 @@ Six tracks. Detailed plans get written per item as we reach them; this is the ma
 
 ### Track B — The pipeline
 - **B1 · Transcription integration.** `SpeechAnalyzer` with word-level timings, asset management, partial-file/streaming input.
-- **B2 · Lexical ad detection.** The model-free baseline from D10: formulaic ad-opening and closing patterns, block-boundary detection rather than per-spot classification. Cheap, always available, and the thing the whole product's reliability rests on. Also serves as the prefilter that makes B3 affordable.
-- **B3 · LLM segmentation.** Chapters and ad refinement via `SystemLanguageModel`: chunking with overlap, timestamp stitching (already built and validated in `/benchmarks`), guided output, capability probing via a real generation rather than `availability`, and guardrail-failure handling. Ads in the playback path; chapters generated lazily.
+- **B2 · Lexical ad detection.** The detector (D10). Formulaic ad-opening and closing patterns, block-boundary detection rather than per-spot classification. A working version scoring perfect precision already exists in `/benchmarks`. The work is growing the pattern set against a real corpus (C1) and pushing recall up without ever trading precision away.
+- **B3 · LLM chapters.** `SystemLanguageModel` for chapter titles only — generated lazily, never in the playback path. Needs a reduce pass (47 chapters for 82 minutes is far too fine) and exclusion of known ad spans so it stops titling the ads. Chunking and stitching are built and validated. Two engineering notes from the benchmark: probe capability with a **real generation**, since the Simulator reports `available` while being a stub; and avoid the `@Generable` property name **`isAd`**, which deterministically trips the content guardrail — `isAdvertisement` is fine. Guardrail refusals on real podcast content measured 0/189, including drug ads and political news, so the corpus is not the risk; the schema is.
 - **B4 · Prefix-first scheduler.** The heart of R7 — concurrent download and analysis, strict in-order processing, head-start gating, staying ahead of the playhead, resumable checkpoints when the app is killed mid-episode.
 - **B5 · Background execution.** `BGProcessingTask`, thermal and battery policy, graceful degradation. **This is where on-device-ML apps quietly die** — treat it as a first-class risk, not plumbing.
 - **B6 · Boundary refinement.** Snap to silence, music-bed edges and speaker changes; deliberate under-skip padding; minimum segment length; the seam treatment at the cut.
-- **B7 · Local ad fingerprint cache.** Chromaprint-style signatures so repeat sponsor reads are caught instantly and survive dynamic insertion.
+- **B7 · Local ad fingerprint cache.** Chromaprint-style signatures so repeat sponsor reads are caught instantly and survive dynamic insertion. **Promoted in importance:** with the LLM out of the detection path, this is one of the main levers for the recall gap in D11 — a sponsor read the patterns miss on first encounter is caught on every subsequent episode.
 
 ### Track C — Quality
-- **C1 · Evaluation corpus and harness.** Hand-labelled gold set across genres and formats, never used for tuning. Primary metric: content-preservation rate (target ≥99%). Secondary: ad recall (target ≥85%), boundary error p50/p95. Runs in CI on every prompt or model change.
+- **C1 · Evaluation corpus and harness. Now the highest-priority item in the project.** Hand-labelled gold set across genres and formats, never used for tuning. Primary metric: content-preservation rate (target ≥99%). Secondary: ad recall (target ≥85%), boundary error p50/p95. Runs in CI on every prompt or model change.
 - **C2 · Performance budget.** Real-time factor and memory per device tier; peak-memory ceilings, since a background task that exceeds them gets killed. Target: 60-minute episode fully processed in ≤5 minutes on current hardware, under 8% battery, no sustained throttling.
 - **C3 · Correction loop.** The two gestures, immediate local effect, generalization across a show via B6.
 - **C4 · Testing.** Malformed-feed corpus, audio interruption and route-change cases, CarPlay and Watch, long-soak battery and thermal runs, physical device matrix. **Note from the benchmark: the iOS Simulator reports `SystemLanguageModel` as `available` but is a stub — every generation fails with `guardrailViolation`.** Any LLM behaviour must be verified on real hardware, and the capability probe must be a real generation, not an availability check.
@@ -273,7 +288,7 @@ Six tracks. Detailed plans get written per item as we reach them; this is the ma
 
 | Phase | Focus | Exit gate |
 |---|---|---|
-| **0 · Feasibility** | The `/benchmarks` experiment; parity checklist; minimum iOS version | **Half met.** Transcription is measured and comfortable. Ad-detection quality is still unmeasured and blocked on enabling Apple Intelligence. Go/no-go on the LLM half remains open — though D10 means a negative result is survivable rather than fatal. |
+| **0 · Feasibility** | `/benchmarks` complete; parity checklist; minimum iOS version | **Met.** Transcription, detection and device performance are all measured. The approach works, with a different detector than we expected. Remaining feasibility risk is corpus scale, which Phase 1 addresses. |
 | **1 · Skeleton** | A1, A4, B1, C1 started | A working podcast player that transcribes on-device. No ad detection yet. Gold set under construction. |
 | **2 · Detection** | B2, B3, B4, B6, B7, C1, C2 | ≥99% content-preservation and ≥85% ad recall on the gold set, within the performance budget. Chapters for every episode. |
 | **3 · Product** | A2, A3, B5, C3, C4, D1 | Platform integration complete, correction loop closed, survives long-soak testing. |
