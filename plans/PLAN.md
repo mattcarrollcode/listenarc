@@ -87,14 +87,16 @@ One caveat that matters: **named-entity accuracy is only 58.7%**. Sponsor brand 
 
 | Detector | Precision | Recall | **Content preserved** | Content wrongly skipped |
 |---|---:|---:|---:|---:|
-| **Lexical patterns** | **1.000** | 0.713 | **100%** | **0s** |
+| **Lexical patterns (v2)** | **1.000** | **0.952** | **100%** | **0s** |
 | On-device LLM | 0.221 | 0.551 | 77.1% | **2448s** |
 | Patterns OR LLM | 0.304 | 0.852 | 77.1% | 2448s |
 | Patterns AND LLM | 1.000 | 0.411 | 100% | 0s |
 
 **The LLM would wrongly skip 41 minutes of real content out of 3h19m.** It cannot reliably separate *talking about* a company from *being paid by* one — it flagged hosts discussing their own AirPods, criticising the Instagram logo, and reacting to a Supreme drop as host-read sponsorships. The prompt explicitly told it not to; it did anyway. And it fails worst exactly where it matters most: on the two long conversational shows it preserved only 74.9% and 74.2% of content, losing roughly nineteen minutes each. Its returned confidence was exactly 100 on all 107 predictions, so "only skip high-confidence spans" isn't available as a mitigation.
 
-**Ad detection is therefore lexical.** Ad blocks open with formulaic language that survives transcription intact — "This message comes from", "dot com slash", "terms apply". A pattern matcher scoring on those achieves **perfect precision and zero content loss**, validated leave-one-episode-out, in **31 milliseconds per episode**. No model, no Apple Intelligence dependency, no meaningful compute.
+**Ad detection is therefore lexical.** Ad blocks open with formulaic language that survives transcription intact — "This message comes from", "dot com slash", "terms apply". A pattern matcher scoring on those achieves **perfect precision and zero content loss** in **31 milliseconds per episode**. No model, no Apple Intelligence dependency, no meaningful compute.
+
+A second iteration against a 99-show top-chart corpus (108 hours) added ASR normalisation, phrase-level evidence scoring, seeding on evidence clusters where no explicit opener exists, and pre/post-roll edge handling. **Held-out ad removal went from 71.3% to 95.2% with precision and content preservation both unchanged.** The detector still never treats a brand name alone as an ad, which is what keeps precision intact on shows that discuss products constantly. See `benchmarks/ASSESSMENT2.MD`.
 
 The LLM isn't even usable as a refinement layer, which was the obvious fallback position: OR-ing the two destroys the perfect preservation, and AND-ing them *lowers* ad removal from 71% to 41% — worse than patterns alone.
 
@@ -220,7 +222,7 @@ Ordered by how much they'd change the plan.
 **Still open:**
 
 1. **Does the lexical detector hold up on a real corpus?** This is now the most important question in the project. Perfect precision across **4 episodes and 13 ad blocks** is encouraging, not conclusive — it's a small sample, and the patterns were developed on it, even though leave-one-episode-out validation held at 100% preservation on every fold. Before we bet the product on this we need hundreds of episodes across genres, networks, and ad formats. **C1 is promoted to the top of the queue.**
-2. **How high can recall go without giving up precision?** 71.3% is the floor, not the ceiling. Open questions: how much comes from simply broadening the pattern set on a larger corpus, how much from the local fingerprint cache (B7) catching repeat sponsor reads, and how much from acoustic cues like music beds and loudness jumps that need no transcript at all.
+2. **How high can recall go without giving up precision?** Now 95.2% held-out, up from 71.3%, with precision intact — so the remaining gap is small and the approach is clearly extensible. Open questions: how much comes from simply broadening the pattern set on a larger corpus, how much from the local fingerprint cache (B7) catching repeat sponsor reads, and how much from acoustic cues like music beds and loudness jumps that need no transcript at all.
 3. **What do we do about non-formulaic host reads?** The 29% we miss will skew toward ads that don't announce themselves — a host casually working a sponsor into conversation. This is precisely what the LLM was supposed to catch and demonstrably cannot. Fingerprinting helps on repeats; the first occurrence is genuinely hard. **The likely answer is a fine-tuned encoder classifier rather than a better LLM** — the failure was using a generative model zero-shot for a discrimination task, and a 33–150 MB fine-tuned encoder is both smaller and better suited. See `MODEL-OPTIONS.md`. It depends entirely on (1).
 4. **Minimum iOS version.** Recommending **iOS 26+** for `SpeechAnalyzer`. Note that dropping the LLM dependency for detection means Apple Intelligence availability no longer constrains this.
 5. **Skip default:** silent auto-skip from install, or confirm-first until trust is earned? Leaning auto-skip with a persistent undo affordance. Perfect measured precision makes this an easier call than it was.
@@ -240,7 +242,8 @@ Ordered by how much they'd change the plan.
 | D8 | Apple `SpeechAnalyzer` as the transcription engine | No model to ship, ANE-optimised; WhisperKit is the fallback |
 | D9 | Podcast Index as the directory | Free, open, cross-platform; iTunes Search as fallback |
 | D10 | Ad detection is lexical; the LLM is used only for chapters | Patterns: perfect precision, zero content loss, 31ms/episode. The LLM isn't usable even as a refinement layer |
-| D11 | Recall is the open problem; tune it upward from a floor of perfect precision | Pattern engineering against a larger corpus is tractable and precision-preserving by construction |
+| D11 | Recall is the open problem; tune it upward from a floor of perfect precision | Validated: a second pass against a 99-show corpus took held-out recall from 71.3% to 95.2% with precision unchanged |
+| D12 | Build an MVP before more model work | The app is the larger risk and the thing that needs real use to evaluate. See `MVP.md` |
 
 ---
 
