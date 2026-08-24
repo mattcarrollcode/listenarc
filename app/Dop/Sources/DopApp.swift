@@ -4,6 +4,9 @@ import UIKit
 
 @main
 struct ListenArcApp: App {
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
+    @Environment(\.scenePhase) private var scenePhase
+
     let container: ModelContainer?
     let storeError: String?
 
@@ -28,6 +31,28 @@ struct ListenArcApp: App {
             if let container {
                 RootView()
                     .modelContainer(container)
+                    .task {
+                        // Registration must happen before the app finishes
+                        // launching, and the identifiers must match
+                        // BGTaskSchedulerPermittedIdentifiers exactly.
+                        let context = ModelContext(container)
+                        BackgroundWork.register(
+                            pipeline: { Pipeline(context: context) },
+                            context: { context })
+                        BackgroundDownloader.shared.activate()
+                        BackgroundWork.reconcileDownloads(in: context)
+                    }
+                    .onChange(of: scenePhase) { _, phase in
+                        switch phase {
+                        case .background:
+                            BackgroundWork.scheduleAll()
+                        case .active:
+                            let context = ModelContext(container)
+                            BackgroundWork.reconcileDownloads(in: context)
+                        default:
+                            break
+                        }
+                    }
             } else {
                 StoreUnavailableView(message: storeError ?? "Unknown store error")
             }

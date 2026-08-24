@@ -1,0 +1,324 @@
+import Foundation
+import BackgroundTasks
+import SwiftData
+import UIKit
+
+/// Background downloads and background processing.
+///
+/// Two distinct mechanisms, because iOS treats them differently:
+///
+/// * **Downloads** use a background `URLSession`, which the system continues
+///   after the app is suspended and even after it is terminated. Completion is
+///   delivered by relaunching the app into the background.
+/// * **Transcription and ad detection** use `BGProcessingTask`, which the
+///   system schedules when the device is idle and (as we request) charging.
+///   It is discretionary: iOS decides when, and may decide never.
+///
+/// Because of that second point, background processing is treated as an
+/// optimisation, never a guarantee. Everything it does is also done in the
+/// foreground, and every stage is resumable.
+enum BackgroundIdentifiers {
+    static let processing = "app.listenarc.processing"
+    static let refresh = "app.listenarc.refresh"
+    static let downloadSession = "app.listenarc.downloads"
+}
+
+// MARK: - Background downloads
+
+/// Downloads that survive app suspension.
+///
+/// The destination filename is derived deterministically from the episode GUID,
+/// so a download that completes while the app is dead still lands in the right
+/// place. `reconcile` then re-attaches those files on the next launch.
+final class BackgroundDownloader: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
+    static let shared = BackgroundDownloader()
+
+    private let lock = NSLock()
+    private var progressHandlers: [String: @Sendable (Int64, Int64) -> Void] = [:]
+    private var continuations: [String: CheckedContinuation<String, Error>] = [:]
+
+    /// Set by the app delegate when iOS relaunches us to deliver events.
+    var systemCompletionHandler: (@Sendable () -> Void)?
+
+    private lazy var session: URLSession = {
+        let config = URLSessionConfiguration.background(
+            withIdentifier: BackgroundIdentifiers.downloadSession)
+        config.isDiscretionary = false
+        config.sessionSendsLaunchEvents = true
+        config.allowsCellularAccess = true
+        return URLSession(configuration: config, delegate: self, delegateQueue: nil)
+    }()
+
+    static var audioDirectory: URL {
+        let dir = URL.documentsDirectory.appending(path: "audio")
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir
+    }
+
+    static func safeName(_ s: String) -> String {
+        let allowed = CharacterSet.alphanumerics
+        let scalars = s.unicodeScalars.map { allowed.contains($0) ? Character($0) : "_" }
+        return String(String(scalars).suffix(80))
+    }
+
+    static func fileName(for guid: String, url: URL) -> String {
+        let ext = url.pathExtension.isEmpty ? "mp3" : url.pathExtension
+        return "\(safeName(guid)).\(ext)"
+    }
+
+    /// Wake the session so downloads that finished while we were dead are
+    /// delivered, and re-attach any files already on disk.
+    func activate() { _ = session }
+
+    func download(guid: String, from urlString: String,
+                  progress: @escaping @Sendable (Int64, Int64) -> Void) async throws -> String {
+        guard let url = URL(string: urlString) else { throw URLError(.badURL) }
+
+        let name = Self.fileName(for: guid, url: url)
+        let dest = Self.audioDirectory.appending(path: name)
+        if FileManager.default.fileExists(atPath: dest.path) {
+            let size = (try? FileManager.default
+                .attributesOfItem(atPath: dest.path)[.size] as? Int64) ?? 0
+            progress(size ?? 0, size ?? 0)
+            return name
+        }
+
+        // If a task for this episode is already in flight (started before the
+        // app was suspended), attach to it rather than starting a second one.
+        let existing = await session.allTasks.first {
+            $0.taskDescription == guid && $0.state == .running
+        }
+
+        return try await withCheckedThrowingContinuation { continuation in
+            lock.lock()
+            progressHandlers[guid] = progress
+            continuations[guid] = continuation
+            lock.unlock()
+
+            if existing == nil {
+                let task = session.downloadTask(with: url)
+                task.taskDescription = guid
+                task.resume()
+            }
+        }
+    }
+
+    private func finish(_ guid: String, with result: Result<String, Error>) {
+        lock.lock()
+        let continuation = continuations.removeValue(forKey: guid)
+        progressHandlers.removeValue(forKey: guid)
+        lock.unlock()
+        continuation?.resume(with: result)
+    }
+
+    // MARK: URLSessionDownloadDelegate
+
+    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask,
+                    didWriteData bytesWritten: Int64, totalBytesWritten: Int64,
+                    totalBytesExpectedToWrite: Int64) {
+        guard let guid = downloadTask.taskDescription else { return }
+        lock.lock()
+        let handler = progressHandlers[guid]
+        lock.unlock()
+        handler?(totalBytesWritten, totalBytesExpectedToWrite)
+    }
+
+    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask,
+                    didFinishDownloadingTo location: URL) {
+        guard let guid = downloadTask.taskDescription,
+              let source = downloadTask.originalRequest?.url else { return }
+        let name = Self.fileName(for: guid, url: source)
+        let dest = Self.audioDirectory.appending(path: name)
+        do {
+            // The temporary file is deleted the moment this method returns, so
+            // the move has to happen here rather than on another queue.
+            if FileManager.default.fileExists(atPath: dest.path) {
+                try FileManager.default.removeItem(at: dest)
+            }
+            try FileManager.default.moveItem(at: location, to: dest)
+            finish(guid, with: .success(name))
+        } catch {
+            finish(guid, with: .failure(error))
+        }
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask,
+                    didCompleteWithError error: Error?) {
+        guard let guid = task.taskDescription else { return }
+        if let error { finish(guid, with: .failure(error)) }
+    }
+
+    func urlSessionDidFinishEvents(forBackgroundURLSession session: URLSession) {
+        let handler = systemCompletionHandler
+        systemCompletionHandler = nil
+        DispatchQueue.main.async { handler?() }
+    }
+}
+
+// MARK: - Background processing
+
+@MainActor
+enum BackgroundWork {
+    private static var pipelineProvider: (() -> Pipeline?)?
+    private static var contextProvider: (() -> ModelContext?)?
+
+    /// Must be called before the app finishes launching — `BGTaskScheduler`
+    /// refuses registrations made later, and the identifiers must match
+    /// `BGTaskSchedulerPermittedIdentifiers` in Info.plist exactly.
+    static func register(pipeline: @escaping () -> Pipeline?,
+                         context: @escaping () -> ModelContext?) {
+        pipelineProvider = pipeline
+        contextProvider = context
+
+        BGTaskScheduler.shared.register(
+            forTaskWithIdentifier: BackgroundIdentifiers.processing, using: nil
+        ) { task in
+            guard let task = task as? BGProcessingTask else { return }
+            Task { @MainActor in handleProcessing(task) }
+        }
+
+        BGTaskScheduler.shared.register(
+            forTaskWithIdentifier: BackgroundIdentifiers.refresh, using: nil
+        ) { task in
+            guard let task = task as? BGAppRefreshTask else { return }
+            Task { @MainActor in handleRefresh(task) }
+        }
+    }
+
+    static func scheduleAll() {
+        schedule(processing: true)
+        schedule(processing: false)
+    }
+
+    private static func schedule(processing: Bool) {
+        do {
+            if processing {
+                let request = BGProcessingTaskRequest(
+                    identifier: BackgroundIdentifiers.processing)
+                request.requiresNetworkConnectivity = true
+                // Transcription is sustained ANE/CPU work. Asking for external
+                // power keeps it off the user's battery and makes iOS far more
+                // willing to run it for long enough to matter.
+                request.requiresExternalPower = true
+                request.earliestBeginDate = Date(timeIntervalSinceNow: 15 * 60)
+                try BGTaskScheduler.shared.submit(request)
+            } else {
+                let request = BGAppRefreshTaskRequest(
+                    identifier: BackgroundIdentifiers.refresh)
+                request.earliestBeginDate = Date(timeIntervalSinceNow: 60 * 60)
+                try BGTaskScheduler.shared.submit(request)
+            }
+        } catch {
+            // Submission fails on Simulator and when the user has disabled
+            // Background App Refresh. Neither is worth surfacing.
+        }
+    }
+
+    private static func handleProcessing(_ task: BGProcessingTask) {
+        schedule(processing: true)   // always leave a successor queued
+
+        guard let pipeline = pipelineProvider?(),
+              let context = contextProvider?() else {
+            task.setTaskCompleted(success: false)
+            return
+        }
+
+        let work = Task { @MainActor in
+            let pending = pendingEpisodes(in: context)
+            for episode in pending {
+                if Task.isCancelled { break }
+                await pipeline.processAndWait(episode)
+            }
+        }
+
+        task.expirationHandler = {
+            // iOS is reclaiming the time slice. Cancel rather than be killed:
+            // every stage checkpoints, so the next run resumes rather than
+            // starting over.
+            work.cancel()
+        }
+
+        Task { @MainActor in
+            _ = await work.result
+            task.setTaskCompleted(success: !work.isCancelled)
+        }
+    }
+
+    private static func handleRefresh(_ task: BGAppRefreshTask) {
+        schedule(processing: false)
+
+        guard let context = contextProvider?() else {
+            task.setTaskCompleted(success: false)
+            return
+        }
+
+        let work = Task { @MainActor in
+            let podcasts = (try? context.fetch(FetchDescriptor<Podcast>())) ?? []
+            for podcast in podcasts {
+                if Task.isCancelled { break }
+                guard let parsed = try? await FeedService.fetch(podcast.feedURL),
+                      !parsed.items.isEmpty else { continue }
+                addPodcast(feed: podcast.feedURL, parsed: parsed, context: context)
+            }
+        }
+
+        task.expirationHandler = { work.cancel() }
+
+        Task { @MainActor in
+            _ = await work.result
+            task.setTaskCompleted(success: !work.isCancelled)
+        }
+    }
+
+    /// Queued episodes that still need work, oldest first.
+    static func pendingEpisodes(in context: ModelContext) -> [Episode] {
+        let all = (try? context.fetch(FetchDescriptor<Episode>())) ?? []
+        return all
+            .filter { $0.addedToQueueAt != nil }
+            .filter { $0.processing != .ready }
+            .filter { !$0.enclosureURL.isEmpty }
+            .sorted { ($0.addedToQueueAt ?? .distantPast) < ($1.addedToQueueAt ?? .distantPast) }
+    }
+
+    /// Re-attach audio that a background download delivered while the app was
+    /// suspended or terminated. The filename is derived from the GUID, so the
+    /// file is findable without any bookkeeping surviving the process.
+    static func reconcileDownloads(in context: ModelContext) {
+        let all = (try? context.fetch(FetchDescriptor<Episode>())) ?? []
+        var changed = false
+        for episode in all where episode.localFileName == nil {
+            guard let url = URL(string: episode.enclosureURL) else { continue }
+            let name = BackgroundDownloader.fileName(for: episode.guid, url: url)
+            let path = BackgroundDownloader.audioDirectory.appending(path: name)
+            if FileManager.default.fileExists(atPath: path.path) {
+                episode.localFileName = name
+                changed = true
+            }
+        }
+        if changed { try? context.save() }
+    }
+}
+
+// MARK: - App delegate
+
+private final class UncheckedBox<T>: @unchecked Sendable {
+    let value: T
+    init(_ value: T) { self.value = value }
+}
+
+/// Exists solely to receive `handleEventsForBackgroundURLSession`, which has no
+/// SwiftUI equivalent. Without it, iOS relaunches the app to deliver finished
+/// downloads and never gets told we are done, which counts against us.
+final class AppDelegate: NSObject, UIApplicationDelegate {
+    func application(_ application: UIApplication,
+                     handleEventsForBackgroundURLSession identifier: String,
+                     completionHandler: @escaping () -> Void) {
+        // UIKit hands this over as a non-Sendable closure; it is documented to
+        // be called on the main thread, so hop back there to invoke it.
+        let box = UncheckedBox(completionHandler)
+        BackgroundDownloader.shared.systemCompletionHandler = {
+            DispatchQueue.main.async { box.value() }
+        }
+        BackgroundDownloader.shared.activate()
+    }
+}

@@ -27,6 +27,13 @@ targets:
             CFBundleURLSchemes: [listenarc]
         UILaunchScreen: {}
         UIBackgroundModes: [audio, fetch, processing]
+        # Required whenever UIBackgroundModes contains `processing` or `fetch`;
+        # App Store Connect rejects the upload without it (error 90771).
+        # Every identifier here must be registered with BGTaskScheduler at
+        # launch, before the app finishes launching.
+        BGTaskSchedulerPermittedIdentifiers:
+          - app.listenarc.processing
+          - app.listenarc.refresh
         NSAppTransportSecurity:
           NSAllowsArbitraryLoads: true
         NSMicrophoneUsageDescription: Not used. Required by the Speech framework.

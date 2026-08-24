@@ -45,6 +45,17 @@ final class Pipeline {
         return p
     }
 
+    /// Same work as `process`, but awaitable so a background task can hold its
+    /// time slice until the episode is actually finished.
+    func processAndWait(_ episode: Episode) async {
+        process(episode)
+        let guid = episode.guid
+        while running.contains(guid) {
+            if Task.isCancelled { return }
+            try? await Task.sleep(for: .milliseconds(400))
+        }
+    }
+
     func process(_ episode: Episode) {
         let guid = episode.guid
         guard !running.contains(guid) else { return }
@@ -66,7 +77,7 @@ final class Pipeline {
                     episode.processing = .downloading
 
                     let estimator = RateBox()
-                    let fileName = try await DownloadService.shared.download(
+                    let fileName = try await BackgroundDownloader.shared.download(
                         guid: guid, from: enclosure
                     ) { received, total in
                         let expected = total > 0

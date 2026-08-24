@@ -211,55 +211,6 @@ enum FeedService {
 
 // MARK: - Downloads
 
-actor DownloadService {
-    static let shared = DownloadService()
-    private var active: Set<String> = []
+// Downloads now go through `BackgroundDownloader` (Sources/BackgroundWork.swift)
+// so they survive app suspension and termination.
 
-    static var audioDirectory: URL {
-        let dir = URL.documentsDirectory.appending(path: "audio")
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        return dir
-    }
-
-    func isDownloading(_ guid: String) -> Bool { active.contains(guid) }
-
-    /// Returns the local filename on success.
-    func download(guid: String, from urlString: String,
-                  progress: @Sendable @escaping (Int64, Int64) -> Void) async throws -> String {
-        guard let url = URL(string: urlString) else { throw URLError(.badURL) }
-        active.insert(guid)
-        defer { active.remove(guid) }
-
-        let ext = url.pathExtension.isEmpty ? "mp3" : url.pathExtension
-        let name = "\(Self.safeName(guid)).\(ext)"
-        let dest = Self.audioDirectory.appending(path: name)
-        if FileManager.default.fileExists(atPath: dest.path) {
-            let size = (try? FileManager.default
-                .attributesOfItem(atPath: dest.path)[.size] as? Int64) ?? 0
-            progress(size, size)
-            return name
-        }
-
-        let (bytes, response) = try await URLSession.shared.bytes(from: url)
-        let total = response.expectedContentLength
-        var data = Data()
-        if total > 0 { data.reserveCapacity(Int(total)) }
-        var lastReport = Date.distantPast
-        for try await byte in bytes {
-            data.append(byte)
-            if Date().timeIntervalSince(lastReport) > 0.15 {
-                lastReport = Date()
-                progress(Int64(data.count), total)
-            }
-        }
-        try data.write(to: dest)
-        progress(Int64(data.count), Int64(data.count))
-        return name
-    }
-
-    static func safeName(_ s: String) -> String {
-        let allowed = CharacterSet.alphanumerics
-        let scalars = s.unicodeScalars.map { allowed.contains($0) ? Character($0) : "_" }
-        return String(String(scalars).suffix(80))
-    }
-}
