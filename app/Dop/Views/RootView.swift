@@ -54,6 +54,15 @@ struct RootView: View {
         }
         .sheet(isPresented: $app.showingPlayer) {
             PlayerView()
+                // Sheets are hosted in a separate view hierarchy. Inject the
+                // observable services at the presentation boundary instead
+                // of relying on the presenting hierarchy to forward them.
+                // Without this, @Environment(PlayerService.self) traps while
+                // SwiftUI is building the player sheet.
+                .environment(player)
+                .environment(app)
+                .environment(pipeline ?? Pipeline(context: context))
+                .modelContext(context)
         }
         .sheet(item: $sampleEpisode) { episode in
             NavigationStack { AnnotationView(episode: episode) }
