@@ -1,0 +1,195 @@
+import Foundation
+import SwiftData
+
+enum ProcessingState: Int, Codable, Sendable {
+    case none = 0, queued, downloading, transcribing, analyzing, ready, failed
+
+    var label: String {
+        switch self {
+        case .none: return ""
+        case .queued: return "Queued"
+        case .downloading: return "Downloading"
+        case .transcribing: return "Transcribing"
+        case .analyzing: return "Finding ads"
+        case .ready: return "Ready"
+        case .failed: return "Failed"
+        }
+    }
+    var isWorking: Bool {
+        switch self {
+        case .downloading, .transcribing, .analyzing, .queued: return true
+        default: return false
+        }
+    }
+}
+
+enum SegmentSource: Int, Codable, Sendable { case detector = 0, user }
+enum UserOverride: Int, Codable, Sendable { case none = 0, notAnAd, adjusted }
+
+@Model final class Podcast {
+    @Attribute(.unique) var feedURL: String
+    var title: String
+    var author: String
+    var artworkURL: String?
+    var summary: String
+    var addedAt: Date
+    var playbackRate: Double?
+    var autoDownload: Bool
+    @Relationship(deleteRule: .cascade, inverse: \Episode.podcast)
+    var episodes: [Episode] = []
+
+    init(feedURL: String, title: String, author: String = "",
+         artworkURL: String? = nil, summary: String = "") {
+        self.feedURL = feedURL
+        self.title = title
+        self.author = author
+        self.artworkURL = artworkURL
+        self.summary = summary
+        self.addedAt = .now
+        self.autoDownload = false
+    }
+}
+
+@Model final class Episode {
+    @Attribute(.unique) var guid: String
+    var title: String
+    var subtitle: String
+    var pubDate: Date
+    var duration: Double
+    var enclosureURL: String
+    var localFileName: String?
+    var playPosition: Double
+    var isPlayed: Bool
+    var addedToQueueAt: Date?
+    var processingRaw: Int
+    var transcriptJSON: Data?
+    var podcast: Podcast?
+
+    @Relationship(deleteRule: .cascade, inverse: \AdSegment.episode)
+    var adSegments: [AdSegment] = []
+    @Relationship(deleteRule: .cascade, inverse: \Chapter.chapters)
+    var chapters: [Chapter] = []
+    @Relationship(deleteRule: .cascade, inverse: \Annotation.episode)
+    var annotations: [Annotation] = []
+
+    var processing: ProcessingState {
+        get { ProcessingState(rawValue: processingRaw) ?? .none }
+        set { processingRaw = newValue.rawValue }
+    }
+
+    var localURL: URL? {
+        guard let localFileName else { return nil }
+        let url = URL.documentsDirectory.appending(path: "audio/\(localFileName)")
+        return FileManager.default.fileExists(atPath: url.path) ? url : nil
+    }
+    var isDownloaded: Bool { localURL != nil }
+
+    /// Ad segments the player should actually skip: detector output the user
+    /// hasn't rejected, plus anything the user marked themselves.
+    var activeAdSegments: [AdSegment] {
+        adSegments
+            .filter { $0.override != .notAnAd }
+            .sorted { $0.start < $1.start }
+    }
+
+    init(guid: String, title: String, subtitle: String = "", pubDate: Date,
+         duration: Double, enclosureURL: String) {
+        self.guid = guid
+        self.title = title
+        self.subtitle = subtitle
+        self.pubDate = pubDate
+        self.duration = duration
+        self.enclosureURL = enclosureURL
+        self.playPosition = 0
+        self.isPlayed = false
+        self.processingRaw = ProcessingState.none.rawValue
+    }
+}
+
+@Model final class AdSegment {
+    var start: Double
+    var end: Double
+    var confidence: Int
+    var evidence: [String]
+    var sourceRaw: Int
+    var overrideRaw: Int
+    var detectorVersion: String
+    var episode: Episode?
+
+    var source: SegmentSource {
+        get { SegmentSource(rawValue: sourceRaw) ?? .detector }
+        set { sourceRaw = newValue.rawValue }
+    }
+    var override: UserOverride {
+        get { UserOverride(rawValue: overrideRaw) ?? .none }
+        set { overrideRaw = newValue.rawValue }
+    }
+    var duration: Double { max(0, end - start) }
+
+    init(start: Double, end: Double, confidence: Int = 100,
+         evidence: [String] = [], source: SegmentSource = .detector,
+         detectorVersion: String = AdDetector.version) {
+        self.start = start
+        self.end = end
+        self.confidence = confidence
+        self.evidence = evidence
+        self.sourceRaw = source.rawValue
+        self.overrideRaw = UserOverride.none.rawValue
+        self.detectorVersion = detectorVersion
+    }
+}
+
+@Model final class Chapter {
+    var start: Double
+    var title: String
+    var chapters: Episode?
+    init(start: Double, title: String) {
+        self.start = start
+        self.title = title
+    }
+}
+
+/// User ground truth. Deliberately separate from `AdSegment` so it survives
+/// reprocessing when the detector version changes (plans/MVP.md §5).
+@Model final class Annotation {
+    var start: Double
+    var end: Double
+    var kind: String          // missed_ad | not_an_ad | boundary_adjust
+    var category: String      // host_read | programmatic | promo | unknown
+    var sourceKind: String    // quickMark | transcriptSelection
+    var needsReview: Bool
+    var createdAt: Date
+    var detectorVersion: String
+    var episode: Episode?
+
+    init(start: Double, end: Double, kind: String, category: String = "unknown",
+         sourceKind: String = "transcriptSelection", needsReview: Bool = false) {
+        self.start = start
+        self.end = end
+        self.kind = kind
+        self.category = category
+        self.sourceKind = sourceKind
+        self.needsReview = needsReview
+        self.createdAt = .now
+        self.detectorVersion = AdDetector.version
+    }
+}
+
+@Model final class Playlist {
+    var name: String
+    var createdAt: Date
+    var episodeGUIDs: [String]
+    init(name: String, episodeGUIDs: [String] = []) {
+        self.name = name
+        self.createdAt = .now
+        self.episodeGUIDs = episodeGUIDs
+    }
+}
+
+/// One line of a transcript. Stored as JSON on the episode rather than as
+/// rows: we never query it relationally and it keeps the store small.
+struct TranscriptSegment: Codable, Sendable, Hashable {
+    var start: Double
+    var end: Double
+    var text: String
+}

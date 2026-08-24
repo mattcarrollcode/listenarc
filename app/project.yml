@@ -1,0 +1,35 @@
+name: Dop
+options:
+  bundleIdPrefix: com.matthewcarroll
+  deploymentTarget:
+    iOS: "26.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    SWIFT_APPROACHABLE_CONCURRENCY: YES
+    DEVELOPMENT_TEAM: ""
+    CODE_SIGNING_REQUIRED: NO
+    CODE_SIGNING_ALLOWED: NO
+targets:
+  Dop:
+    type: application
+    platform: iOS
+    sources:
+      - path: Dop
+    info:
+      path: Dop/Info.plist
+      properties:
+        CFBundleDisplayName: Dop
+        UILaunchScreen: {}
+        UIBackgroundModes: [audio, fetch, processing]
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: true
+        NSMicrophoneUsageDescription: Not used. Required by the Speech framework.
+        NSSpeechRecognitionUsageDescription: Transcribes episodes on your device to find ads.
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.matthewcarroll.dop
+        GENERATE_INFOPLIST_FILE: NO
+        TARGETED_DEVICE_FAMILY: "1"
