@@ -3,6 +3,8 @@ import SwiftData
 
 struct LibraryView: View {
     @Environment(\.modelContext) private var context
+    @Environment(AppModel.self) private var app
+    @Environment(Pipeline.self) private var pipeline
     @Query(sort: \Podcast.addedAt, order: .reverse) private var podcasts: [Podcast]
     @State private var refreshing = false
 
@@ -51,7 +53,8 @@ struct LibraryView: View {
     private func refreshAll() async {
         for podcast in podcasts {
             guard let parsed = try? await FeedService.fetch(podcast.feedURL) else { continue }
-            addPodcast(feed: podcast.feedURL, parsed: parsed, context: context)
+            addPodcast(feed: podcast.feedURL, parsed: parsed, context: context,
+                       app: app, pipeline: pipeline)
         }
     }
 }

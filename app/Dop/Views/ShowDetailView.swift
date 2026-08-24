@@ -46,6 +46,11 @@ struct ShowDetailView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             Menu {
+                NavigationLink {
+                    PodcastSettingsView(podcast: podcast)
+                } label: {
+                    Label("Podcast settings", systemImage: "gearshape")
+                }
                 Button(role: .destructive) {
                     context.delete(podcast)
                     try? context.save()
@@ -82,8 +87,7 @@ struct EpisodeRow: View {
 
             HStack(spacing: 10) {
                 Button {
-                    player.load(episode)
-                    app.showingPlayer = true
+                    if player.load(episode) { app.showingPlayer = true }
                 } label: {
                     Label(formatDurationShort(episode.duration).isEmpty
                           ? "Play" : formatDurationShort(episode.duration),
@@ -165,7 +169,10 @@ struct EpisodeRow: View {
     }
 
     private func toggleQueue() {
-        episode.addedToQueueAt = isQueued ? nil : .now
-        try? context.save()
+        if isQueued {
+            EpisodeAutomation.removeFromQueue(episode, context: context)
+        } else {
+            EpisodeAutomation.queue(episode, context: context, app: app, pipeline: pipeline)
+        }
     }
 }

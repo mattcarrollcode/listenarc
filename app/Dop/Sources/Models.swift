@@ -35,6 +35,10 @@ enum UserOverride: Int, Codable, Sendable { case none = 0, notAnAd, adjusted }
     var addedAt: Date
     var playbackRate: Double?
     var autoDownload: Bool
+    // Optional so these preferences remain lightweight migrations for
+    // libraries created before per-podcast automation existed.
+    var autoQueueNewEpisodes: Bool?
+    var autoPrepareEpisodeCount: Int?
     @Relationship(deleteRule: .cascade, inverse: \Episode.podcast)
     var episodes: [Episode] = []
 
@@ -47,7 +51,12 @@ enum UserOverride: Int, Codable, Sendable { case none = 0, notAnAd, adjusted }
         self.summary = summary
         self.addedAt = .now
         self.autoDownload = false
+        self.autoQueueNewEpisodes = nil
+        self.autoPrepareEpisodeCount = nil
     }
+
+    var queuesNewEpisodes: Bool { autoQueueNewEpisodes ?? false }
+    var preparesLatestCount: Int { max(0, autoPrepareEpisodeCount ?? 0) }
 }
 
 @Model final class Episode {

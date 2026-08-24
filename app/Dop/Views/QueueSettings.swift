@@ -1,5 +1,6 @@
 import SwiftUI
 import SwiftData
+import UniformTypeIdentifiers
 
 struct QueueView: View {
     @Environment(\.modelContext) private var context
@@ -56,8 +57,7 @@ private struct QueueRow: View {
                 }
                 Spacer()
                 Button {
-                    player.load(episode)
-                    app.showingPlayer = true
+                    if player.load(episode) { app.showingPlayer = true }
                 } label: { Image(systemName: "play.circle") }
                     .buttonStyle(.plain)
             }
@@ -79,12 +79,19 @@ private struct QueueRow: View {
 struct SettingsView: View {
     @Environment(\.modelContext) private var context
     @Environment(PlayerService.self) private var player
+    @Environment(AppModel.self) private var app
+    @Environment(Pipeline.self) private var pipeline
     @Query private var episodes: [Episode]
     @State private var exportURL: URL?
     @State private var showingShare = false
     @State private var exportSummary = ""
+    @State private var showingOPMLImporter = false
+    @State private var importingOPML = false
+    @State private var importMessage = ""
+    @State private var showingImportResult = false
 
     private var annotated: [Episode] { episodes.filter { !$0.annotations.isEmpty } }
+    private var queued: [Episode] { episodes.filter { $0.addedToQueueAt != nil } }
 
     var body: some View {
         NavigationStack {
@@ -104,6 +111,36 @@ struct SettingsView: View {
                             Text(String(format: "%.2g×", $0)).tag($0)
                         }
                     }
+                }
+
+                Section {
+                    Toggle("Automatically prepare queued episodes", isOn: Binding(
+                        get: { app.autoPrepareQueuedEpisodes },
+                        set: { value in
+                            app.autoPrepareQueuedEpisodes = value
+                            if value {
+                                EpisodeAutomation.prepareQueuedEpisodes(
+                                    episodes, app: app, pipeline: pipeline)
+                            }
+                        }))
+                    LabeledContent("Queued episodes", value: "\(queued.count)")
+                } header: {
+                    Text("Queue")
+                } footer: {
+                    Text("When enabled, any episode added to the queue is downloaded, transcribed, and analyzed automatically.")
+                }
+
+                Section {
+                    Button {
+                        showingOPMLImporter = true
+                    } label: {
+                        Label("Import OPML", systemImage: "square.and.arrow.down")
+                    }
+                    .disabled(importingOPML)
+                } header: {
+                    Text("Subscriptions")
+                } footer: {
+                    Text("Import subscriptions from another podcast app. ListenArc will refresh each feed and keep subscriptions whose feeds are temporarily unavailable.")
                 }
 
                 Section {
@@ -148,6 +185,15 @@ struct SettingsView: View {
                     .presentationDetents([.height(180)])
                 }
             }
+            .fileImporter(isPresented: $showingOPMLImporter,
+                          allowedContentTypes: [.xml, .data]) { result in
+                importOPML(result)
+            }
+            .alert("Import subscriptions", isPresented: $showingImportResult) {
+                Button("OK", role: .cancel) { }
+            } message: {
+                Text(importMessage)
+            }
         }
     }
 
@@ -157,5 +203,130 @@ struct SettingsView: View {
         exportSummary = "\(annotated.count) episodes · \(count) annotations"
         exportURL = AnnotationExport.write(contents)
         showingShare = exportURL != nil
+    }
+
+    private func importOPML(_ result: Result<URL, Error>) {
+        guard case .success(let url) = result else { return }
+        importingOPML = true
+
+        Task { @MainActor in
+            defer { importingOPML = false }
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer {
+                if scoped { url.stopAccessingSecurityScopedResource() }
+            }
+
+            do {
+                let subscriptions = OPMLParser.parse(try Data(contentsOf: url))
+                guard !subscriptions.isEmpty else {
+                    throw OPMLImportError.noSubscriptions
+                }
+
+                var added = 0
+                var refreshed = 0
+                var unavailable = 0
+
+                for subscription in subscriptions {
+                    let feedURL = subscription.feedURL
+                    let existing = try? context.fetch(
+                        FetchDescriptor<Podcast>(predicate: #Predicate {
+                            $0.feedURL == feedURL
+                        })).first
+
+                    if var parsed = try? await FeedService.fetch(feedURL),
+                       !parsed.items.isEmpty {
+                        if parsed.title.isEmpty { parsed.title = subscription.title }
+                        let podcast = addPodcast(
+                            feed: feedURL, parsed: parsed, context: context,
+                            app: app, pipeline: pipeline)
+                        if podcast != nil {
+                            if existing == nil { added += 1 } else { refreshed += 1 }
+                            continue
+                        }
+                    }
+
+                    if existing == nil {
+                        let title = subscription.title.isEmpty ? feedURL : subscription.title
+                        context.insert(Podcast(feedURL: feedURL, title: title))
+                        added += 1
+                    } else {
+                        unavailable += 1
+                    }
+                }
+
+                try? context.save()
+                importMessage = "Added \(added) subscription\(added == 1 ? "" : "s"), refreshed \(refreshed), unavailable \(unavailable)."
+            } catch {
+                importMessage = error.localizedDescription
+            }
+            showingImportResult = true
+        }
+    }
+}
+
+private enum OPMLImportError: LocalizedError {
+    case noSubscriptions
+
+    var errorDescription: String? {
+        "The selected file does not contain any podcast subscriptions."
+    }
+}
+
+struct PodcastSettingsView: View {
+    let podcast: Podcast
+    @Environment(\.modelContext) private var context
+    @Environment(AppModel.self) private var app
+    @Environment(Pipeline.self) private var pipeline
+
+    private let preparationChoices = [0, 1, 3, 5, 10, 20]
+
+    var body: some View {
+        Form {
+            Section {
+                Toggle("Add new episodes to queue", isOn: Binding(
+                    get: { podcast.queuesNewEpisodes },
+                    set: { value in
+                        podcast.autoQueueNewEpisodes = value
+                        save()
+                    }))
+            } header: {
+                Text("Queue")
+            } footer: {
+                Text("New episodes from this podcast will be added to the end of your queue when the feed refreshes.")
+            }
+
+            Section {
+                Picker("Prepare latest episodes", selection: Binding(
+                    get: { podcast.preparesLatestCount },
+                    set: { value in
+                        podcast.autoPrepareEpisodeCount = value == 0 ? nil : value
+                        save()
+                        EpisodeAutomation.applyPodcastRules(
+                            to: podcast, newEpisodes: [], context: context,
+                            app: app, pipeline: pipeline)
+                    })) {
+                    ForEach(preparationChoices, id: \.self) { count in
+                        Text(count == 0 ? "Off" : "Latest \(count)")
+                            .tag(count)
+                    }
+                }
+            } header: {
+                Text("Automatic preparation")
+            } footer: {
+                Text("Downloads and processes the newest episodes on this show. Preparation runs on the device and may use significant storage and battery.")
+            }
+
+            Section("Podcast") {
+                LabeledContent("Episodes", value: "\(podcast.episodes.count)")
+                LabeledContent("Feed URL", value: podcast.feedURL)
+                    .lineLimit(2)
+            }
+        }
+        .navigationTitle("Podcast settings")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func save() {
+        try? context.save()
     }
 }

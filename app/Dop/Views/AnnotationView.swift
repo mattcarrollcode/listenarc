@@ -159,13 +159,16 @@ struct EpisodeDetailView: View {
 
             Section {
                 Button {
-                    player.load(episode)
-                    app.showingPlayer = true
+                    if player.load(episode) { app.showingPlayer = true }
                 } label: { Label("Play", systemImage: "play.fill") }
 
                 Button {
-                    episode.addedToQueueAt = isQueued ? nil : .now
-                    try? context.save()
+                    if isQueued {
+                        EpisodeAutomation.removeFromQueue(episode, context: context)
+                    } else {
+                        EpisodeAutomation.queue(episode, context: context,
+                                                app: app, pipeline: pipeline)
+                    }
                 } label: {
                     Label(isQueued ? "Remove from queue" : "Add to queue",
                           systemImage: isQueued ? "minus.circle" : "text.append")

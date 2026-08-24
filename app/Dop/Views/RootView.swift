@@ -6,6 +6,14 @@ import SwiftData
 final class AppModel {
     var showingPlayer = false
     var searchSeeded = false
+
+    var autoPrepareQueuedEpisodes = UserDefaults.standard.bool(
+        forKey: "autoPrepareQueuedEpisodes") {
+        didSet {
+            UserDefaults.standard.set(autoPrepareQueuedEpisodes,
+                                       forKey: "autoPrepareQueuedEpisodes")
+        }
+    }
 }
 
 struct RootView: View {
@@ -23,26 +31,34 @@ struct RootView: View {
             Tab("Library", systemImage: "square.stack.fill", value: 0) {
                 LibraryView()
             }
-            Tab("Queue", systemImage: "list.bullet", value: 1) {
+            Tab("Feed", systemImage: "newspaper.fill", value: 1) {
+                FeedView()
+            }
+            Tab("Queue", systemImage: "list.bullet", value: 2) {
                 QueueView()
             }
-            Tab("Search", systemImage: "magnifyingglass", value: 2) {
+            Tab("Search", systemImage: "magnifyingglass", value: 3) {
                 SearchView()
             }
-            Tab("Settings", systemImage: "gearshape.fill", value: 3) {
+            Tab("Settings", systemImage: "gearshape.fill", value: 4) {
                 SettingsView()
             }
         }
     }
 
     var body: some View {
-        Group {
-            if player.current != nil {
-                tabs.tabViewBottomAccessory { MiniPlayer() }
-            } else {
-                tabs
+        // Keep the tab host stable when playback starts. A conditional
+        // tabViewBottomAccessory leaves an empty accessory container behind
+        // on iOS, so use a zero-sized safe-area inset until an episode exists.
+        tabs
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if player.current != nil {
+                    MiniPlayer()
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 8)
+                        .background(.bar)
+                }
             }
-        }
         .environment(player)
         .environment(app)
         .environment(pipeline ?? Pipeline(context: context))
@@ -50,6 +66,10 @@ struct RootView: View {
             if pipeline == nil { pipeline = Pipeline(context: context) }
             await seedIfEmpty()
             seedQueueIfRequested()
+            if let pipeline {
+                EpisodeAutomation.prepareQueuedEpisodes(
+                    podcasts.flatMap(\.episodes), app: app, pipeline: pipeline)
+            }
             await autoProcessIfRequested()
         }
         .sheet(isPresented: $app.showingPlayer) {
@@ -71,6 +91,7 @@ struct RootView: View {
 
     /// First-run convenience so the app is useful immediately instead of
     /// showing an empty library. Remove once onboarding exists.
+    @MainActor
     private func seedIfEmpty() async {
         guard podcasts.isEmpty, !app.searchSeeded else { return }
         app.searchSeeded = true
@@ -88,10 +109,8 @@ struct RootView: View {
             if feed.title.isEmpty { feed.title = hit.title }
             if feed.author.isEmpty { feed.author = hit.author }
             let resolved = feed
-            await MainActor.run {
-                addPodcast(feed: hit.feedURL, parsed: resolved, context: context,
-                           artworkFallback: hit.artworkURL)
-            }
+            addPodcast(feed: hit.feedURL, parsed: resolved, context: context,
+                       artworkFallback: hit.artworkURL, app: app, pipeline: pipeline)
         }
     }
 }
@@ -106,6 +125,10 @@ extension RootView {
             .sorted { $0.pubDate > $1.pubDate }
         for episode in candidates.prefix(4) { episode.addedToQueueAt = .now }
         try? context.save()
+        if let pipeline {
+            EpisodeAutomation.prepareQueuedEpisodes(
+                candidates.prefix(4).map { $0 }, app: app, pipeline: pipeline)
+        }
     }
 
     /// Debug hook: `-autoProcess 1` runs the full pipeline on the shortest
@@ -140,11 +163,13 @@ extension RootView {
 }
 
 @MainActor
+@discardableResult
 func addPodcast(feed: String, parsed: ParsedFeed, context: ModelContext,
-                artworkFallback: String? = nil) {
+                artworkFallback: String? = nil, app: AppModel? = nil,
+                pipeline: Pipeline? = nil) -> Podcast? {
     // A feed with no playable items is almost always an error page that
     // happened to parse as XML. Never let one become a subscription.
-    guard !parsed.items.isEmpty else { return }
+    guard !parsed.items.isEmpty else { return nil }
     let existing = try? context.fetch(
         FetchDescriptor<Podcast>(predicate: #Predicate { $0.feedURL == feed }))
     let podcast: Podcast
@@ -159,6 +184,7 @@ func addPodcast(feed: String, parsed: ParsedFeed, context: ModelContext,
     if podcast.artworkURL == nil { podcast.artworkURL = parsed.artworkURL ?? artworkFallback }
 
     let known = Set(podcast.episodes.map(\.guid))
+    var newEpisodes: [Episode] = []
     for item in parsed.items.prefix(50) where !known.contains(item.guid) {
         let episode = Episode(guid: item.guid, title: item.title, subtitle: item.subtitle,
                               pubDate: item.pubDate, duration: item.duration,
@@ -166,6 +192,10 @@ func addPodcast(feed: String, parsed: ParsedFeed, context: ModelContext,
                               enclosureLength: item.enclosureLength)
         episode.podcast = podcast
         context.insert(episode)
+        newEpisodes.append(episode)
     }
     try? context.save()
+    EpisodeAutomation.applyPodcastRules(to: podcast, newEpisodes: newEpisodes,
+                                        context: context, app: app, pipeline: pipeline)
+    return podcast
 }

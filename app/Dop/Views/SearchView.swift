@@ -3,6 +3,8 @@ import SwiftData
 
 struct SearchView: View {
     @Environment(\.modelContext) private var context
+    @Environment(AppModel.self) private var app
+    @Environment(Pipeline.self) private var pipeline
     @Query private var podcasts: [Podcast]
     @State private var query = ""
     @State private var results: [SearchResult] = []
@@ -115,6 +117,6 @@ struct SearchView: View {
         if feed.title.isEmpty { feed.title = result.title }
         if feed.author.isEmpty { feed.author = result.author }
         addPodcast(feed: result.feedURL, parsed: feed, context: context,
-                   artworkFallback: result.artworkURL)
+                   artworkFallback: result.artworkURL, app: app, pipeline: pipeline)
     }
 }
