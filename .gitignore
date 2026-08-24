@@ -9,3 +9,5 @@ benchmarks/data/audio/
 # final <slug>.json exists. Kept on disk so an interrupted run can resume.
 benchmarks/data/transcripts/*.segments.jsonl
 benchmarks/data/analysis/*.chunks.jsonl
+benchmarks/devicebench/build/
+benchmarks/tools/*.dSYM

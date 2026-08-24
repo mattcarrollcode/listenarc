@@ -6,16 +6,19 @@ entirely on device, using Apple's `SpeechAnalyzer` (Speech framework) and
 
 **Read [`ASSESSMENT.md`](ASSESSMENT.md) for results and the verdict.**
 
-> **Headline:** transcription works well (~50x real time, no timestamp drift).
-> Ad detection and chapters are **blocked** — Apple Intelligence is not enabled on
-> the benchmark host, so `SystemLanguageModel` is unavailable and no ad-detection
-> quality number could be measured. See ASSESSMENT.md §1 for how to unblock.
+> **Headline:** transcription works well and is fast enough on a real iPhone
+> (39.5x sustained, no thermal decay). The on-device LLM runs reliably but
+> **over-detects ads badly** — content-preservation 0.771, i.e. 41 minutes of real
+> content wrongly skipped out of 3h19m. A **model-free lexical detector beats it
+> outright**: precision 1.000, content-preservation 1.0000, 71% of ad audio removed,
+> 31 ms per episode. See ASSESSMENT.md.
 
 ## Requirements
 
 - macOS 26+ on Apple Silicon, Xcode 26+ / Swift 6.2+
 - `ffmpeg`, `python3` on `PATH`
 - For step 3: **Apple Intelligence enabled** (System Settings → Apple Intelligence & Siri)
+- For the device benchmark: a paired iPhone (15 Pro or newer) with Developer Mode on
 
 ## Layout
 
@@ -29,6 +32,10 @@ benchmarks/
   scripts/run_analyze.sh        # run step 3 over all four transcripts
   scripts/selftest.sh           # validate chunk/stitch math without the model
   scripts/verify_boundaries.py  # verify timestamps against the audio
+  scripts/lexical_detector.py   # model-free pattern baseline
+  scripts/score.py              # precision/recall/content-preservation
+  scripts/loo_lexical.py        # leave-one-episode-out validation of the baseline
+  devicebench/                  # iOS app: same pipeline on a physical iPhone
   ground_truth/ads.json         # hand-built ad ground truth (13 blocks)
   data/audio/                   # gitignored
   data/transcripts/             # .txt + .json + .metrics.json per episode
@@ -55,9 +62,25 @@ swift build --package-path transcribe -c release
 swift build --package-path analyze -c release
 ./scripts/run_analyze.sh               # MODE=separate|combined|both (default both)
 
-# 4. Verification
+# 4. Model-free baseline + scoring
+python3 scripts/lexical_detector.py    # writes data/analysis/lexical_baseline.json
+python3 scripts/score.py               # precision / recall / content-preservation
+python3 scripts/loo_lexical.py         # held-out validation of the baseline
+
+# 5. Verification
 ./scripts/selftest.sh                  # chunk/stitch timestamp math (no model needed)
 python3 scripts/verify_boundaries.py   # timestamps vs actual audio (~2 min)
+
+# 6. Physical device (optional; see devicebench/build.sh for signing notes)
+cd devicebench && ./build.sh
+xcrun devicectl device install app --device <DEVICE_ID> build/DeviceBench.app
+xcrun devicectl device process launch --device <DEVICE_ID> --console \
+      --terminate-existing com.matthewcarroll.kincrew -- --sustained
+xcrun devicectl device copy from --device <DEVICE_ID> --domain-type appDataContainer \
+      --domain-identifier com.matthewcarroll.kincrew --source Documents/results.json \
+      --destination data/device/results.json
+# clean up afterwards:
+xcrun devicectl device uninstall app --device <DEVICE_ID> com.matthewcarroll.kincrew
 ```
 
 Every step is safe to re-run. Completed work is skipped via checkpoint files
@@ -128,3 +151,11 @@ Result is committed at `data/analysis/token_measurements.json`.
 - **Estimating tokens as `chars/4` underestimates this content by ~40%.** Measured
   worst case is 3.12 chars/token.
 - **`@Guide` cannot annotate enum cases**, only stored properties.
+- **A `@Generable` property named `isAd` fails 100% of the time** with
+  `guardrailViolation("Response may contain sensitive or unsafe content")` — even for
+  the input "Hello.". `isAdvertisement`, `adFlag`, `brand` and `advertiser` are all
+  fine. Smoke-test schemas on benign input before blaming your content.
+- **`ProcessInfo.thermalState` stayed `nominal`** on the phone across 710 samples
+  while sustained throughput sat 20% below burst. It does not detect this throttling.
+- **The on-device model's `confidence` field was 100 for all 107 predictions** — there
+  is nothing to threshold.

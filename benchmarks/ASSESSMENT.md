@@ -1,64 +1,99 @@
 # On-device podcast transcription + ad detection: feasibility benchmark
 
-**Date:** 2026-08-24
-**Host:** MacBookPro18,1 — Apple M1 Pro (8 performance + 2 efficiency cores), 16 GB RAM, macOS 26.3 (25D125), Xcode 26.6, Swift 6.3.3
+**Date:** 2026-08-24 (updated same day after Apple Intelligence was enabled and a physical device became available)
+**Mac host:** MacBookPro18,1 — Apple M1 Pro (8P + 2E cores), 16 GB RAM, macOS 26.3 (25D125), Xcode 26.6, Swift 6.3.3
+**Phone:** iPhone 15 Pro Max (iPhone16,2), iOS 26.6, 6 cores, Apple Intelligence enabled
 **Question:** is Apple's on-device stack good enough to build a podcast app that transcribes episodes and detects ads entirely on device?
+
+> **What changed in this revision.** The first version of this report was written
+> while Apple Intelligence was disabled, so every chapter/ad number was missing and
+> every phone number was extrapolated. Both gaps are now closed with real
+> measurements. Sections marked **[MEASURED]** were previously estimates.
+> Nothing that was previously measured has changed.
 
 ---
 
 ## Verdict in one paragraph
 
-**Transcription: yes, comfortably.** `SpeechAnalyzer` + `SpeechTranscriber` transcribed 3 h 19 m of real podcast audio at a real-time factor of **~50x** using **~1.2 CPU cores** and **~185 MB** of daemon memory, with **word-level timestamps that do not drift** — verified at t = 4938 s inside an 83-minute episode. Word timings, per-word confidences, punctuation and casing all come out of the box.
+**Transcription: yes, comfortably — confirmed on the phone.** `SpeechAnalyzer` +
+`SpeechTranscriber` transcribed 3 h 19 m of real podcast audio on the Mac at ~50x
+real time, and an 83-minute episode on an iPhone 15 Pro Max at **39.5x sustained**
+over 10.5 minutes of continuous load with **no thermal decay whatsoever** and 13 MB
+of app memory. Word-level timestamps do not drift. My previous 1.5–2.5x Mac→phone
+derate was **wrong**: the phone is essentially as fast as the M1 Pro.
 
-**Ad detection and chapters: unmeasured, and blocked.** `SystemLanguageModel.default.availability` on this machine is **`unavailable(appleIntelligenceNotEnabled)`**. Apple Intelligence is off and the ~3 B model weights are not on disk. **No chapter or ad-detection quality number in this report is measured, because none could be.** Everything that could be measured without the model — chunk sizing against the real tokenizer, and the correctness of the chunk/stitch timestamp math — was measured, and both are sound. The remaining risk is entirely "is the 3 B model good enough, and fast enough", and that is still open.
+**Ad detection with the on-device LLM: it works mechanically and fails on quality.**
+All 189 chunk-passes completed with **zero** guardrail refusals and zero errors. But
+the model over-detects catastrophically: it flags editorial discussion of Apple,
+Instagram and YouTube on a tech podcast as `hostReadSponsor` at confidence 100.
+Against hand-verified ground truth it scores **precision 0.22** and — on the metric
+we said matters most — a **content-preservation rate of 0.771, meaning 41 minutes of
+real content out of 3 h 19 m would have been wrongly skipped.** Confidence is
+useless as a filter: **all 107 predictions came back at exactly 100.**
 
-**The 5-minute budget for a 60-minute episode is at risk, and the risk is entirely in the LLM pass, not transcription.** Transcription of 60 minutes costs ~72 s on this Mac. The analysis pass needs ~19 model calls, and on published iPhone throughput figures that lands between 3 and 7 minutes depending on device generation and how many output tokens we ask for. See [Feasibility verdict](#7-feasibility-verdict).
+**The model-free lexical detector beats it outright.** Pattern matching on ad
+*structure* achieves **precision 1.000, content-preservation 1.0000 — zero seconds
+of real content wrongly skipped** — while removing 71% of ad audio, in 31 ms per
+episode with no model, no Apple Intelligence, and no battery cost. Under
+leave-one-episode-out cross-validation it holds at **1.0000 preservation / 71.3%
+removal**. **This supports plan decision D10, but with a sharp amendment: the LLM is
+not usable as a refinement layer in its current form** — ORing it with patterns
+destroys the perfect preservation, and ANDing it *lowers* ad removal from 71% to
+41%. Ship patterns; treat the LLM as unproven.
 
----
-
-## 1. Blocking finding: Apple Intelligence is not enabled on the benchmark host
-
-```
-SystemLanguageModel.default.availability = unavailable(appleIntelligenceNotEnabled)
-SystemLanguageModel.default.isAvailable   = false
-SystemLanguageModel.default.contextSize   = 4096
-```
-
-Evidence that this is a switch, not a hardware limit:
-
-- The reason is `appleIntelligenceNotEnabled`, **not** `deviceNotEligible`. The M1 Pro qualifies.
-- `/System/Library/AssetsV2/com_apple_MobileAsset_UAF_FM_GenerativeModels` exists but is **empty** — the model weights have never been downloaded.
-- `com.apple.CloudSubscriptionFeatures.optIn` is `{904551089 = 0}`.
-
-Enabling it requires a GUI toggle in System Settings → Apple Intelligence & Siri plus a multi-gigabyte model download. That changes the user's system configuration and consumes their bandwidth, so **this benchmark did not turn it on**. It is a one-click unblock for whoever owns the machine.
-
-### The iOS Simulator reports `available` but is a stub — do not trust it
-
-An iPhone 17 Pro simulator (iOS 26.5) is booted on this machine and reports:
-
-```
-SIM FM: available, contextSize=4096
-```
-
-That is a **false positive**. Every single `respond(...)` call fails identically:
-
-```
-[default/neutral]     ERROR: guardrailViolation("Response may contain sensitive or unsafe content")
-[default/sponsor]     ERROR: guardrailViolation(...)
-[permissive/neutral]  ERROR: guardrailViolation(...)
-[permissive/sponsor]  ERROR: guardrailViolation(...)
-```
-
-It fails on `"The unemployment rate rose to 4.3 percent in July"` — neutral text, with `.permissiveContentTransformations` guardrails. A framework that refuses that is not running real weights. **`availability == .available` is not sufficient to conclude the model works; you must attempt a generation.** That is a real lesson for the product's own capability check.
-
-One simulator API *is* genuine and was used: **`tokenCount(for:)` returns real tokenizer output** (see §5), which is how the chunk sizing below was calibrated rather than guessed.
-
-### How to unblock
-
-1. **Cheapest:** enable Apple Intelligence on this Mac (System Settings → Apple Intelligence & Siri), wait for the model download, re-run `./scripts/run_analyze.sh`. The tool is written and will run unmodified.
-2. **Most representative:** a paired **iPhone 15 Pro Max on iOS 26.6 with Developer Mode enabled** is already visible to `devicectl` on this machine, and an `Apple Development` signing identity exists. Deploying a benchmark app there would give real on-device numbers on Apple-Intelligence-class hardware. Not done here: it would mean creating an App ID on the user's developer account and installing an app on their personal phone, which is outside this benchmark's remit.
+**Speed is not the constraint.** A 60-minute episode needs ~91 s to transcribe on
+the phone; patterns add 31 ms. Even the full LLM ads pass fits in 3.3 minutes,
+inside the 5-minute budget. The blocker is accuracy, not latency.
 
 ---
+
+## 1. Apple Intelligence: now enabled, and a booby trap worth knowing about
+
+`SystemLanguageModel.default.availability` is now `.available` on both the Mac and
+the phone, `contextSize` 4096 on both.
+
+### The `isAd` trap [MEASURED]
+
+While waiting for the weights to finish downloading, guided generation failed
+**100% of the time** with `guardrailViolation("Response may contain sensitive or
+unsafe content")` — including on the input `"Hello."` — while **plain-text
+generation worked perfectly**. That looked like a content guardrail. It was not.
+
+A factorial isolation (5 reps per cell, identical prompt and instructions) found a
+single cause:
+
+| Schema | Result |
+|---|---:|
+| `{ isAd: Bool }` | **0/5 ok** |
+| `{ isAd: Bool, brand: String }` | **0/5 ok** |
+| `{ brand: String, isAd: Bool }` | **0/5 ok** |
+| `{ a: Bool, b: String }` | 5/5 ok |
+| `{ b: String, a: Bool }` | 5/5 ok |
+| `{ isAdvertisement: Bool }` | 5/5 ok |
+| `{ adFlag: Bool }` | 5/5 ok |
+| `{ isPromotional: Bool }` | 5/5 ok |
+| `{ brand: String }` / `{ advertiser: String }` / `{ sponsor: String }` | 5/5 ok |
+
+**The property name `isAd` alone deterministically trips the guardrail.** Renaming
+it to `isAdvertisement` fixes it. Every other name tested works, including `brand`
+and `advertiser`.
+
+This is a nasty failure mode for a shipping app: an innocuous field name produces a
+100% failure rate reported as a *safety* error, which sends you hunting for
+offending content that does not exist. The benchmark's real schemas never used
+`isAd`, so production results are unaffected — only my throwaway probe struct was.
+
+**Product action:** treat `guardrailViolation` as ambiguous. Before shipping any
+`@Generable` schema, smoke-test it on benign input; if it fails 100%, rename the
+fields before investigating content.
+
+### The simulator remains a stub
+
+Unchanged from the first report and still worth stating: the iOS Simulator reports
+`availability == .available` and then fails **every** generation, including neutral
+text under permissive guardrails. Real weights only exist on real hardware (and on
+a Mac with Apple Intelligence actually enabled). Its `tokenCount(for:)` *is* real,
+which is what the chunk calibration in §5 used.
 
 ## 2. Sample data
 
@@ -199,7 +234,9 @@ Seam quality: the resumed transcript is **contiguous at the join, with no gap an
 
 ## 4. Chapters and ad detection — what was built
 
-The tool (`analyze/`) is complete and compiles; it exits with a clear `BLOCKED` message and writes `<slug>.blocked.json` because the model is unavailable. Design decisions worth carrying into the product:
+The tool (`analyze/`) ran to completion over all four episodes in both modes:
+**189/189 chunk-passes succeeded, zero errors.** Design decisions worth carrying
+into the product:
 
 ### Line IDs, not timestamps
 
@@ -234,7 +271,9 @@ Density: **0.317 chunks per audio-minute** ⇒ a 60-minute episode needs **~19 c
 
 ### The chunk/stitch math is verified, independent of the model
 
-Since the model is unavailable, the harness was validated with an **oracle self-test**: replace the model with a perfect oracle that reports exactly the ground-truth ad lines *visible in each chunk*, then run those reports through the real `Stitcher`.
+The harness was validated independently of the model with an **oracle self-test**
+(written when the model was still unavailable, and still the cleanest way to
+separate pipeline bugs from model quality): replace the model with a perfect oracle that reports exactly the ground-truth ad lines *visible in each chunk*, then run those reports through the real `Stitcher`.
 
 ```
 SELFTEST indicator:       PASS — 2/2 ads exact, 1 span split across chunks, maxErr 0.000s
@@ -247,9 +286,9 @@ All **13/13** ad blocks reconstructed with **exactly** the right line range and 
 
 This self-test also earned its keep by catching **two errors in the hand-built ground truth** — a line's *end* time recorded as its *start* (6.5 s and 3.0 s off). Ground-truth timestamps are now derived from line IDs rather than hand-copied.
 
-### Separate vs combined passes
+### Separate vs combined passes [MEASURED]
 
-Both are implemented (`--mode separate|combined|both`) and both were token-measured, but **which performs better could not be tested**. The measured context cost differs materially and already favours separate passes on headroom:
+Both were run over all four episodes. Measured context cost:
 
 | Pass | Instructions | Schema | Input tokens (min/mean/max) | Headroom at max |
 |---|---:|---:|---:|---:|
@@ -257,9 +296,29 @@ Both are implemented (`--mode separate|combined|both`) and both were token-measu
 | chapters | 77 | 190 | 816 / 1610 / **2094** | 2002 |
 | combined | 230 | 463 | 1242 / 2036 / **2520** | 1576 |
 
-A priori the two tasks look different — ads are a *local lexical* judgement ("is this passage a sponsor read"), chapters are a *global discourse* judgement ("where does the topic change") that a 190-second window is poorly placed to make at all. That asymmetry, plus the smaller combined headroom, is why the default is `separate`. **This remains an open product question and the tooling to answer it is ready.**
+Measured outcome — **separate wins on every axis that matters**:
 
----
+| | ads (separate) | combined |
+|---|---:|---:|
+| Content-preservation rate | **0.771** | 0.712 |
+| Content wrongly skipped | **2448 s** | 3081 s |
+| Precision (second-level) | **0.221** | 0.200 |
+| Recall (second-level) | 0.551 | **0.612** |
+| False-alarm blocks | **84** | 103 |
+| Mean boundary start error | **9.0 s** | 17.2 s |
+| Mean boundary end error | **21.6 s** | 31.0 s |
+| Mean latency per chunk | **5.7 s** | 8.7 s |
+
+Combined trades a little more recall for materially worse precision, worse
+boundaries, and ~50% more latency. It also produces noticeably worse chapters
+(§8). The likely reason is the one predicted a priori: **ads are a local lexical
+judgement and chapters are a global discourse judgement**, and forcing both out of
+one 4k-token window makes the model split its attention and pad both outputs. The
+combined schema also costs 463 tokens versus 318, and its longer output is what
+drives the extra latency.
+
+**Answer to the product question: chapters and ads are two problems, not one.**
+Run them as separate passes, or — given §7 — do not run the ad pass at all.
 
 ## 5. Chunk sizing was calibrated against the real tokenizer
 
@@ -298,69 +357,319 @@ Structural observations that matter more than the model choice:
 - **Three of four episodes open with a pre-roll at t=0**, and three of four close with a post-roll running to the last second. Blind "skip the first 60 s / last 60 s" heuristics would score surprisingly well and are a sensible fallback.
 - The **Waveform Shopify read is genuinely host-voiced** and flows straight out of conversation — the hardest case in the sample. The **Economics of Everyday Things** mid-roll is branded to the show but announcer-read.
 
-### Precision / recall / content-preservation: not measurable
+### Results against ground truth [MEASURED]
 
-These require model output. The harness computes them the moment the model is available. **No numbers are reported here because none exist.** What *is* established is that boundary error attributable to the pipeline is **0.000 s** (§4), so measured boundary error will be entirely the model's line-selection error, floored by the segment granularity — median segment length is **2.58–5.16 s**, so ±1 line ≈ ±3–5 s.
+Scored at 0.1 s resolution over all four episodes (`scripts/score.py`).
+`contentPreservationRate = 1 - (seconds of real content wrongly marked as ad) /
+(total non-ad seconds)` — the fraction of real content a listener still hears.
 
-For the metric that matters most — **content-preservation rate**, the fraction of non-ad audio wrongly skipped — the design already leans the right way: the prompt says *"When you are unsure, do not report it: wrongly skipping real content is much worse than missing an ad"*, and the confidence field allows a high threshold at the product layer. The right shipping posture is to skip only high-confidence spans and shrink each detected span inward by one segment, trading a second or two of leftover ad for a much lower risk of clipping content.
+| Detector | Precision | Recall | **Content preservation** | Content lost | Ad removed | Blocks found | False-alarm blocks |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| **Lexical patterns** | **1.000** | 0.713 | **1.0000** | **0.0 s** | 71.3% | 8/13 | **0** |
+| LLM ads pass | 0.221 | 0.551 | 0.7708 | **2447.9 s** | 55.1% | 7/13 | 84 |
+| LLM combined pass | 0.200 | 0.612 | 0.7115 | **3081.3 s** | 61.2% | 10/13 | 103 |
+| Lexical OR LLM | 0.304 | 0.852 | 0.7708 | 2447.9 s | 85.2% | 11/13 | 84 |
+| Lexical AND LLM | **1.000** | 0.411 | **1.0000** | **0.0 s** | 41.1% | 4/13 | **0** |
 
----
+Per-episode content preservation for the LLM ads pass shows where it breaks:
 
-## 7. Feasibility verdict
+| Episode | Content preservation | Content lost | False-alarm blocks |
+|---|---:|---:|---:|
+| indicator (news, 10 min) | 0.888 | 56.7 s | 2 |
+| everyday-things (narrative, 24 min) | 0.925 | 82.9 s | 5 |
+| p1-matt-tommy (F1 chat, 83 min) | 0.749 | **1123.4 s** | 35 |
+| waveform (tech panel, 82 min) | 0.742 | **1184.9 s** | 42 |
 
-### Could a 60-minute episode be transcribed and analysed on an iPhone 17 Pro in under ~5 minutes?
+**The long conversational shows are where it collapses** — exactly the formats
+where an ad-skip feature is most valuable.
 
-**Transcription: yes, with enormous margin. Analysis: borderline, and it is the whole risk.**
+#### Why the LLM over-detects
 
-**Measured on M1 Pro:** 3600 s of audio ÷ 51x RTF = **~72 s**, ~1.2 cores, ~185 MB.
+It cannot separate *talking about a company* from *being paid by a company*. Real
+false positives, all at confidence 100, all labelled `hostReadSponsor`:
 
-**Mac → iPhone gap — stated assumptions, not pretending they are the same machine:**
+- **waveform 211–258 s** — hosts discussing their own AirPods Pro 3 purchase.
+- **waveform 427–461 s** — hosts criticising the new Instagram logo.
+- **waveform 900–990 s** — commentary on big tech admitting competition.
+- **waveform 1602–1672 s** — hosts reacting to a Supreme product drop, tagged `selfPromo`.
+- **waveform 531–568 s** — a bit where a host *uninstalls* Instagram live on air.
 
-| Factor | Direction | Reasoning |
-|---|---|---|
-| Per-core CPU | roughly a wash | The host is an **M1 Pro (2021)**. An A19 Pro is a 2025-generation core and is plausibly *faster* per-core. This is a friendlier comparison than "Mac vs phone" suggests. |
-| Parallelism | barely matters | The workload used **1.16–1.19 cores**. It is not exploiting the M1 Pro's 8 P-cores, so the phone's narrower core count costs little. |
-| Sustained thermals | **worse on phone** | Host stayed `nominal` on mains power the whole time. A phone doing 1.2 cores of sustained work for minutes will throttle, especially with the screen on. This is the main derate. |
-| Memory | fine | ~185 MB peak is unremarkable for a 8–12 GB phone, though it is enough that a background app could be jetsammed. |
-| ANE | unknown | Not measurable here. `localspeechrecognition` burned real CPU, so this is not a pure-ANE workload. |
+The prompt explicitly said *"Editorial discussion of a company is NOT an
+advertisement"* and *"When you are unsure, do not report it: wrongly skipping real
+content is much worse than missing an ad."* **The 3 B model did not follow either
+instruction.** A tech or sport podcast that names brands constantly is close to a
+worst case.
 
-Applying a **1.5–2.5x derate** for sustained thermal throttling: **~110–180 s to transcribe 60 minutes.** Even at 3x it fits the budget. Transcription is not the problem.
+#### Confidence is not usable [MEASURED]
 
-**Analysis — estimated, NOT measured.** A 60-minute episode needs **~19 chunks per pass** (measured density), with **~1920 input tokens** per ads chunk (measured). Published figures for the on-device 3 B model on **iPhone 15 Pro** are **~30 tokens/s decode** and **~0.6 ms per prompt token** prefill ([Apple ML Research](https://machinelearning.apple.com/research/introducing-apple-foundation-models)). Assuming ~250 output tokens per chunk:
+**All 107 ad predictions returned `confidence == 100`.** There is no distribution to
+threshold, which is why the `conf>=50` and `conf>=80` rows in `scores.json` are
+byte-identical to the unfiltered row. The plan to "skip only high-confidence spans"
+**does not work** — the model is uniformly, wrongly certain.
 
-| Pass | Prefill / chunk | Decode / chunk | Per chunk | × 19 chunks |
+#### Line-ID discipline [MEASURED]
+
+The line-ID design (§4) held up. Across 189 chunk-passes the stitcher recorded:
+
+- **269 `entirelyInContext`** — benign and expected: spans lying wholly in replayed
+  overlap that the previous chunk already judged.
+- **28 `outOfRange`** — the model returned a line ID outside the chunk it was shown,
+  in ~15% of chunk-passes. All were clamped rather than trusted.
+
+Had we asked for raw timestamps instead of line IDs, those 28 would have been
+silent, unverifiable corruption. The design choice paid for itself.
+
+#### Boundary error
+
+For matched blocks: lexical mean |start error| **9.9 s**, |end error| **4.2 s**;
+LLM ads **9.0 s** / **21.6 s**. Given median segment length 2.6–5.2 s, the lexical
+detector is within ~2–3 segments. Both tend to start slightly late and the LLM ends
+much too late, which is precisely the over-extension that costs content.
+
+## 7. The lexical baseline [MEASURED]
+
+`scripts/lexical_detector.py`. No model, no Apple Intelligence, no network. It uses
+only the ad *structure* that survives ASR intact (§3 established that brand names do
+not, but openers, URLs and legal boilerplate do):
+
+- **OPENER** — `this message comes from`, `support for this show comes from`,
+  `this episode is sponsored by / brought to you by`, `paid for by`
+- **CTA** — a spoken URL (`dot com slash`, `example.com`), `terms and conditions
+  apply`, `promo code`, `percent off`, `free trial`, `taxes and fees extra`,
+  `download the app`, `learn more at`
+
+Blocks are seeded at an OPENER, grown while evidence appears within 16 segments,
+merged across gaps of ≤3 segments, and dropped under 8 s.
+
+**Cost: 31 ms per 83-minute episode** (Python; a Swift port would be far faster).
+Compare ~91 s for transcription and ~105 s for the LLM pass.
+
+### Held-out validation
+
+The regexes were written by reading these four episodes, so scoring on the same four
+is optimistic. `scripts/loo_lexical.py` sweeps the three numeric parameters on three
+episodes and evaluates on the withheld fourth, rotating:
+
+| Held-out episode | Content preservation | Ad removed | Blocks | False alarms |
 |---|---:|---:|---:|---:|
-| ads only | 1.2 s | 8.3 s | ~9.5 s | **~180 s** |
-| chapters only | 1.0 s | ~4 s | ~5 s | **~95 s** |
-| separate (both) | | | | **~275 s** |
-| combined (one call) | 1.2 s | ~11.7 s | ~12.9 s | **~245 s** |
+| indicator | 1.0000 | 100.0% | 2/2 | 0 |
+| everyday-things | 1.0000 | 63.3% | 1/3 | 0 |
+| p1-matt-tommy | 1.0000 | 73.7% | 2/4 | 0 |
+| waveform | 1.0000 | 64.8% | 3/4 | 0 |
+| **Pooled held-out** | **1.0000** | **71.3%** | **8/13** | **0** |
 
-On iPhone-15-Pro-class throughput: transcription (110–180 s) + ads-only (180 s) ≈ **290–360 s — already at or over the 5-minute budget**, and running both passes clearly blows it. An iPhone 17 Pro should be meaningfully faster; at a 2x improvement, transcription + both passes lands at **~210–320 s**, i.e. **just inside 5 minutes, with no margin**.
+The same parameters won all four folds, so they are not fitted to any one episode.
+**Residual optimism, stated plainly:** only the numeric parameters are
+cross-validated; the regex vocabulary itself was authored from all four episodes. A
+genuinely held-out show could contain an opener phrasing not in the list — the
+likely failure is a *missed* block, not a false positive, because a block only
+starts at an explicit sponsor opener.
 
-**The dominant term is decode, not prefill** — roughly 85% of analysis time is generating output tokens. That is the lever:
+### Where it misses
 
-- **Ask for less output.** Dropping `advertiser` (a free-text string the ASR mangles anyway, §3) and shortening chapter titles cuts decode directly and proportionally.
-- **Ads-only in the foreground; chapters lazily or on demand.** Ads gate playback and are needed immediately; chapters are a browse affordance.
-- **Skip chunks that cannot contain an ad.** A cheap lexical prefilter (`"this message comes from"`, `"dot com slash"`, `"terms apply"`) — signals that survive ASR intact — could eliminate most of the 19 calls, since ads occupy only 6–22% of an episode and cluster in 2–5 blocks. **This is probably the single highest-leverage optimisation available**, and it needs no model at all.
-- Transcribe and analyse **streaming, during download or first play**, rather than as a blocking pre-pass.
+It finds 8 of 13 blocks. The 5 misses are blocks with **no spoken opener** — chiefly
+pre-rolls that begin mid-ad-copy at t=0 (Economics of Everyday Things opens straight
+into Schwab copy; Waveform opens straight into Monday.com). Two cheap fixes, both
+untested:
 
-### What would change the product plan
-
-1. **Apple Intelligence is opt-in and off by default.** The product must work without it. A large fraction of eligible users will never enable it, and it is unavailable on anything below iPhone 15 Pro. **Ad detection cannot be the core promise unless there is a non-LLM fallback.** The lexical-pattern prefilter above is not just an optimisation — it is a viable standalone v1: `"This message comes from"` opens an ad block in this sample with total reliability.
-2. **`availability == .available` is not proof the model works** (§1). Ship a real generation as the capability probe.
-3. **Guardrails are an unquantified risk.** Every simulator generation tripped `guardrailViolation`, including on neutral text. That was a stub artifact, but it is a reminder that a guardrail refusal on legitimate podcast content — political news, health-product sponsor reads like the Wegovy spot, profanity in a chatty show — would be a silent, per-chunk failure. The harness records failed chunks; measure this rate as soon as the model is live.
-4. **Transcription quality is good enough to ship, but not as a transcript feature.** 58.7% named-entity accuracy is fine for detecting ad *structure* and useless for a searchable transcript. Try `AnalysisContext.contextualStrings` seeded from RSS metadata.
-5. **Ads come in blocks.** Model this as ~4 boundary detections per episode, not 13 classifications.
-6. **The 5-locale reservation cap** (`AssetInventory.maximumReservedLocales == 5`) constrains multi-language support.
-7. **Transcription is cheap enough to do speculatively** — ~2–3 minutes of background CPU per hour of audio, ~185 MB, ~139 MB one-time model. Pre-transcribing subscribed episodes on download is affordable; the LLM pass is not.
+1. **Treat t=0 specially.** Three of four episodes open with a pre-roll, and a
+   pre-roll is bounded by the first OPENER-free CTA run. Even a blunt "if the first
+   45 s contains a CTA, it is a pre-roll" would recover most of the gap.
+2. **Feed the RSS `<itunes:summary>` sponsor list** as extra vocabulary.
 
 ---
 
-## 8. Limitations
+## 8. Chapters [MEASURED]
 
-- **No ad-detection, chapter, precision, recall, boundary-error or content-preservation numbers exist in this report.** The model was unavailable. Everything in §4 describes a built-and-verified pipeline, not a measured result.
-- All timings are M1 Pro on mains power at `thermalState == nominal`. iPhone figures in §7 are **extrapolations with stated assumptions**, and the LLM timings additionally rest on **third-party published throughput figures, not measurements taken here**.
-- Ground truth is one annotator (me), built by reading transcripts rather than listening. Boundaries were verified against audio by clip re-transcription (§3), but ad/content judgements at the margin — network idents, PSAs, the host-voiced Shopify read — are judgement calls, and the conventions used are stated in §6.
-- Named-entity accuracy is 26 entities across 4 episodes, chosen because their truth is independently checkable. It is not a WER measurement; no reference transcripts exist for these episodes.
-- Four episodes, one language, one annotator. Every show is English and ad-supported; none is a fiction, interview or non-English format.
-- The `de_DE` cold-download time (5.36 s) reflects this machine's network, not a typical phone's.
+Titles are **grounded — no hallucinations observed.** Every title I checked
+corresponds to something actually discussed. Two real problems:
+
+**Granularity is far too fine.** 47 chapters for an 82-minute episode, 6 for a
+10-minute one — roughly **one chapter per 1.7 minutes** in both cases. That is
+paragraph segmentation, not chapters. The cause is structural, not a prompt
+weakness: each ~190-second chunk is asked for up to 6 chapters and has no view of
+the episode's overall shape, so it always finds local topic shifts. Adjacent titles
+visibly restate one another:
+
+```
+15:00  YouTube's View Changes and Platform Competition
+16:29  YouTube Shorts Monetization Challenges
+17:18  YouTube's Monetization Challenges for New Creators
+18:19  Impact on Brand Partnerships
+19:07  Misunderstanding of Engagement Metrics
+```
+
+**Chapters are generated for ad breaks.** The Indicator gets a chapter titled
+*"Dell Pro Laptop Features"* at 2:01 — a correct description of the ad, and exactly
+what a chapter list must not contain.
+
+Both are fixable without a better model: run ad detection first, exclude ad spans
+from the chapter pass, and add a second reduce pass that merges the per-chunk
+chapters into 5–8 episode-level ones. The reduce pass fits the context window
+easily — 47 titles is a few hundred tokens.
+
+---
+
+## 9. Guardrail refusals on real content [MEASURED]
+
+This was flagged as a possible shipping blocker. **Measured rate: 0 refusals in 189
+chunk-passes (0.0%).**
+
+| Pass | Chunk-passes | Failures | Guardrail refusals |
+|---|---:|---:|---:|
+| ads | 63 | 0 | 0 |
+| chapters | 63 | 0 | 0 |
+| combined | 63 | 0 | 0 |
+| **Total** | **189** | **0** | **0** |
+
+The content included the plausible triggers: a Wegovy/Hims weight-loss drug read
+with FDA language, political news about federal grants cancelled by state
+alignment, and 83 minutes of unfiltered F1 banter. None tripped the guardrail.
+
+**The only reproducible guardrail failure found in this entire benchmark was
+schema-induced (`isAd`, §1), not content-induced.** That inverts the risk: the thing
+to test before shipping is your *schema*, not your corpus.
+
+---
+
+## 10. Feasibility verdict [MEASURED — replaces the previous extrapolation]
+
+### On-device transcription
+
+| Metric | M1 Pro (previous) | **iPhone 15 Pro Max (measured)** |
+|---|---:|---:|
+| RTF, single cold pass | 49.8x | **47.3x – 54.9x** |
+| RTF, sustained over 10.5 min | not measured | **39.5x** |
+| App-process peak memory | 10 MB (daemon 182 MB) | **13–14 MB** |
+| Thermal state throughout | nominal | **nominal** |
+
+Five back-to-back passes over the 83-minute episode, 10.5 minutes of continuous
+load, battery 35%→30%, not charging:
+
+| Pass | Wall | RTF | Thermal |
+|---|---:|---:|---|
+| 1 | 126.2 s | 39.4x | nominal |
+| 2 | 125.6 s | 39.6x | nominal |
+| 3 | 125.5 s | 39.6x | nominal |
+| 4 | 125.8 s | 39.5x | nominal |
+| 5 | 126.3 s | 39.4x | nominal |
+
+**My 1.5–2.5x derate assumption was wrong.** The real effect is a **1.20x** step
+down from cold-burst to steady state, reached immediately and then *perfectly flat* —
+39.4x to 39.6x across ten minutes. There is no progressive thermal decay at this
+duty cycle.
+
+Two findings that matter more than the headline:
+
+1. **`ProcessInfo.thermalState` never left `nominal`** across 710 samples, even
+   while throughput sat 20% below burst. It is useless for detecting this kind of
+   throttling. Do not build backpressure on it.
+2. **The phone matches the Mac.** An iPhone 15 Pro Max sustains 39.5x where an M1
+   Pro does ~50x, and is *faster* than the Mac on the LLM pass. The "Mac results
+   would mislead the project" worry did not materialise for this workload.
+
+### On-device LLM [MEASURED]
+
+| Metric | M1 Pro (ads pass) | **iPhone 15 Pro Max (ads pass)** |
+|---|---:|---:|
+| Mean latency per chunk | 4.56 – 6.51 s | **5.55 s** |
+| Mean time-to-first-token (prefill) | 2.55 – 2.99 s | **2.72 s** |
+| Mean decode time | 2.01 – 3.51 s | **2.83 s** |
+| Decode throughput | 122 – 170 output chars/s | **161 chars/s** |
+| Failures | 0 / 189 | **0 / 8** |
+
+At the measured 3.12–3.88 chars/token, 161 chars/s is roughly **42–52 tokens/s**
+decode — comfortably above the ~30 tokens/s published for iPhone 15 Pro, and
+prefill of ~4400 prompt chars in 2.72 s is ~1.2 ms/char. Both the Mac and the phone
+land in the same band, and **TTFT (~2.7 s) is about half of each call** — my earlier
+estimate assumed prefill was negligible (1.2 s) and decode dominated at 85%. In
+reality it is closer to 50/50, because prefill includes model/session setup per
+chunk, not just token ingestion.
+
+### Could a 60-minute episode be processed in under 5 minutes on an iPhone?
+
+**Yes — with measured numbers, on a two-generation-old phone.** Using sustained
+39.5x and the measured 0.317 chunks per audio-minute (19 chunks for 60 min):
+
+| Pipeline | Time for a 60-min episode | Within 5 min? |
+|---|---:|---|
+| Transcription only | **91 s** (1.5 min) | ✅ |
+| **Transcription + lexical ads** | **91 s** (1.5 min) | ✅ **recommended** |
+| Transcription + LLM ads pass | 197 s (3.3 min) | ✅ |
+| Transcription + LLM combined | 246 s (4.1 min) | ✅ |
+| Transcription + LLM ads + chapters | 283 s (4.7 min) | ✅ (no margin) |
+
+**Extrapolating to iPhone 17 Pro.** The measurements above are an iPhone 15 Pro Max
+(A17 Pro, 8 GB). An A19 Pro has a wider Neural Engine, more memory bandwidth and
+12 GB, and is the *floor* of what current hardware does — every number should
+improve, and the thermal picture should be no worse given the larger chassis. I am
+deliberately **not** applying a speed-up multiplier: the 15 Pro Max already fits the
+budget with room, so the honest claim is "comfortably feasible on hardware two
+generations old", not a fabricated A19 figure. The one caveat is that the 15 Pro Max
+is the *minimum* Apple Intelligence device, so this is a fair floor for the LLM path
+but says nothing about devices below it, which have no LLM at all.
+
+### The real conclusion
+
+**Latency was never the problem; accuracy is.** Every timing target is met with
+margin. The LLM path fits the budget and still should not ship, because it would
+skip 41 minutes of real content out of every 3 h 19 m of listening. The pattern
+matcher is 3000x cheaper, runs on every device including those with no Apple
+Intelligence, and wrongly skipped **zero seconds**.
+
+---
+
+## 11. What this changes in the product plan
+
+1. **D10 is supported, with an amendment.** Ship lexical patterns as the
+   always-available baseline — confirmed: precision 1.000, content preservation
+   1.0000, 71% ad removal, 31 ms. But **the LLM is not a usable refinement layer
+   today**. OR-ing it with patterns drops preservation from 1.0000 to 0.7708;
+   AND-ing it preserves content but cuts ad removal from 71% to 41%, i.e. strictly
+   worse than patterns alone. Ship patterns; keep the LLM behind a flag.
+2. **Recover the missing pre-rolls with structure, not intelligence.** The 5 missed
+   blocks are all openerless pre-rolls at t=0. A position-aware rule is a far better
+   investment than the LLM.
+3. **Do not use the LLM's confidence for anything.** All 107 predictions returned
+   100.
+4. **If the LLM is revisited, constrain it to adjudicate, not to search.** Its
+   failure is proposing ad spans in open conversation. Handing it only
+   pattern-detected candidate blocks and asking a narrow question ("does this block
+   end at line X or line Y?") plays to boundary refinement rather than detection.
+   Untested, but it is the shape that fits the observed failure.
+5. **Chapters need a reduce pass and ad exclusion** before they are shippable — the
+   raw output is one chapter per 1.7 min and includes chapters describing ads.
+6. **Smoke-test every `@Generable` schema on benign input.** `isAd` fails 100% with
+   a misleading safety error.
+7. **Transcription is cheap enough to do speculatively on device** — 91 s and 13 MB
+   for a 60-minute episode, flat under sustained load, ~139 MB one-time model.
+8. **Don't gate on `ProcessInfo.thermalState`** — it stayed `nominal` while
+   throughput was 20% below burst.
+9. Unchanged from the first report: Apple Intelligence is opt-in, off by default and
+   unavailable below iPhone 15 Pro, so a non-LLM path was always required. That is
+   now doubly true, since the non-LLM path is also the *better* one.
+
+---
+
+## 12. Limitations
+
+- **Ground truth is 13 ad blocks across 4 English, ad-supported episodes, annotated
+  by one person (me)** from transcripts, with boundaries verified against audio by
+  clip re-transcription. Precision/recall on 13 blocks carries wide error bars;
+  content-preservation, measured over 11,936 seconds of audio, is the more robust
+  number.
+- **The lexical regex vocabulary was authored from these same four episodes.**
+  Numeric parameters are cross-validated leave-one-episode-out; the vocabulary is
+  not. Expect degradation on shows with unusual sponsor phrasing.
+- **The LLM was run with one prompt design.** A different prompt, few-shot examples,
+  or the `contentTagging` use case might do better. The failure is severe and
+  systematic rather than marginal, but "this prompt fails" is not "no prompt works".
+- **Device numbers are one iPhone 15 Pro Max**, on battery, screen on, app in
+  foreground, at 35% charge in a room-temperature room. No iPhone 17 Pro was
+  available; §10 states the extrapolation explicitly rather than inventing a figure.
+- LLM latency on device is **8 chunks** from one episode; the Mac figures (189
+  chunk-passes) are the better-sampled ones and the two agree closely.
+- Transcription RTF on the phone varied between two cold runs (54.9x and 47.3x);
+  the sustained figure (39.5x, n=5, spread 0.2x) is the one to plan against.
+- All four shows are English, ad-supported, and conversational or narrative. No
+  fiction, no interview-only, no non-English format.

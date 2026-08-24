@@ -137,10 +137,65 @@ struct ChunkResult: Codable {
     var chunkId: Int
     var pass: String            // "ads" | "chapters" | "combined"
     var seconds: Double
+    /// Time to first streamed snapshot. This is essentially prefill (prompt
+    /// ingestion) plus the first decoded token, so it is our measured prefill cost.
+    var ttftSec: Double?
+    /// seconds - ttftSec: the decode phase.
+    var decodeSec: Double?
+    var snapshotCount: Int
+    /// Characters of generated structured output, for a tokens-per-second estimate.
+    var outputChars: Int
+    var promptChars: Int
     var ok: Bool
     var error: String?
+    /// "guardrailViolation" | "exceededContextWindowSize" | "decodingFailure" | other
+    var errorKind: String?
     var ads: [AdSpan]
     var chapters: [Chapter]
+}
+
+/// Classify a FoundationModels generation error into a short stable label so we
+/// can report refusal rates by cause rather than by stringified payload.
+func classify(_ error: Error) -> String {
+    if let g = error as? LanguageModelSession.GenerationError {
+        switch g {
+        case .guardrailViolation:          return "guardrailViolation"
+        case .exceededContextWindowSize:   return "exceededContextWindowSize"
+        case .unsupportedLanguageOrLocale: return "unsupportedLanguageOrLocale"
+        case .decodingFailure:             return "decodingFailure"
+        case .assetsUnavailable:           return "assetsUnavailable"
+        case .rateLimited:                 return "rateLimited"
+        case .concurrentRequests:          return "concurrentRequests"
+        case .refusal:                     return "refusal"
+        case .unsupportedGuide:            return "unsupportedGuide"
+        @unknown default:                  return "unknownGenerationError"
+        }
+    }
+    return String(describing: type(of: error))
+}
+
+/// Streams a guided generation, measuring time-to-first-token and decode time.
+struct Timed<T> { var value: T; var seconds: Double; var ttft: Double; var snapshots: Int; var outputChars: Int }
+
+func timedGenerate<T: Generable>(session: LanguageModelSession, prompt: String,
+                                 type: T.Type, options: GenerationOptions) async throws -> Timed<T> {
+    let t0 = Date()
+    var ttft: Double? = nil
+    var snapshots = 0
+    var lastRaw: GeneratedContent? = nil
+    for try await snap in session.streamResponse(to: prompt, generating: type, options: options) {
+        if ttft == nil { ttft = Date().timeIntervalSince(t0) }
+        snapshots += 1
+        lastRaw = snap.rawContent
+    }
+    let total = Date().timeIntervalSince(t0)
+    guard let raw = lastRaw else {
+        throw NSError(domain: "analyze", code: 1,
+                      userInfo: [NSLocalizedDescriptionKey: "empty stream"])
+    }
+    let value = try T(raw)
+    return Timed(value: value, seconds: total, ttft: ttft ?? total,
+                 snapshots: snapshots, outputChars: raw.jsonString.count)
 }
 let ckptURL = outURL.appendingPathComponent("\(slug).chunks.jsonl")
 if forceRestart { try? FileManager.default.removeItem(at: ckptURL) }
@@ -215,41 +270,50 @@ func runPass(_ pass: String) async {
         // A fresh session per chunk: the context window is 4k, so carrying a
         // conversation across chunks would overflow it after a couple of calls.
         let t0 = Date()
+        let promptBody = PromptRender.body(chunk, segments)
         do {
             switch pass {
             case "ads":
                 let sess = LanguageModelSession(model: model, instructions: PromptRender.adsInstructions)
-                let r = try await sess.respond(to: PromptRender.body(chunk, segments),
-                                               generating: AdsResult.self, options: options)
-                record(ChunkResult(chunkId: chunk.id, pass: pass,
-                                   seconds: Date().timeIntervalSince(t0), ok: true, error: nil,
-                                   ads: adSpans(from: r.content, chunk: chunk), chapters: []))
+                let r = try await timedGenerate(session: sess, prompt: promptBody,
+                                                type: AdsResult.self, options: options)
+                record(ChunkResult(chunkId: chunk.id, pass: pass, seconds: r.seconds,
+                                   ttftSec: r.ttft, decodeSec: r.seconds - r.ttft,
+                                   snapshotCount: r.snapshots, outputChars: r.outputChars,
+                                   promptChars: promptBody.count, ok: true, error: nil, errorKind: nil,
+                                   ads: adSpans(from: r.value, chunk: chunk), chapters: []))
             case "chapters":
                 let sess = LanguageModelSession(model: model, instructions: PromptRender.chaptersInstructions)
-                let r = try await sess.respond(to: PromptRender.body(chunk, segments),
-                                               generating: ChaptersResult.self, options: options)
-                record(ChunkResult(chunkId: chunk.id, pass: pass,
-                                   seconds: Date().timeIntervalSince(t0), ok: true, error: nil,
-                                   ads: [], chapters: chapterList(from: r.content, chunk: chunk)))
+                let r = try await timedGenerate(session: sess, prompt: promptBody,
+                                                type: ChaptersResult.self, options: options)
+                record(ChunkResult(chunkId: chunk.id, pass: pass, seconds: r.seconds,
+                                   ttftSec: r.ttft, decodeSec: r.seconds - r.ttft,
+                                   snapshotCount: r.snapshots, outputChars: r.outputChars,
+                                   promptChars: promptBody.count, ok: true, error: nil, errorKind: nil,
+                                   ads: [], chapters: chapterList(from: r.value, chunk: chunk)))
             default:
                 let sess = LanguageModelSession(model: model, instructions: PromptRender.combinedInstructions)
-                let r = try await sess.respond(to: PromptRender.body(chunk, segments),
-                                               generating: CombinedResult.self, options: options)
-                let ads = adSpans(from: AdsResult(ads: r.content.ads), chunk: chunk)
-                let chs = chapterList(from: ChaptersResult(chapters: r.content.chapters), chunk: chunk)
-                record(ChunkResult(chunkId: chunk.id, pass: pass,
-                                   seconds: Date().timeIntervalSince(t0), ok: true, error: nil,
+                let r = try await timedGenerate(session: sess, prompt: promptBody,
+                                                type: CombinedResult.self, options: options)
+                let ads = adSpans(from: AdsResult(ads: r.value.ads), chunk: chunk)
+                let chs = chapterList(from: ChaptersResult(chapters: r.value.chapters), chunk: chunk)
+                record(ChunkResult(chunkId: chunk.id, pass: pass, seconds: r.seconds,
+                                   ttftSec: r.ttft, decodeSec: r.seconds - r.ttft,
+                                   snapshotCount: r.snapshots, outputChars: r.outputChars,
+                                   promptChars: promptBody.count, ok: true, error: nil, errorKind: nil,
                                    ads: ads, chapters: chs))
             }
             let last = results.last!
-            log(String(format: "  %@ chunk %d/%d  %.2fs  ads=%d chapters=%d",
-                       pass, chunk.id + 1, chunks.count, last.seconds,
-                       last.ads.count, last.chapters.count))
+            log(String(format: "  %@ chunk %d/%d  %.2fs (ttft %.2fs, decode %.2fs, %d chars)  ads=%d chapters=%d",
+                       pass, chunk.id + 1, chunks.count, last.seconds, last.ttftSec ?? 0,
+                       last.decodeSec ?? 0, last.outputChars, last.ads.count, last.chapters.count))
         } catch {
             log("  \(pass) chunk \(chunk.id) ERROR: \(error)")
             record(ChunkResult(chunkId: chunk.id, pass: pass,
-                               seconds: Date().timeIntervalSince(t0), ok: false,
-                               error: String(describing: error), ads: [], chapters: []))
+                               seconds: Date().timeIntervalSince(t0), ttftSec: nil, decodeSec: nil,
+                               snapshotCount: 0, outputChars: 0, promptChars: promptBody.count,
+                               ok: false, error: String(describing: error),
+                               errorKind: classify(error), ads: [], chapters: []))
         }
     }
 }
@@ -272,6 +336,15 @@ struct PassOutput: Codable {
     let okChunks: Int
     let failedChunks: Int
     let modelSeconds: Double
+    let meanChunkSec: Double
+    let meanTTFTSec: Double
+    let meanDecodeSec: Double
+    let meanOutputChars: Double
+    /// Decode throughput in output characters/second (chars, not tokens: the host
+    /// cannot run tokenCount on macOS 26.3, so chars are converted using the
+    /// measured 3.12-3.88 chars/token range in the assessment).
+    let decodeCharsPerSec: Double
+    let errorKinds: [String: Int]
     let ads: [AdSpan]
     let chapters: [Chapter]
     let adSecondsTotal: Double
@@ -281,10 +354,24 @@ for p in Set(results.map(\.pass)).sorted() {
     let rs = results.filter { $0.pass == p }
     let ads = Stitcher.mergeAds(rs.flatMap(\.ads), segments: segments)
     let chs = Stitcher.mergeChapters(rs.flatMap(\.chapters))
+    let okr = rs.filter(\.ok)
+    var kinds: [String: Int] = [:]
+    for r in rs where !r.ok { kinds[r.errorKind ?? "unknown", default: 0] += 1 }
+    func mean(_ f: (ChunkResult) -> Double) -> Double {
+        okr.isEmpty ? 0 : okr.reduce(0) { $0 + f($1) } / Double(okr.count)
+    }
+    let totalDecode = okr.reduce(0.0) { $0 + ($1.decodeSec ?? 0) }
+    let totalOutChars = okr.reduce(0) { $0 + $1.outputChars }
     passOutputs.append(PassOutput(pass: p, chunkCount: rs.count,
-                                  okChunks: rs.filter(\.ok).count,
+                                  okChunks: okr.count,
                                   failedChunks: rs.filter { !$0.ok }.count,
                                   modelSeconds: rs.reduce(0) { $0 + $1.seconds },
+                                  meanChunkSec: mean { $0.seconds },
+                                  meanTTFTSec: mean { $0.ttftSec ?? 0 },
+                                  meanDecodeSec: mean { $0.decodeSec ?? 0 },
+                                  meanOutputChars: okr.isEmpty ? 0 : Double(totalOutChars) / Double(okr.count),
+                                  decodeCharsPerSec: totalDecode > 0 ? Double(totalOutChars) / totalDecode : 0,
+                                  errorKinds: kinds,
                                   ads: ads, chapters: chs,
                                   adSecondsTotal: ads.reduce(0) { $0 + ($1.endSec - $1.startSec) }))
 }
@@ -314,9 +401,10 @@ try enc.encode(AnalysisOut(slug: slug, audioDurationSec: tf.audioDurationSec,
     .write(to: outURL.appendingPathComponent("\(slug).analysis.json"))
 
 for p in passOutputs {
-    log(String(format: "PASS %@: %d/%d chunks ok, %.1fs model time, %d ads (%.0fs), %d chapters",
-               p.pass, p.okChunks, p.chunkCount, p.modelSeconds, p.ads.count,
-               p.adSecondsTotal, p.chapters.count))
+    log(String(format: "PASS %@: %d/%d ok, %.1fs total, mean %.2fs/chunk (ttft %.2f, decode %.2f), %.0f out chars, %.0f chars/s decode, %d ads (%.0fs), %d chapters, errors=%@",
+               p.pass, p.okChunks, p.chunkCount, p.modelSeconds, p.meanChunkSec,
+               p.meanTTFTSec, p.meanDecodeSec, p.meanOutputChars, p.decodeCharsPerSec,
+               p.ads.count, p.adSecondsTotal, p.chapters.count, String(describing: p.errorKinds)))
 }
 log("violations: \(violations.count)")
 exit(stopFlag.isSet ? 130 : 0)
