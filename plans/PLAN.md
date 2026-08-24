@@ -1,4 +1,4 @@
-# Dop — a podcast app that skips ads
+# ListenArc — a podcast app that skips ads
 
 **Status:** Living plan · **Updated:** 2026-08-24 · **Owner:** @mattcarrollcode
 

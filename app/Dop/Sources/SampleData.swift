@@ -31,7 +31,7 @@ enum SampleData {
     static func install(into context: ModelContext) -> Episode? {
         guard let payload = load() else { return nil }
 
-        let feed = "dop://sample/indicator"
+        let feed = "listenarc://sample/indicator"
         let existing = try? context.fetch(
             FetchDescriptor<Podcast>(predicate: #Predicate { $0.feedURL == feed }))
         let podcast: Podcast
@@ -43,7 +43,7 @@ enum SampleData {
             context.insert(podcast)
         }
 
-        let guid = "dop-sample-indicator"
+        let guid = "listenarc-sample-indicator"
         let episode: Episode
         if let found = podcast.episodes.first(where: { $0.guid == guid }) {
             episode = found

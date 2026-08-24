@@ -2,7 +2,7 @@ import SwiftUI
 import SwiftData
 
 @main
-struct DopApp: App {
+struct ListenArcApp: App {
     let container: ModelContainer?
     let storeError: String?
 
@@ -18,7 +18,7 @@ struct DopApp: App {
             // place so a subsequent launch or migration can recover them.
             container = nil
             storeError = error.localizedDescription
-            NSLog("DOP: unable to open the library store: %@", error.localizedDescription)
+            NSLog("ListenArc: unable to open the library store: %@", error.localizedDescription)
         }
     }
 
@@ -41,7 +41,7 @@ private struct StoreUnavailableView: View {
         ContentUnavailableView {
             Label("Library unavailable", systemImage: "externaldrive.badge.exclamationmark")
         } description: {
-            Text("Your downloaded audio was not deleted. Dop could not open its library store. Close and reopen the app to retry.")
+            Text("Your downloaded audio was not deleted. ListenArc could not open its library store. Close and reopen the app to retry.")
             Text(message)
                 .font(.caption2)
                 .foregroundStyle(.secondary)

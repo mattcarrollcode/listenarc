@@ -202,7 +202,8 @@ enum FeedService {
         guard let url = URL(string: urlString) else { return nil }
         var request = URLRequest(url: url)
         request.timeoutInterval = 20
-        request.setValue("Dop/0.1 (podcast app)", forHTTPHeaderField: "User-Agent")
+        request.setValue("ListenArc/1.0 (podcast app; https://listenarc.app)",
+                         forHTTPHeaderField: "User-Agent")
         let (data, _) = try await URLSession.shared.data(for: request)
         return FeedParser.parse(data)
     }

@@ -1,6 +1,6 @@
-name: Dop
+name: ListenArc
 options:
-  bundleIdPrefix: com.matthewcarroll
+  bundleIdPrefix: app.listenarc
   deploymentTarget:
     iOS: "26.0"
   createIntermediateGroups: true
@@ -11,7 +11,7 @@ settings:
     DEVELOPMENT_TEAM: DDVFBD62K8
     CODE_SIGN_STYLE: Automatic
 targets:
-  Dop:
+  ListenArc:
     type: application
     platform: iOS
     sources:
@@ -19,7 +19,12 @@ targets:
     info:
       path: Dop/Info.plist
       properties:
-        CFBundleDisplayName: Dop
+        CFBundleDisplayName: ListenArc
+        CFBundleIconName: AppIcon
+        CFBundleURLTypes:
+          - CFBundleTypeRole: Viewer
+            CFBundleURLName: listenarc.app
+            CFBundleURLSchemes: [listenarc]
         UILaunchScreen: {}
         UIBackgroundModes: [audio, fetch, processing]
         NSAppTransportSecurity:
@@ -29,9 +34,10 @@ targets:
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.matthewcarroll.dop
+        PRODUCT_BUNDLE_IDENTIFIER: app.listenarc
         DEVELOPMENT_TEAM: DDVFBD62K8
         CODE_SIGN_STYLE: Automatic
         CODE_SIGN_IDENTITY: "Apple Development"
         GENERATE_INFOPLIST_FILE: NO
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         TARGETED_DEVICE_FAMILY: "1"

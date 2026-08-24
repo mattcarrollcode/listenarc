@@ -120,9 +120,9 @@ extension RootView {
         // The Simulator ships no speech models, so fall back to the bundled
         // real transcript rather than failing the demo path.
         if case .unavailable(let why) = await TranscriptionService.availability() {
-            NSLog("DOP autoProcess: transcription unavailable — %@", why)
+            NSLog("ListenArc autoProcess: transcription unavailable — %@", why)
             if let sample = SampleData.install(into: context) {
-                NSLog("DOP autoProcess: sample loaded, %d ad segments",
+                NSLog("ListenArc autoProcess: sample loaded, %d ad segments",
                       sample.adSegments.count)
                 if UserDefaults.standard.bool(forKey: "openSample") {
                     sampleEpisode = sample
@@ -131,10 +131,10 @@ extension RootView {
             return
         }
         guard let episode = candidates.first else {
-            NSLog("DOP autoProcess: no episodes available")
+            NSLog("ListenArc autoProcess: no episodes available")
             return
         }
-        NSLog("DOP autoProcess: %@ (%.0fs)", episode.title, episode.duration)
+        NSLog("ListenArc autoProcess: %@ (%.0fs)", episode.title, episode.duration)
         pipeline.process(episode)
     }
 }
