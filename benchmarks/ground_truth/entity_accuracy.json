@@ -1,0 +1,249 @@
+[
+  {
+    "slug": "indicator",
+    "kind": "person",
+    "entity": "Wailin Wong",
+    "correctOccurrences": 0,
+    "wrongOccurrences": 1,
+    "wrongFormsSeen": [
+      "Waylon Wong"
+    ]
+  },
+  {
+    "slug": "indicator",
+    "kind": "person",
+    "entity": "Adrian Ma",
+    "correctOccurrences": 1,
+    "wrongOccurrences": 0,
+    "wrongFormsSeen": []
+  },
+  {
+    "slug": "indicator",
+    "kind": "person",
+    "entity": "Kate Concannon",
+    "correctOccurrences": 0,
+    "wrongOccurrences": 1,
+    "wrongFormsSeen": [
+      "Kicking Cannon"
+    ]
+  },
+  {
+    "slug": "indicator",
+    "kind": "brand",
+    "entity": "Odoo",
+    "correctOccurrences": 0,
+    "wrongOccurrences": 8,
+    "wrongFormsSeen": [
+      "Odu",
+      "ODU"
+    ]
+  },
+  {
+    "slug": "indicator",
+    "kind": "brand",
+    "entity": "Mint Mobile",
+    "correctOccurrences": 3,
+    "wrongOccurrences": 0,
+    "wrongFormsSeen": []
+  },
+  {
+    "slug": "indicator",
+    "kind": "brand",
+    "entity": "Carvana",
+    "correctOccurrences": 3,
+    "wrongOccurrences": 0,
+    "wrongFormsSeen": []
+  },
+  {
+    "slug": "everyday-things",
+    "kind": "person",
+    "entity": "Zachary Crockett",
+    "correctOccurrences": 1,
+    "wrongOccurrences": 1,
+    "wrongFormsSeen": [
+      "Zachary Kraken"
+    ]
+  },
+  {
+    "slug": "everyday-things",
+    "kind": "brand",
+    "entity": "Ameritrade",
+    "correctOccurrences": 0,
+    "wrongOccurrences": 1,
+    "wrongFormsSeen": [
+      "Meritrade"
+    ]
+  },
+  {
+    "slug": "everyday-things",
+    "kind": "brand",
+    "entity": "Charles Schwab",
+    "correctOccurrences": 2,
+    "wrongOccurrences": 0,
+    "wrongFormsSeen": []
+  },
+  {
+    "slug": "everyday-things",
+    "kind": "person",
+    "entity": "Dwight Lawson",
+    "correctOccurrences": 3,
+    "wrongOccurrences": 0,
+    "wrongFormsSeen": []
+  },
+  {
+    "slug": "p1-matt-tommy",
+    "kind": "show",
+    "entity": "P1 podcast",
+    "correctOccurrences": 1,
+    "wrongOccurrences": 1,
+    "wrongFormsSeen": [
+      "B1 podcast"
+    ]
+  },
+  {
+    "slug": "p1-matt-tommy",
+    "kind": "place",
+    "entity": "Zandvoort",
+    "correctOccurrences": 0,
+    "wrongOccurrences": 5,
+    "wrongFormsSeen": [
+      "Zanvort"
+    ]
+  },
+  {
+    "slug": "p1-matt-tommy",
+    "kind": "person",
+    "entity": "Piastri",
+    "correctOccurrences": 3,
+    "wrongOccurrences": 6,
+    "wrongFormsSeen": [
+      "Piastre"
+    ]
+  },
+  {
+    "slug": "p1-matt-tommy",
+    "kind": "person",
+    "entity": "Leclerc",
+    "correctOccurrences": 12,
+    "wrongOccurrences": 0,
+    "wrongFormsSeen": []
+  },
+  {
+    "slug": "p1-matt-tommy",
+    "kind": "person",
+    "entity": "Rosberg",
+    "correctOccurrences": 0,
+    "wrongOccurrences": 2,
+    "wrongFormsSeen": [
+      "Rossberg"
+    ]
+  },
+  {
+    "slug": "p1-matt-tommy",
+    "kind": "team",
+    "entity": "Mercedes",
+    "correctOccurrences": 28,
+    "wrongOccurrences": 1,
+    "wrongFormsSeen": [
+      "Merck"
+    ]
+  },
+  {
+    "slug": "p1-matt-tommy",
+    "kind": "brand",
+    "entity": "Hims",
+    "correctOccurrences": 1,
+    "wrongOccurrences": 8,
+    "wrongFormsSeen": [
+      "Hymns"
+    ]
+  },
+  {
+    "slug": "p1-matt-tommy",
+    "kind": "brand",
+    "entity": "Wegovy",
+    "correctOccurrences": 0,
+    "wrongOccurrences": 4,
+    "wrongFormsSeen": [
+      "Govi",
+      "Wagovi",
+      "GoV"
+    ]
+  },
+  {
+    "slug": "p1-matt-tommy",
+    "kind": "brand",
+    "entity": "Thumbtack",
+    "correctOccurrences": 6,
+    "wrongOccurrences": 0,
+    "wrongFormsSeen": []
+  },
+  {
+    "slug": "p1-matt-tommy",
+    "kind": "place",
+    "entity": "Monza",
+    "correctOccurrences": 3,
+    "wrongOccurrences": 2,
+    "wrongFormsSeen": [
+      "modernza",
+      "Modernza"
+    ]
+  },
+  {
+    "slug": "waveform",
+    "kind": "person",
+    "entity": "Marques",
+    "correctOccurrences": 1,
+    "wrongOccurrences": 13,
+    "wrongFormsSeen": [
+      "Marquez"
+    ]
+  },
+  {
+    "slug": "waveform",
+    "kind": "brand",
+    "entity": "Indeed.com",
+    "correctOccurrences": 0,
+    "wrongOccurrences": 2,
+    "wrongFormsSeen": [
+      "ND.com",
+      "in d.com"
+    ]
+  },
+  {
+    "slug": "waveform",
+    "kind": "brand",
+    "entity": "Kate Spade",
+    "correctOccurrences": 0,
+    "wrongOccurrences": 2,
+    "wrongFormsSeen": [
+      "Kate Spay"
+    ]
+  },
+  {
+    "slug": "waveform",
+    "kind": "brand",
+    "entity": "Shopify",
+    "correctOccurrences": 9,
+    "wrongOccurrences": 0,
+    "wrongFormsSeen": []
+  },
+  {
+    "slug": "waveform",
+    "kind": "show",
+    "entity": "Waveform",
+    "correctOccurrences": 5,
+    "wrongOccurrences": 1,
+    "wrongFormsSeen": [
+      "Wayboomers"
+    ]
+  },
+  {
+    "slug": "waveform",
+    "kind": "brand",
+    "entity": "Silicon Valley Bank",
+    "correctOccurrences": 2,
+    "wrongOccurrences": 0,
+    "wrongFormsSeen": []
+  }
+]

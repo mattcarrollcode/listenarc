@@ -1,0 +1,206 @@
+{
+  "_method": "Hand-built by reading every transcript end to end, locating each advertising block by its line IDs, and taking the block's start/end timestamps directly from the transcript segments. Boundaries were then verified against the audio by extracting a clip at each claimed boundary and re-transcribing it independently (see scripts/verify_boundaries.py). Category follows the taxonomy in the task: hostReadSponsor / programmaticSpot / selfPromo / networkCrossPromo.",
+  "_notes": [
+    "Show credits (producer/engineer names) are NOT counted as ads.",
+    "Network idents ('P1 is a Stak production', 'The Freakonomics Radio Network') are NOT counted as ads: they are 2-8s station idents, not promotions with a call to action.",
+    "PSAs that run in an ad slot (Monterey Bay Aquarium, Team California flex alert) ARE counted, because they occupy the ad break and a skip feature should treat them the same way.",
+    "A 'block' is a contiguous run of back-to-back spots. Ad breaks in these shows are always blocks, never single spots, which matters for the skip UX."
+  ],
+  "episodes": [
+    {
+      "slug": "indicator",
+      "audioDurationSec": 620.43,
+      "ads": [
+        {
+          "startSec": 86.28,
+          "endSec": 152.22,
+          "startLine": 15,
+          "endLine": 29,
+          "category": "programmaticSpot",
+          "advertisers": [
+            "Progressive",
+            "Dell Technologies",
+            "Carvana"
+          ],
+          "position": "pre-roll-ish (after cold open)"
+        },
+        {
+          "startSec": 570.06,
+          "endSec": 619.68,
+          "startLine": 107,
+          "endLine": 116,
+          "category": "programmaticSpot",
+          "advertisers": [
+            "Mint Mobile",
+            "Odoo"
+          ],
+          "position": "post-roll"
+        }
+      ]
+    },
+    {
+      "slug": "everyday-things",
+      "audioDurationSec": 1421.03,
+      "ads": [
+        {
+          "startSec": 0,
+          "endSec": 60.12,
+          "startLine": 0,
+          "endLine": 22,
+          "category": "programmaticSpot",
+          "advertisers": [
+            "Charles Schwab",
+            "AT&T"
+          ],
+          "position": "pre-roll"
+        },
+        {
+          "startSec": 734.82,
+          "endSec": 901.8,
+          "startLine": 135,
+          "endLine": 172,
+          "category": "hostReadSponsor",
+          "advertisers": [
+            "Square",
+            "Mint Mobile",
+            "AT&T"
+          ],
+          "position": "mid-roll",
+          "note": "Square and Mint Mobile reads are branded to the show ('The Economics of Everyday Things is sponsored by...'); the AT&T spot at the tail is programmatic."
+        },
+        {
+          "startSec": 1330.38,
+          "endSec": 1420.62,
+          "startLine": 238,
+          "endLine": 259,
+          "category": "programmaticSpot",
+          "advertisers": [
+            "Walmart Business",
+            "Energy Transfer",
+            "Charles Schwab / Financial Decoder"
+          ],
+          "position": "post-roll",
+          "note": "final spot is a network cross-promo for another Schwab podcast"
+        }
+      ]
+    },
+    {
+      "slug": "p1-matt-tommy",
+      "audioDurationSec": 4974.84,
+      "ads": [
+        {
+          "startSec": 0,
+          "endSec": 176.88,
+          "startLine": 0,
+          "endLine": 35,
+          "category": "programmaticSpot",
+          "advertisers": [
+            "Monterey Bay Aquarium",
+            "bike retailer",
+            "Dell",
+            "Indeed"
+          ],
+          "position": "pre-roll",
+          "note": "Indeed read is scripted to the show ('Say we were hiring someone for P1') but delivered by an announcer, not the hosts."
+        },
+        {
+          "startSec": 2081.04,
+          "endSec": 2322.48,
+          "startLine": 365,
+          "endLine": 413,
+          "category": "programmaticSpot",
+          "advertisers": [
+            "Hims",
+            "ChatGPT",
+            "Monterey Bay Aquarium",
+            "Ethos",
+            "Thumbtack"
+          ],
+          "position": "mid-roll",
+          "note": "241s block, the longest in the sample"
+        },
+        {
+          "startSec": 3666.3,
+          "endSec": 3716.04,
+          "startLine": 649,
+          "endLine": 671,
+          "category": "programmaticSpot",
+          "advertisers": [
+            "AT&T",
+            "Team California (PSA)"
+          ],
+          "position": "mid-roll"
+        },
+        {
+          "startSec": 4938.36,
+          "endSec": 4973.28,
+          "startLine": 1018,
+          "endLine": 1028,
+          "category": "programmaticSpot",
+          "advertisers": [
+            "Thumbtack"
+          ],
+          "position": "post-roll"
+        }
+      ]
+    },
+    {
+      "slug": "waveform",
+      "audioDurationSec": 4920.01,
+      "ads": [
+        {
+          "startSec": 0,
+          "endSec": 50.7,
+          "startLine": 0,
+          "endLine": 11,
+          "category": "programmaticSpot",
+          "advertisers": [
+            "Monday.com",
+            "Google Gemini"
+          ],
+          "position": "pre-roll"
+        },
+        {
+          "startSec": 1981.08,
+          "endSec": 2110.62,
+          "startLine": 516,
+          "endLine": 544,
+          "category": "hostReadSponsor",
+          "advertisers": [
+            "Shopify",
+            "Nordstrom Rack",
+            "Facebook"
+          ],
+          "position": "mid-roll",
+          "note": "Shopify read is by co-host Ellis in-voice; Nordstrom Rack and Facebook are programmatic."
+        },
+        {
+          "startSec": 3471.78,
+          "endSec": 3564.6,
+          "startLine": 908,
+          "endLine": 931,
+          "category": "programmaticSpot",
+          "advertisers": [
+            "Nordstrom Rack",
+            "Facebook",
+            "Indeed"
+          ],
+          "position": "mid-roll"
+        },
+        {
+          "startSec": 4869.78,
+          "endSec": 4917.36,
+          "startLine": 1318,
+          "endLine": 1326,
+          "category": "programmaticSpot",
+          "advertisers": [
+            "Silicon Valley Bank / First Citizens",
+            "Hinge"
+          ],
+          "position": "post-roll"
+        }
+      ]
+    }
+  ],
+  "_timestampSource": "startSec/endSec are taken verbatim from the transcript segment with the given startLine/endLine, so they are exact rather than hand-copied. Two hand-copied values were wrong on the first pass (a line's end time recorded as its start) and were caught by the oracle self-test; this field exists so that cannot recur."
+}

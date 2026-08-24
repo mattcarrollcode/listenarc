@@ -4,3 +4,8 @@ benchmarks/data/audio/
 *.m4a
 *.wav
 .build/
+
+# Transcription checkpoint intermediates: regenerable, and redundant once the
+# final <slug>.json exists. Kept on disk so an interrupted run can resume.
+benchmarks/data/transcripts/*.segments.jsonl
+benchmarks/data/analysis/*.chunks.jsonl
