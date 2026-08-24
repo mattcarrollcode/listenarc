@@ -1,0 +1,6 @@
+.DS_Store
+benchmarks/data/audio/
+*.mp3
+*.m4a
+*.wav
+.build/
