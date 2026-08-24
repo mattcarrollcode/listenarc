@@ -77,9 +77,9 @@ final class BackgroundDownloader: NSObject, URLSessionDownloadDelegate, @uncheck
         let name = Self.fileName(for: guid, url: url)
         let dest = Self.audioDirectory.appending(path: name)
         if FileManager.default.fileExists(atPath: dest.path) {
-            let size = (try? FileManager.default
-                .attributesOfItem(atPath: dest.path)[.size] as? Int64) ?? 0
-            progress(size ?? 0, size ?? 0)
+            let attributes = try? FileManager.default.attributesOfItem(atPath: dest.path)
+            let size = (attributes?[.size] as? NSNumber)?.int64Value ?? 0
+            progress(size, size)
             return name
         }
 
