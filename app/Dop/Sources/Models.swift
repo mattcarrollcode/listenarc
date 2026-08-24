@@ -57,7 +57,9 @@ enum UserOverride: Int, Codable, Sendable { case none = 0, notAnAd, adjusted }
     var pubDate: Date
     var duration: Double
     var enclosureURL: String
-    var enclosureLength: Int64
+    // Optional so adding this RSS hint remains a lightweight migration for
+    // libraries created before the field existed.
+    var enclosureLength: Int64?
     var localFileName: String?
     var playPosition: Double
     var isPlayed: Bool

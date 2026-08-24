@@ -3,26 +3,50 @@ import SwiftData
 
 @main
 struct DopApp: App {
-    let container: ModelContainer
+    let container: ModelContainer?
+    let storeError: String?
 
     init() {
         let schema = Schema([Podcast.self, Episode.self, AdSegment.self,
                              Chapter.self, Annotation.self, Playlist.self])
         do {
             container = try ModelContainer(for: schema)
+            storeError = nil
         } catch {
-            // A corrupt store must never brick the app; start clean.
-            container = try! ModelContainer(
-                for: schema,
-                configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+            // Never replace a user's persistent library with an empty
+            // in-memory store. Keep the original store and its audio files in
+            // place so a subsequent launch or migration can recover them.
+            container = nil
+            storeError = error.localizedDescription
+            NSLog("DOP: unable to open the library store: %@", error.localizedDescription)
         }
     }
 
     var body: some Scene {
         WindowGroup {
-            RootView()
+            if let container {
+                RootView()
+                    .modelContainer(container)
+            } else {
+                StoreUnavailableView(message: storeError ?? "Unknown store error")
+            }
         }
-        .modelContainer(container)
+    }
+}
+
+private struct StoreUnavailableView: View {
+    let message: String
+
+    var body: some View {
+        ContentUnavailableView {
+            Label("Library unavailable", systemImage: "externaldrive.badge.exclamationmark")
+        } description: {
+            Text("Your downloaded audio was not deleted. Dop could not open its library store. Close and reopen the app to retry.")
+            Text(message)
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .textSelection(.enabled)
+        }
     }
 }
 

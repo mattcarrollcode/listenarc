@@ -29,7 +29,7 @@ final class Pipeline {
     static func forecast(for episode: Episode) -> PipelineProgress {
         var p = PipelineProgress()
         let bytes = Estimates.downloadBytes(duration: episode.duration,
-                                            declared: episode.enclosureLength)
+                                            declared: episode.enclosureLength ?? 0)
         if episode.isDownloaded {
             p.download.phase = .done
             p.download.fraction = 1
@@ -52,7 +52,7 @@ final class Pipeline {
 
         let enclosure = episode.enclosureURL
         let audioDuration = episode.duration
-        let declaredBytes = episode.enclosureLength
+        let declaredBytes = episode.enclosureLength ?? 0
 
         progressByGUID[guid] = Self.forecast(for: episode)
 

@@ -235,7 +235,7 @@ actor DownloadService {
         if FileManager.default.fileExists(atPath: dest.path) {
             let size = (try? FileManager.default
                 .attributesOfItem(atPath: dest.path)[.size] as? Int64) ?? 0
-            progress(size ?? 0, size ?? 0)
+            progress(size, size)
             return name
         }
 
