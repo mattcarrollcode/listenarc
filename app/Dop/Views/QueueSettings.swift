@@ -27,7 +27,15 @@ struct QueueView: View {
                             for i in indexes { queued[i].addedToQueueAt = nil }
                             try? context.save()
                         }
-                        .onMove { _, _ in }
+                        .onMove { fromOffsets, toOffset in
+                            var reordered = queued
+                            reordered.move(fromOffsets: fromOffsets, toOffset: toOffset)
+                            let base = Date.now
+                            for (index, episode) in reordered.enumerated() {
+                                episode.addedToQueueAt = base.addingTimeInterval(Double(index))
+                            }
+                            try? context.save()
+                        }
                     }
                     .listStyle(.plain)
                 }
