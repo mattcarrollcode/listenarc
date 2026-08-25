@@ -13,6 +13,11 @@ import AVFoundation
 /// pretending an episode has no ads.
 enum TranscriptionService {
 
+    struct Result: Sendable {
+        let segments: [TranscriptSegment]
+        let duration: Double
+    }
+
     enum Availability: Sendable, Equatable {
         case ready
         case unavailable(String)
@@ -45,7 +50,7 @@ enum TranscriptionService {
     static func transcribe(
         url: URL,
         progress: @Sendable @escaping (Double) -> Void
-    ) async throws -> [TranscriptSegment] {
+    ) async throws -> Result {
         if await SpeechTranscriber.supportedLocales.isEmpty {
             throw TranscriptionError.noSpeechModels
         }
@@ -78,7 +83,8 @@ enum TranscriptionService {
 
         let analyzer = SpeechAnalyzer(modules: [transcriber])
         let file = try AVAudioFile(forReading: url)
-        let total = Double(file.length) / file.fileFormat.sampleRate
+        let rawDuration = Double(file.length) / file.fileFormat.sampleRate
+        let total = rawDuration.isFinite && rawDuration > 0 ? rawDuration : 0
 
         // Drain results concurrently while the analyzer consumes the file.
         // The Task returns the array rather than mutating captured state, so
@@ -105,7 +111,7 @@ enum TranscriptionService {
         let segments = try await collector.value
 
         progress(1.0)
-        return segments.sorted { $0.start < $1.start }
+        return Result(segments: segments.sorted { $0.start < $1.start }, duration: total)
     }
 
     enum TranscriptionError: LocalizedError {

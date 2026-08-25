@@ -1,6 +1,7 @@
 import SwiftUI
 import SwiftData
 import UIKit
+import ImageIO
 
 @main
 struct ListenArcApp: App {
@@ -113,13 +114,56 @@ func formatDurationShort(_ seconds: Double) -> String {
 @MainActor
 enum ArtworkCache {
     private static let cache = NSCache<NSString, UIImage>()
+    static let nowPlayingPixelSize = 600
 
-    static func image(for url: String) -> UIImage? {
-        cache.object(forKey: url as NSString)
+    static func pixelSize(for displaySize: CGFloat) -> Int {
+        max(80, min(1_200, Int((displaySize * 3).rounded())))
     }
 
-    static func insert(_ image: UIImage, for url: String) {
-        cache.setObject(image, forKey: url as NSString)
+    static func image(for url: String, pixelSize: Int = nowPlayingPixelSize) -> UIImage? {
+        cache.object(forKey: key(url, pixelSize: pixelSize))
+    }
+
+    static func insert(_ image: UIImage, for url: String,
+                       pixelSize: Int = nowPlayingPixelSize) {
+        let cost = image.cgImage.map { $0.bytesPerRow * $0.height } ?? 0
+        cache.setObject(image, forKey: key(url, pixelSize: pixelSize), cost: cost)
+    }
+
+    private static func key(_ url: String, pixelSize: Int) -> NSString {
+        "\(url)#\(pixelSize)" as NSString
+    }
+}
+
+/// Decode artwork away from the main actor. ImageIO creates a thumbnail at the
+/// requested size instead of decoding a 1400px feed image into every grid cell.
+@MainActor
+enum ArtworkLoader {
+    static func image(from url: URL, pixelSize: Int) async -> UIImage? {
+        guard let (data, _) = try? await URLSession.shared.data(from: url),
+              !Task.isCancelled else { return nil }
+
+        return await Task.detached(priority: .utility) {
+            ArtworkDecoder.downsample(data: data, maxPixelSize: pixelSize)
+        }.value
+    }
+}
+
+private enum ArtworkDecoder {
+    nonisolated static func downsample(data: Data, maxPixelSize: Int) -> UIImage? {
+        guard maxPixelSize > 0,
+              let source = CGImageSourceCreateWithData(data as CFData, nil) else {
+            return nil
+        }
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceShouldCacheImmediately: true,
+            kCGImageSourceThumbnailMaxPixelSize: maxPixelSize
+        ]
+        guard let image = CGImageSourceCreateThumbnailAtIndex(
+            source, 0, options as CFDictionary) else { return nil }
+        return UIImage(cgImage: image)
     }
 }
 
@@ -131,11 +175,17 @@ struct Artwork: View {
     @State private var loadedImage: UIImage?
     @State private var loadedURL: String?
 
+    private var targetPixelSize: Int { ArtworkCache.pixelSize(for: size) }
+    private var loadKey: String { "\(url ?? "")#\(targetPixelSize)" }
+
     init(url: String?, size: CGFloat = 56, corner: CGFloat = 10) {
         self.url = url
         self.size = size
         self.corner = corner
-        let cached = url.flatMap { ArtworkCache.image(for: $0) }
+        let targetPixelSize = ArtworkCache.pixelSize(for: size)
+        let cached = url.flatMap {
+            ArtworkCache.image(for: $0, pixelSize: targetPixelSize)
+        }
         _loadedImage = State(initialValue: cached)
         _loadedURL = State(initialValue: cached == nil ? nil : url)
     }
@@ -157,7 +207,7 @@ struct Artwork: View {
         }
         .frame(width: size, height: size)
         .clipShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
-        .task(id: url) { await loadImage() }
+        .task(id: loadKey) { await loadImage() }
     }
 
     private func loadImage() async {
@@ -167,16 +217,16 @@ struct Artwork: View {
             return
         }
 
-        if let cached = ArtworkCache.image(for: url) {
+        if let cached = ArtworkCache.image(for: url, pixelSize: targetPixelSize) {
             loadedImage = cached
             loadedURL = url
             return
         }
 
-        guard let (data, _) = try? await URLSession.shared.data(from: remoteURL),
-              !Task.isCancelled,
-              let image = UIImage(data: data) else { return }
-        ArtworkCache.insert(image, for: url)
+        guard let image = await ArtworkLoader.image(from: remoteURL,
+                                                    pixelSize: targetPixelSize),
+              !Task.isCancelled else { return }
+        ArtworkCache.insert(image, for: url, pixelSize: targetPixelSize)
         loadedImage = image
         loadedURL = url
     }

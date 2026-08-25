@@ -115,7 +115,7 @@ final class Pipeline {
                 // Seed the estimator with the measured device rate so the very
                 // first ETA is sane rather than blank.
                 let estimator = RateBox(seed: Estimates.transcriptionRealtimeFactor)
-                let segments = try await TranscriptionService.transcribe(url: audioURL) {
+                let transcription = try await TranscriptionService.transcribe(url: audioURL) {
                     fraction in
                     let handled = fraction * audioDuration
                     let eta = estimator.tick(handled,
@@ -127,6 +127,14 @@ final class Pipeline {
                             $0.transcribe.isEstimate = false
                         }
                     }
+                }
+                let segments = transcription.segments
+                if transcription.duration > 0 {
+                    // AVAudioFile is the decoded file's authority. Feed
+                    // metadata can omit dynamically inserted audio, so save
+                    // this measured value before detection starts.
+                    episode.duration = transcription.duration
+                    try? self.context.save()
                 }
                 episode.transcriptJSON = try? JSONEncoder().encode(segments)
                 self.mutate(guid) {
@@ -152,6 +160,8 @@ final class Pipeline {
 
                 episode.processing = .ready
                 try? self.context.save()
+                NotificationCenter.default.post(
+                    name: .listenArcEpisodeSegmentsDidChange, object: episode.guid)
                 self.mutate(guid) {
                     $0.analyze.phase = .done
                     $0.analyze.fraction = 1
@@ -187,6 +197,8 @@ final class Pipeline {
             context.insert(segment)
         }
         try? context.save()
+        NotificationCenter.default.post(
+            name: .listenArcEpisodeSegmentsDidChange, object: episode.guid)
     }
 
     private func mutate(_ guid: String, _ body: (inout PipelineProgress) -> Void) {

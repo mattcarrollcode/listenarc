@@ -8,17 +8,34 @@ struct MiniPlayer: View {
     var body: some View {
         if let episode = player.current {
             HStack(spacing: 10) {
-                Artwork(url: episode.podcast?.artworkURL, size: 30, corner: 6)
-                Text(episode.title).font(.caption.weight(.medium)).lineLimit(1)
-                Spacer(minLength: 0)
+                Button { app.showingPlayer = true } label: {
+                    HStack(spacing: 10) {
+                        Artwork(url: episode.podcast?.artworkURL, size: 30, corner: 6)
+                        Text(episode.title)
+                            .font(.caption.weight(.medium))
+                            .lineLimit(1)
+                        Spacer(minLength: 0)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
                 Button { player.toggle() } label: {
                     Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
                 }
                 .buttonStyle(.plain)
             }
             .padding(.horizontal, 12)
-            .contentShape(Rectangle())
-            .onTapGesture { app.showingPlayer = true }
+            .simultaneousGesture(
+                DragGesture(minimumDistance: 12)
+                    .onEnded { value in
+                        let vertical = value.translation.height
+                        let horizontal = abs(value.translation.width)
+                        guard vertical > 56, vertical > horizontal else { return }
+                        app.showingPlayer = false
+                        player.stop()
+                    }
+            )
         }
     }
 }

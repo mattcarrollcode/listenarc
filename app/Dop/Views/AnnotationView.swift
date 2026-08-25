@@ -8,6 +8,7 @@ import SwiftData
 struct AnnotationView: View {
     let episode: Episode
     @Environment(\.modelContext) private var context
+    @Environment(PlayerService.self) private var player
     @State private var selection: Set<Int> = []
 
     private var segments: [TranscriptSegment] { transcriptSegments(episode) }
@@ -99,6 +100,7 @@ struct AnnotationView: View {
         context.insert(segment)
 
         try? context.save()
+        player.refreshSegments()
         selection = []
     }
 
@@ -113,6 +115,7 @@ struct AnnotationView: View {
             context.insert(annotation)
         }
         try? context.save()
+        player.refreshSegments()
     }
 }
 

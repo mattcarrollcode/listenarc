@@ -18,6 +18,7 @@ final class AppModel {
 
 struct RootView: View {
     @Environment(\.modelContext) private var context
+    @Environment(\.scenePhase) private var scenePhase
     @Query(sort: \Podcast.addedAt, order: .reverse) private var podcasts: [Podcast]
 
     @State private var player = PlayerService()
@@ -82,6 +83,7 @@ struct RootView: View {
         .environment(app)
         .environment(resolvedPipeline())
         .task {
+            player.attach(modelContext: context)
             if pipeline == nil { pipeline = Pipeline(context: context) }
             await seedIfEmpty()
             seedQueueIfRequested()
@@ -91,6 +93,9 @@ struct RootView: View {
                     podcasts.flatMap(\.episodes), app: app, pipeline: pipeline)
             }
             await autoProcessIfRequested()
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .background { player.persistPositionNow() }
         }
         .sheet(isPresented: $app.showingPlayer) {
             PlayerView()
