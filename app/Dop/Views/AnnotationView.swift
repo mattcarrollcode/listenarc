@@ -10,6 +10,9 @@ struct AnnotationView: View {
     @Environment(\.modelContext) private var context
     @Environment(PlayerService.self) private var player
     @State private var selection: Set<Int> = []
+    @State private var expandedGaps: Set<Int> = []
+    @State private var fullyExpanded = false
+    @State private var capturedPlayhead: Double?
 
     private var segments: [TranscriptSegment] { transcriptSegments(episode) }
 
@@ -28,12 +31,26 @@ struct AnnotationView: View {
         .navigationTitle("Ads")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu {
+                    Button("Expand full transcript") {
+                        fullyExpanded = true
+                    }
+                } label: {
+                    Image(systemName: "ellipsis.circle")
+                }
+            }
             if !selection.isEmpty {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Mark as ad") { markSelection() }
                         .font(.subheadline.weight(.semibold))
                 }
             }
+        }
+        .onAppear {
+            guard capturedPlayhead == nil,
+                  player.current?.guid == episode.guid else { return }
+            capturedPlayhead = player.time
         }
     }
 
@@ -50,12 +67,29 @@ struct AnnotationView: View {
             }
 
             Section("Transcript") {
-                ForEach(Array(segments.enumerated()), id: \.offset) { index, line in
-                    TranscriptRow(line: line,
-                                  isAd: isAd(line),
-                                  isSelected: selection.contains(index))
-                        .contentShape(Rectangle())
-                        .onTapGesture { tap(index) }
+                ForEach(transcriptRows) { row in
+                    switch row.kind {
+                    case .line(let index):
+                        let line = segments[index]
+                        TranscriptRow(line: line,
+                                      isAd: isAd(line),
+                                      isSelected: selection.contains(index),
+                                      isCurrent: isCurrent(line))
+                            .contentShape(Rectangle())
+                            .onTapGesture { tap(index) }
+                    case .gap(let start, let end):
+                        Button {
+                            expandedGaps.insert(start)
+                        } label: {
+                            let count = end - start + 1
+                            Text("＋ \(count) lines · \(formatTime(segments[start].start)) – \(formatTime(segments[end].end))")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.vertical, 5)
+                        }
+                        .buttonStyle(.plain)
+                    }
                 }
             }
         }
@@ -70,6 +104,58 @@ struct AnnotationView: View {
         episode.activeAdSegments.contains {
             line.start >= $0.start - 0.01 && line.end <= $0.end + 0.01
         }
+    }
+
+    private func isCurrent(_ line: TranscriptSegment) -> Bool {
+        player.current?.guid == episode.guid &&
+        line.start <= player.time && player.time < line.end
+    }
+
+    private var transcriptRows: [AnnotationDisplayRow] {
+        var rows: [AnnotationDisplayRow] = []
+        var index = 0
+        while index < segments.count {
+            if isVisible(index) {
+                rows.append(AnnotationDisplayRow(id: index, kind: .line(index)))
+                index += 1
+                continue
+            }
+
+            let start = index
+            while index < segments.count && !isVisible(index) { index += 1 }
+            let end = index - 1
+            let count = end - start + 1
+            if fullyExpanded || count <= 3 || expandedGaps.contains(start) {
+                for lineIndex in start...end {
+                    rows.append(AnnotationDisplayRow(id: lineIndex,
+                                                     kind: .line(lineIndex)))
+                }
+            } else {
+                rows.append(AnnotationDisplayRow(id: start, kind: .gap(start, end)))
+            }
+        }
+        return rows
+    }
+
+    private func isVisible(_ index: Int) -> Bool {
+        let line = segments[index]
+        return visibilityWindows.contains {
+            line.end >= $0.start && line.start <= $0.end
+        }
+    }
+
+    private var visibilityWindows: [TranscriptWindow] {
+        var windows = episode.adSegments.compactMap { segment -> TranscriptWindow? in
+            guard segment.start.isFinite, segment.end.isFinite,
+                  segment.end >= segment.start else { return nil }
+            return TranscriptWindow(start: segment.start - 60,
+                                    end: segment.end + 60)
+        }
+        if let capturedPlayhead {
+            windows.append(TranscriptWindow(start: capturedPlayhead - 60,
+                                            end: capturedPlayhead + 60))
+        }
+        return windows
     }
 
     private func tap(_ index: Int) {
@@ -180,6 +266,10 @@ struct EpisodeDetailView: View {
                 NavigationLink {
                     AnnotationView(episode: episode)
                 } label: { Label("Ads and transcript", systemImage: "scissors") }
+
+                NavigationLink {
+                    TranscriptView(episode: episode)
+                } label: { Label("Transcript & chapters", systemImage: "text.quote") }
             }
         }
         .navigationTitle("Episode")
@@ -222,6 +312,7 @@ private struct TranscriptRow: View {
     let line: TranscriptSegment
     let isAd: Bool
     let isSelected: Bool
+    let isCurrent: Bool
 
     private var background: Color {
         if isSelected { return Color.accentColor.opacity(0.18) }
@@ -231,6 +322,11 @@ private struct TranscriptRow: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 8) {
+            Image(systemName: "waveform")
+                .font(.caption)
+                .foregroundStyle(.tint)
+                .frame(width: 16, alignment: .center)
+                .opacity(isCurrent ? 1 : 0)
             Text(formatTime(line.start))
                 .font(.caption2.monospacedDigit())
                 .foregroundStyle(.tertiary)
@@ -239,6 +335,21 @@ private struct TranscriptRow: View {
                 .font(.callout)
                 .foregroundStyle(isAd ? AnyShapeStyle(.secondary) : AnyShapeStyle(.primary))
         }
-        .listRowBackground(background)
+        .listRowBackground(isCurrent ? Color.accentColor.opacity(0.08) : background)
     }
+}
+
+private struct TranscriptWindow {
+    let start: Double
+    let end: Double
+}
+
+private struct AnnotationDisplayRow: Identifiable {
+    enum Kind {
+        case line(Int)
+        case gap(Int, Int)
+    }
+
+    let id: Int
+    let kind: Kind
 }

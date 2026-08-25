@@ -17,6 +17,7 @@ final class Pipeline {
     private(set) var progressByGUID: [String: PipelineProgress] = [:]
     private(set) var lastError: String?
     private var running: Set<String> = []
+    private var generatingChapters: Set<String> = []
     private let context: ModelContext
 
     init(context: ModelContext) { self.context = context }
@@ -54,6 +55,7 @@ final class Pipeline {
             if Task.isCancelled { return }
             try? await Task.sleep(for: .milliseconds(400))
         }
+        await generateChaptersIfNeeded(episode)
     }
 
     func process(_ episode: Episode) {
@@ -167,6 +169,9 @@ final class Pipeline {
                     $0.analyze.fraction = 1
                     $0.analyze.eta = nil
                 }
+                Task { @MainActor [weak self] in
+                    await self?.generateChaptersIfNeeded(episode)
+                }
             } catch {
                 episode.processing = .failed
                 try? self.context.save()
@@ -199,6 +204,40 @@ final class Pipeline {
         try? context.save()
         NotificationCenter.default.post(
             name: .listenArcEpisodeSegmentsDidChange, object: episode.guid)
+        if episode.chapters.isEmpty {
+            Task { @MainActor [weak self] in
+                await self?.generateChaptersIfNeeded(episode)
+            }
+        }
+    }
+
+    /// Backfill navigation metadata without changing playback readiness. This
+    /// is intentionally safe to call from the player UI and background work;
+    /// it exits for old episodes that already have chapters.
+    func generateChaptersIfNeeded(_ episode: Episode) async {
+        guard episode.processing == .ready,
+              episode.chapters.isEmpty,
+              let _ = episode.transcriptJSON,
+              !generatingChapters.contains(episode.guid) else { return }
+        generatingChapters.insert(episode.guid)
+        defer { generatingChapters.remove(episode.guid) }
+        guard await ChapterService.isAvailable() else { return }
+
+        let segments = transcriptSegments(episode)
+        guard !segments.isEmpty else { return }
+        let ads = episode.activeAdSegments.map { (start: $0.start, end: $0.end) }
+        guard let generated = try? await ChapterService.generate(
+            segments: segments, adSpans: ads) else { return }
+
+        for chapter in Array(episode.chapters) { context.delete(chapter) }
+        for candidate in generated {
+            let chapter = Chapter(start: candidate.start, title: candidate.title)
+            chapter.episode = episode
+            context.insert(chapter)
+        }
+        try? context.save()
+        NotificationCenter.default.post(
+            name: .listenArcEpisodeChaptersDidChange, object: episode.guid)
     }
 
     private func mutate(_ guid: String, _ body: (inout PipelineProgress) -> Void) {

@@ -47,7 +47,8 @@ enum SampleData {
         let episode: Episode
         if let found = podcast.episodes.first(where: { $0.guid == guid }) {
             episode = found
-            for segment in episode.adSegments { context.delete(segment) }
+            for segment in Array(episode.adSegments) { context.delete(segment) }
+            for chapter in Array(episode.chapters) { context.delete(chapter) }
         } else {
             episode = Episode(
                 guid: guid, title: episodeTitle,
@@ -63,6 +64,16 @@ enum SampleData {
                                     evidence: block.evidence)
             segment.episode = episode
             context.insert(segment)
+        }
+        let chapterStarts: [(Double, String)] = [
+            (0, "Introduction"),
+            (payload.durationSec * 0.34, "The funding question"),
+            (payload.durationSec * 0.68, "What the numbers mean")
+        ]
+        for (start, title) in chapterStarts {
+            let chapter = Chapter(start: start, title: title)
+            chapter.episode = episode
+            context.insert(chapter)
         }
         episode.processing = .ready
         try? context.save()

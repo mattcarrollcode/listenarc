@@ -10,7 +10,17 @@ struct FeedView: View {
 
     private var recentEpisodes: [Episode] {
         let cutoff = Date.now.addingTimeInterval(-30 * 24 * 60 * 60)
-        return episodes.filter { $0.pubDate >= cutoff && $0.podcast != nil }
+        return episodes
+            .filter {
+                $0.pubDate >= cutoff && $0.podcast != nil &&
+                !EpisodeAutomation.retentionLapsed($0)
+            }
+            .sorted {
+                if $0.isCompleted != $1.isCompleted {
+                    return !$0.isCompleted
+                }
+                return $0.pubDate > $1.pubDate
+            }
     }
 
     var body: some View {
@@ -98,6 +108,13 @@ private struct FeedEpisodeRow: View {
                 }
                 .buttonStyle(.plain)
 
+                if episode.isCompleted {
+                    Label("Played", systemImage: "checkmark.circle.fill")
+                        .font(.caption2.weight(.medium))
+                        .foregroundStyle(.green)
+                        .labelStyle(.titleAndIcon)
+                }
+
                 Button {
                     if isQueued {
                         EpisodeAutomation.removeFromQueue(episode, context: context)
@@ -113,6 +130,7 @@ private struct FeedEpisodeRow: View {
                 .buttonStyle(.plain)
             }
         }
+        .opacity(episode.isCompleted ? 0.5 : 1)
         .padding(.vertical, 4)
     }
 }

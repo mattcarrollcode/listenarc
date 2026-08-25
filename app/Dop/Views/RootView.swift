@@ -88,14 +88,14 @@ struct RootView: View {
             await seedIfEmpty()
             seedQueueIfRequested()
             autoPlayIfRequested()
-            if let pipeline {
-                EpisodeAutomation.prepareQueuedEpisodes(
-                    podcasts.flatMap(\.episodes), app: app, pipeline: pipeline)
-            }
+            catchUpForegroundWork()
             await autoProcessIfRequested()
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .background { player.persistPositionNow() }
+            if phase == .active {
+                catchUpForegroundWork()
+            }
         }
         .sheet(isPresented: $app.showingPlayer) {
             PlayerView()
@@ -140,6 +140,19 @@ struct RootView: View {
             let resolved = feed
             addPodcast(feed: hit.feedURL, parsed: resolved, context: context,
                        artworkFallback: hit.artworkURL, app: app, pipeline: pipeline)
+        }
+    }
+
+    @MainActor
+    private func catchUpForegroundWork() {
+        BackgroundWork.reconcileDownloads(in: context)
+        EpisodeAutomation.cleanupPlayed(context: context,
+                                        keeping: player.current?.guid)
+        guard let pipeline else { return }
+        let allEpisodes = podcasts.flatMap(\.episodes)
+        EpisodeAutomation.prepareQueuedEpisodes(allEpisodes, app: app, pipeline: pipeline)
+        for episode in BackgroundWork.pendingEpisodes(in: context) {
+            pipeline.process(episode)
         }
     }
 }
@@ -226,6 +239,7 @@ func addPodcast(feed: String, parsed: ParsedFeed, context: ModelContext,
         context.insert(podcast)
     }
     if podcast.artworkURL == nil { podcast.artworkURL = parsed.artworkURL ?? artworkFallback }
+    podcast.lastRefreshedAt = .now
 
     let known = Set(podcast.episodes.map(\.guid))
     var newEpisodes: [Episode] = []

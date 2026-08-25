@@ -46,11 +46,6 @@ struct ShowDetailView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             Menu {
-                NavigationLink {
-                    PodcastSettingsView(podcast: podcast)
-                } label: {
-                    Label("Podcast settings", systemImage: "gearshape")
-                }
                 Button(role: .destructive) {
                     context.delete(podcast)
                     try? context.save()

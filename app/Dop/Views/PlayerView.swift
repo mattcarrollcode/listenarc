@@ -68,6 +68,24 @@ struct PlayerView: View {
 
                 scrubber
 
+                if let episode, let chapter = currentChapter(for: episode) {
+                    NavigationLink {
+                        TranscriptView(episode: episode)
+                    } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: "text.quote")
+                            Text(chapter.title)
+                                .lineLimit(1)
+                            Spacer(minLength: 0)
+                            Image(systemName: "chevron.forward")
+                                .font(.caption2)
+                        }
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                }
+
                 controls
 
                 speedRow
@@ -81,11 +99,14 @@ struct PlayerView: View {
                 ToolbarItem(placement: .topBarLeading) {
                     Button { dismiss() } label: { Image(systemName: "chevron.down") }
                 }
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItemGroup(placement: .topBarTrailing) {
                     if let episode {
                         NavigationLink {
                             AnnotationView(episode: episode)
                         } label: { Image(systemName: "scissors") }
+                        NavigationLink {
+                            TranscriptView(episode: episode)
+                        } label: { Image(systemName: "text.quote") }
                     }
                 }
             }
@@ -164,6 +185,11 @@ struct PlayerView: View {
                 .tint(abs(player.rate - rate) < 0.01 ? .accentColor : .secondary)
             }
         }
+    }
+
+    private func currentChapter(for episode: Episode) -> Chapter? {
+        let sorted = episode.chapters.sorted { $0.start < $1.start }
+        return sorted.last(where: { $0.start <= player.time }) ?? sorted.first
     }
 
     @ViewBuilder private var skipToast: some View {

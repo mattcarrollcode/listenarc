@@ -8,6 +8,8 @@ import SwiftData
 extension Notification.Name {
     static let listenArcEpisodeSegmentsDidChange = Notification.Name(
         "ListenArc.EpisodeSegmentsDidChange")
+    static let listenArcEpisodeChaptersDidChange = Notification.Name(
+        "ListenArc.EpisodeChaptersDidChange")
 }
 
 /// Playback plus the skip logic.
@@ -417,6 +419,13 @@ final class PlayerService: NSObject {
             return
         }
         episode.playPosition = time
+        let bestKnownDuration = assetDuration ?? episode.duration
+        if !episode.isPlayed,
+           bestKnownDuration > 0,
+           time >= 0.9 * bestKnownDuration {
+            episode.isPlayed = true
+            episode.playedAt = .now
+        }
         lastPositionWrite = now
         try? modelContext?.save()
     }
@@ -504,13 +513,36 @@ final class PlayerService: NSObject {
     }
 
     private static func validPlaybackSegments(_ segments: [AdSegment]) -> [PlaybackSegment] {
-        segments.compactMap { segment in
+        let sorted: [PlaybackSegment] = segments.compactMap { segment in
             guard segment.start.isFinite, segment.end.isFinite,
                   segment.start >= 0, segment.end > segment.start else { return nil }
             guard segment.override != .notAnAd else { return nil }
             return PlaybackSegment(start: segment.start, end: segment.end)
         }
         .sorted { $0.start < $1.start }
+
+        // A manual annotation is transcript-line aligned, so its first line
+        // can start just after the detector's end. Coalesce that small seam
+        // before tick applies the minimum-skip rule; otherwise a short manual
+        // tail would play and the player would need a later tick to discover
+        // the next segment.
+        var merged: [PlaybackSegment] = []
+        for segment in sorted {
+            guard var previous = merged.last else {
+                merged.append(segment)
+                continue
+            }
+
+            if segment.start - previous.end <= 1.0 {
+                previous = PlaybackSegment(
+                    start: min(previous.start, segment.start),
+                    end: max(previous.end, segment.end))
+                merged[merged.count - 1] = previous
+            } else {
+                merged.append(segment)
+            }
+        }
+        return merged
     }
 
     /// `nonisolated` is load-bearing. `PlayerService` is `@MainActor`, so a

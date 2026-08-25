@@ -33,6 +33,7 @@ enum UserOverride: Int, Codable, Sendable { case none = 0, notAnAd, adjusted }
     var artworkURL: String?
     var summary: String
     var addedAt: Date
+    var lastRefreshedAt: Date?
     var playbackRate: Double?
     var autoDownload: Bool
     // Optional so these preferences remain lightweight migrations for
@@ -50,6 +51,7 @@ enum UserOverride: Int, Codable, Sendable { case none = 0, notAnAd, adjusted }
         self.artworkURL = artworkURL
         self.summary = summary
         self.addedAt = .now
+        self.lastRefreshedAt = nil
         self.autoDownload = false
         self.autoQueueNewEpisodes = nil
         self.autoPrepareEpisodeCount = nil
@@ -72,6 +74,7 @@ enum UserOverride: Int, Codable, Sendable { case none = 0, notAnAd, adjusted }
     var localFileName: String?
     var playPosition: Double
     var isPlayed: Bool
+    var playedAt: Date?
     var addedToQueueAt: Date?
     var processingRaw: Int
     var transcriptJSON: Data?
@@ -79,7 +82,7 @@ enum UserOverride: Int, Codable, Sendable { case none = 0, notAnAd, adjusted }
 
     @Relationship(deleteRule: .cascade, inverse: \AdSegment.episode)
     var adSegments: [AdSegment] = []
-    @Relationship(deleteRule: .cascade, inverse: \Chapter.chapters)
+    @Relationship(deleteRule: .cascade, inverse: \Chapter.episode)
     var chapters: [Chapter] = []
     @Relationship(deleteRule: .cascade, inverse: \Annotation.episode)
     var annotations: [Annotation] = []
@@ -115,7 +118,15 @@ enum UserOverride: Int, Codable, Sendable { case none = 0, notAnAd, adjusted }
         self.enclosureLength = enclosureLength
         self.playPosition = 0
         self.isPlayed = false
+        self.playedAt = nil
         self.processingRaw = ProcessingState.none.rawValue
+    }
+
+    /// A durable played flag wins once it has been set. The position fallback
+    /// keeps feed ordering correct even before the next checkpoint backfills
+    /// older listening history.
+    var isCompleted: Bool {
+        isPlayed || (duration > 0 && playPosition >= 0.9 * duration)
     }
 }
 
@@ -155,7 +166,7 @@ enum UserOverride: Int, Codable, Sendable { case none = 0, notAnAd, adjusted }
 @Model final class Chapter {
     var start: Double
     var title: String
-    var chapters: Episode?
+    var episode: Episode?
     init(start: Double, title: String) {
         self.start = start
         self.title = title

@@ -89,6 +89,11 @@ struct SettingsView: View {
     @State private var importingOPML = false
     @State private var importMessage = ""
     @State private var showingImportResult = false
+    // Same key and raw values as PlayedRetention.current. @AppStorage makes
+    // the picker row re-render on change; a Binding straight into UserDefaults
+    // gives SwiftUI nothing observable and the selection goes stale.
+    @AppStorage("playedRetention") private var playedRetentionRaw =
+        PlayedRetention.threeDays.rawValue
 
     private var annotated: [Episode] { episodes.filter { !$0.annotations.isEmpty } }
     private var queued: [Episode] { episodes.filter { $0.addedToQueueAt != nil } }
@@ -110,6 +115,14 @@ struct SettingsView: View {
                         ForEach([0.8, 1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0], id: \.self) {
                             Text(String(format: "%.2g×", $0)).tag($0)
                         }
+                    }
+                }
+
+                Section {
+                    NavigationLink {
+                        PodcastSettingsListView()
+                    } label: {
+                        Label("Podcast specific settings", systemImage: "gearshape.2")
                     }
                 }
 
@@ -176,10 +189,19 @@ struct SettingsView: View {
                 }
 
                 Section {
+                    Picker("Remove played episodes", selection: Binding(
+                        get: { PlayedRetention(rawValue: playedRetentionRaw) ?? .threeDays },
+                        set: { playedRetentionRaw = $0.rawValue })) {
+                        ForEach(PlayedRetention.allCases, id: \.self) { retention in
+                            Text(retention.label).tag(retention)
+                        }
+                    }
                     LabeledContent("Episodes", value: "\(episodes.count)")
                     LabeledContent("Downloaded",
                                    value: "\(episodes.filter(\.isDownloaded).count)")
-                } header: { Text("Storage") }
+                } header: { Text("Storage") } footer: {
+                    Text("Played episodes stay at the bottom of your feed for this long. After that, their download and transcript are removed to free space. Your ad corrections are kept.")
+                }
             }
             .navigationTitle("Settings")
             .sheet(isPresented: $showingShare) {
@@ -267,6 +289,46 @@ struct SettingsView: View {
             }
             showingImportResult = true
         }
+    }
+}
+
+struct PodcastSettingsListView: View {
+    @Query(sort: \Podcast.title) private var podcasts: [Podcast]
+
+    var body: some View {
+        Group {
+            if podcasts.isEmpty {
+                ContentUnavailableView {
+                    Label("No subscriptions", systemImage: "dot.radiowaves.left.and.right")
+                } description: {
+                    Text("Subscribe to a podcast to configure its episode automation.")
+                }
+            } else {
+                List(podcasts) { podcast in
+                    NavigationLink {
+                        PodcastSettingsView(podcast: podcast)
+                    } label: {
+                        HStack(spacing: 12) {
+                            Artwork(url: podcast.artworkURL, size: 44, corner: 8)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(podcast.title)
+                                    .font(.subheadline.weight(.medium))
+                                    .lineLimit(2)
+                                if !podcast.author.isEmpty {
+                                    Text(podcast.author)
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(1)
+                                }
+                            }
+                        }
+                    }
+                }
+                .listStyle(.plain)
+            }
+        }
+        .navigationTitle("Podcast settings")
+        .navigationBarTitleDisplayMode(.inline)
     }
 }
 

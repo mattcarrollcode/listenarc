@@ -103,6 +103,26 @@ final class BackgroundDownloader: NSObject, URLSessionDownloadDelegate, @uncheck
         }
     }
 
+    /// Start a durable background download without waiting for it. Used by a
+    /// refresh task whose process may be reclaimed before the transfer ends.
+    func start(guid: String, from urlString: String) {
+        guard let url = URL(string: urlString) else { return }
+        let name = Self.fileName(for: guid, url: url)
+        let dest = Self.audioDirectory.appending(path: name)
+        guard !FileManager.default.fileExists(atPath: dest.path) else { return }
+
+        Task { [weak self] in
+            guard let self else { return }
+            let existing = await self.session.allTasks.first {
+                $0.taskDescription == guid && $0.state == .running
+            }
+            guard existing == nil else { return }
+            let task = self.session.downloadTask(with: url)
+            task.taskDescription = guid
+            task.resume()
+        }
+    }
+
     private func finish(_ guid: String, with result: Result<String, Error>) {
         lock.lock()
         let continuation = continuations.removeValue(forKey: guid)
@@ -193,15 +213,7 @@ enum BackgroundWork {
     private static func schedule(processing: Bool) {
         do {
             if processing {
-                let request = BGProcessingTaskRequest(
-                    identifier: BackgroundIdentifiers.processing)
-                request.requiresNetworkConnectivity = true
-                // Transcription is sustained ANE/CPU work. Asking for external
-                // power keeps it off the user's battery and makes iOS far more
-                // willing to run it for long enough to matter.
-                request.requiresExternalPower = true
-                request.earliestBeginDate = Date(timeIntervalSinceNow: 15 * 60)
-                try BGTaskScheduler.shared.submit(request)
+                try submitProcessing(earliestBeginDate: Date(timeIntervalSinceNow: 15 * 60))
             } else {
                 let request = BGAppRefreshTaskRequest(
                     identifier: BackgroundIdentifiers.refresh)
@@ -212,6 +224,17 @@ enum BackgroundWork {
             // Submission fails on Simulator and when the user has disabled
             // Background App Refresh. Neither is worth surfacing.
         }
+    }
+
+    private static func submitProcessing(earliestBeginDate: Date?) throws {
+        let request = BGProcessingTaskRequest(identifier: BackgroundIdentifiers.processing)
+        request.requiresNetworkConnectivity = true
+        // Transcription is sustained ANE/CPU work. Asking for external power
+        // keeps it off the user's battery and makes iOS far more willing to
+        // run it for long enough to matter.
+        request.requiresExternalPower = true
+        request.earliestBeginDate = earliestBeginDate
+        try BGTaskScheduler.shared.submit(request)
     }
 
     private static func handleProcessing(_ task: BGProcessingTask) {
@@ -254,11 +277,28 @@ enum BackgroundWork {
 
         let work = Task { @MainActor in
             let podcasts = (try? context.fetch(FetchDescriptor<Podcast>())) ?? []
-            for podcast in podcasts {
+            let ordered = podcasts.sorted {
+                ($0.lastRefreshedAt ?? .distantPast) < ($1.lastRefreshedAt ?? .distantPast)
+            }
+            let pipeline = pipelineProvider?()
+            let app = AppModel()
+            for podcast in ordered {
                 if Task.isCancelled { break }
-                guard let parsed = try? await FeedService.fetch(podcast.feedURL),
+                guard let parsed = await fetchFeedWithTimeout(podcast.feedURL),
                       !parsed.items.isEmpty else { continue }
-                addPodcast(feed: podcast.feedURL, parsed: parsed, context: context)
+                addPodcast(feed: podcast.feedURL, parsed: parsed, context: context,
+                           app: app, pipeline: pipeline)
+            }
+
+            EpisodeAutomation.cleanupPlayed(context: context, keeping: nil)
+            reconcileDownloads(in: context)
+            let pending = pendingEpisodes(in: context)
+            for episode in pending where !episode.isDownloaded {
+                BackgroundDownloader.shared.start(guid: episode.guid,
+                                                  from: episode.enclosureURL)
+            }
+            if !pending.isEmpty {
+                try? submitProcessing(earliestBeginDate: nil)
             }
         }
 
@@ -270,14 +310,63 @@ enum BackgroundWork {
         }
     }
 
-    /// Queued episodes that still need work, oldest first.
+    /// Episodes that still need automated work, deduplicated across queue and
+    /// per-podcast latest-N rules.
     static func pendingEpisodes(in context: ModelContext) -> [Episode] {
         let all = (try? context.fetch(FetchDescriptor<Episode>())) ?? []
-        return all
-            .filter { $0.addedToQueueAt != nil }
-            .filter { $0.processing != .ready }
-            .filter { !$0.enclosureURL.isEmpty }
-            .sorted { ($0.addedToQueueAt ?? .distantPast) < ($1.addedToQueueAt ?? .distantPast) }
+        let podcasts = (try? context.fetch(FetchDescriptor<Podcast>())) ?? []
+        let autoPrepareQueued = UserDefaults.standard.bool(
+            forKey: "autoPrepareQueuedEpisodes")
+
+        func eligible(_ episode: Episode) -> Bool {
+            episode.processing != .ready &&
+            episode.processing != .failed &&
+            !episode.isCompleted &&
+            !episode.enclosureURL.isEmpty
+        }
+
+        var episodesByGUID: [String: Episode] = [:]
+        if autoPrepareQueued {
+            for episode in all where episode.addedToQueueAt != nil && eligible(episode) {
+                episodesByGUID[episode.guid] = episode
+            }
+        }
+        for podcast in podcasts where podcast.preparesLatestCount > 0 {
+            let latest = podcast.episodes
+                .filter { eligible($0) }
+                .sorted { $0.pubDate > $1.pubDate }
+                .prefix(podcast.preparesLatestCount)
+            for episode in latest where eligible(episode) {
+                episodesByGUID[episode.guid] = episode
+            }
+        }
+
+        return episodesByGUID.values.sorted { left, right in
+            let leftQueued = left.addedToQueueAt != nil
+            let rightQueued = right.addedToQueueAt != nil
+            if leftQueued != rightQueued { return leftQueued }
+            if leftQueued,
+               left.addedToQueueAt != right.addedToQueueAt {
+                return (left.addedToQueueAt ?? .distantPast) <
+                    (right.addedToQueueAt ?? .distantPast)
+            }
+            return left.pubDate > right.pubDate
+        }
+    }
+
+    private static func fetchFeedWithTimeout(_ url: String) async -> ParsedFeed? {
+        await withTaskGroup(of: ParsedFeed?.self) { group in
+            group.addTask {
+                (try? await FeedService.fetch(url)) ?? nil
+            }
+            group.addTask {
+                try? await Task.sleep(for: .seconds(10))
+                return nil
+            }
+            let result = await group.next() ?? nil
+            group.cancelAll()
+            return result
+        }
     }
 
     /// Re-attach audio that a background download delivered while the app was
