@@ -1,32 +1,161 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title desc">
-  <title id="title">ListenArc mark</title>
-  <desc id="desc">A warm gradient audio arc rising through four bars on a deep blue field.</desc>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 800" width="100%" height="100%">
   <defs>
-    <radialGradient id="field" cx="52%" cy="40%" r="72%">
-      <stop offset="0" stop-color="#102d79"/>
-      <stop offset="1" stop-color="#06123d"/>
+    <!-- Background Radial Gradient -->
+    <radialGradient id="bgGrad" cx="50%" cy="50%" r="75%" fx="60%" fy="30%">
+      <stop offset="0%" stop-color="#0d1b40"/>
+      <stop offset="45%" stop-color="#060e26"/>
+      <stop offset="100%" stop-color="#02040c"/>
     </radialGradient>
-    <linearGradient id="arc" x1="0" y1="1" x2="1" y2="0">
-      <stop offset="0" stop-color="#e90045"/>
-      <stop offset=".48" stop-color="#ff3e47"/>
-      <stop offset="1" stop-color="#ffb14e"/>
+
+    <!-- Background Swirl Gradient -->
+    <linearGradient id="bgSwirlGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#1b367d" stop-opacity="0.4"/>
+      <stop offset="50%" stop-color="#0d1b48" stop-opacity="0.1"/>
+      <stop offset="100%" stop-color="#03081a" stop-opacity="0.6"/>
     </linearGradient>
-    <linearGradient id="highlight" x1="0" y1="1" x2="1" y2="0">
-      <stop offset="0" stop-color="#ff4a48"/>
-      <stop offset="1" stop-color="#ffd17d"/>
+
+    <!-- Main 'J' & Swoosh Gradient -->
+    <linearGradient id="mainSwooshGrad" x1="15%" y1="0%" x2="85%" y2="100%">
+      <stop offset="0%" stop-color="#ff6b4a"/>
+      <stop offset="25%" stop-color="#ff3831"/>
+      <stop offset="60%" stop-color="#d91038"/>
+      <stop offset="88%" stop-color="#ff6a28"/>
+      <stop offset="100%" stop-color="#ffbe4d"/>
     </linearGradient>
-    <filter id="glow" x="-40%" y="-40%" width="180%" height="180%">
-      <feGaussianBlur stdDeviation="15" result="blur"/>
-      <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
+
+    <!-- Individual Equalizer Bar Gradients -->
+    <linearGradient id="bar2Grad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#ff6242"/>
+      <stop offset="40%" stop-color="#ff3134"/>
+      <stop offset="100%" stop-color="#c80b31"/>
+    </linearGradient>
+
+    <linearGradient id="bar3Grad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#ff593e"/>
+      <stop offset="45%" stop-color="#ff2c35"/>
+      <stop offset="100%" stop-color="#bf062e"/>
+    </linearGradient>
+
+    <linearGradient id="bar4Grad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#ff523b"/>
+      <stop offset="50%" stop-color="#f22238"/>
+      <stop offset="100%" stop-color="#b30229"/>
+    </linearGradient>
+
+    <!-- 3D Surface Highlight Overlay -->
+    <linearGradient id="surfaceHighlight" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.4"/>
+      <stop offset="30%" stop-color="#ffffff" stop-opacity="0.08"/>
+      <stop offset="70%" stop-color="#000000" stop-opacity="0.0"/>
+      <stop offset="100%" stop-color="#000000" stop-opacity="0.3"/>
+    </linearGradient>
+
+    <!-- Orb Core Radial Gradient -->
+    <radialGradient id="orbCoreGrad" cx="35%" cy="35%" r="65%">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="30%" stop-color="#fffae6"/>
+      <stop offset="65%" stop-color="#ff9d3b"/>
+      <stop offset="100%" stop-color="#e63900"/>
+    </radialGradient>
+
+    <!-- Drop Shadow Filter -->
+    <filter id="dropShadow" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="-12" dy="18" stdDeviation="16" flood-color="#000511" flood-opacity="0.65"/>
+    </filter>
+
+    <!-- Glow Filter for Orb -->
+    <filter id="orbGlow" x="-100%" y="-100%" width="300%" height="300%">
+      <feGaussianBlur stdDeviation="8" result="blur1"/>
+      <feGaussianBlur stdDeviation="20" result="blur2"/>
+      <feGaussianBlur stdDeviation="35" result="blur3"/>
+      <feMerge>
+        <feMergeNode in="blur3"/>
+        <feMergeNode in="blur2"/>
+        <feMergeNode in="blur1"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+
+    <!-- Background Blur for Ambient Swirls -->
+    <filter id="ambientBlur">
+      <feGaussianBlur stdDeviation="40"/>
     </filter>
   </defs>
-  <rect width="512" height="512" rx="108" fill="url(#field)"/>
-  <path d="M58 185C103 86 206 46 306 75c93 27 143 93 188 155C402 135 317 94 232 102 145 110 88 158 58 248z" fill="#0b235f" opacity=".7"/>
-  <path d="M86 376c0-105 62-185 151-185 75 0 118 52 148 106 19 34 38 57 63 57-18 71-80 106-154 106-117 0-208-25-208-84z" fill="#081948" opacity=".85"/>
-  <path d="M142 121v180c0 49 36 88 81 88 37 0 68-21 82-55" fill="none" stroke="url(#arc)" stroke-linecap="round" stroke-width="49"/>
-  <path d="M238 171v136" fill="none" stroke="url(#arc)" stroke-linecap="round" stroke-width="47"/>
-  <path d="M324 216v87" fill="none" stroke="url(#arc)" stroke-linecap="round" stroke-width="43"/>
-  <path d="M398 257v41" fill="none" stroke="url(#arc)" stroke-linecap="round" stroke-width="37"/>
-  <path d="M283 336c23-3 46-14 60-32l25 19c-19 27-48 43-83 46z" fill="url(#highlight)" filter="url(#glow)"/>
-  <circle cx="432" cy="306" r="26" fill="#fff5d7" filter="url(#glow)"/>
+
+  <!-- Canvas Background -->
+  <rect width="800" height="800" fill="url(#bgGrad)"/>
+
+  <!-- Background Abstract Swirls -->
+  <g filter="url(#ambientBlur)" opacity="0.6">
+    <path d="M 50,450 C 50,150 250,-20 550,20 C 750,50 820,250 780,520 C 730,750 480,820 220,780 C 80,750 50,600 50,450 Z"
+          fill="none" stroke="url(#bgSwirlGrad)" stroke-width="140"/>
+  </g>
+
+  <!-- Main Artwork Mark -->
+  <g filter="url(#dropShadow)">
+
+    <!-- Bar 4 (Far Right, Smallest) -->
+    <g>
+      <rect x="522" y="365" width="56" height="115" rx="28" fill="url(#bar4Grad)"/>
+      <rect x="522" y="365" width="56" height="115" rx="28" fill="url(#surfaceHighlight)"/>
+    </g>
+
+    <!-- Bar 3 (Middle-Right) -->
+    <g>
+      <rect x="430" y="300" width="70" height="190" rx="35" fill="url(#bar3Grad)"/>
+      <rect x="430" y="300" width="70" height="190" rx="35" fill="url(#surfaceHighlight)"/>
+    </g>
+
+    <!-- Bar 2 (Middle-Left) -->
+    <g>
+      <rect x="330" y="235" width="82" height="285" rx="41" fill="url(#bar2Grad)"/>
+      <rect x="330" y="235" width="82" height="285" rx="41" fill="url(#surfaceHighlight)"/>
+    </g>
+
+    <!-- Unified Left Stem ('J') & Bottom Sweeping Arc -->
+    <path d="
+      M 202,180
+      A 43,43 0 0,1 288,180
+      L 288,430
+      C 288,510 345,548 425,548
+      C 505,548 575,498 628,412
+      C 634,402 645,404 646,415
+      C 592,525 502,592 402,592
+      C 288,592 202,515 202,400
+      Z"
+      fill="url(#mainSwooshGrad)"/>
+
+    <!-- 3D Highlight Layer for Main Stem -->
+    <path d="
+      M 202,180
+      A 43,43 0 0,1 288,180
+      L 288,430
+      C 288,470 260,460 245,430
+      L 202,400
+      Z"
+      fill="#ffffff" opacity="0.2"/>
+
+    <!-- Smooth Inner Shadow for Base Curve -->
+    <path d="
+      M 202,400
+      C 202,515 288,592 402,592
+      C 502,592 592,525 646,415
+      C 615,480 520,565 402,565
+      C 290,565 225,500 220,400
+      Z"
+      fill="#000000" opacity="0.18"/>
+  </g>
+
+  <!-- Glowing Orb Node at Swoosh Tip -->
+  <g filter="url(#orbGlow)">
+    <!-- Outer Glow Rings -->
+    <circle cx="638" cy="390" r="46" fill="#ff5500" opacity="0.35"/>
+    <circle cx="638" cy="390" r="32" fill="#ffaa00" opacity="0.5"/>
+
+    <!-- Solid Orb Body -->
+    <circle cx="638" cy="390" r="23" fill="url(#orbCoreGrad)"/>
+
+    <!-- Specular Highlight -->
+    <circle cx="632" cy="384" r="7" fill="#ffffff" opacity="0.85"/>
+  </g>
 </svg>
