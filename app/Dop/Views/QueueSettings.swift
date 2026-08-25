@@ -30,9 +30,15 @@ struct QueueView: View {
                         .onMove { fromOffsets, toOffset in
                             var reordered = queued
                             reordered.move(fromOffsets: fromOffsets, toOffset: toOffset)
+                            // Spread the rewritten stamps backwards from now so
+                            // the last row still sorts ahead of whatever the
+                            // user queues next. Stamping forward from now would
+                            // put future dates on every row and send the next
+                            // episode added straight to the top of the queue.
                             let base = Date.now
                             for (index, episode) in reordered.enumerated() {
-                                episode.addedToQueueAt = base.addingTimeInterval(Double(index))
+                                episode.addedToQueueAt = base.addingTimeInterval(
+                                    Double(index - reordered.count))
                             }
                             try? context.save()
                         }

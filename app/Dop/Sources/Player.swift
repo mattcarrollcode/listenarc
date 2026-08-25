@@ -473,6 +473,24 @@ final class PlayerService: NSObject {
         stop()
     }
 
+    /// Move to the next queued episode without consuming this one.
+    ///
+    /// "Next track" is a navigation gesture, not a statement that the listener
+    /// finished. Routing it through `finishAndAdvance` would mark a partly
+    /// heard episode fully played, overwrite its position with the duration,
+    /// and drop it from the queue — destroying exactly the place the listener
+    /// meant to come back to.
+    func skipToNextInQueue() {
+        guard !isAdvancing, let current else { return }
+        isAdvancing = true
+        defer { isAdvancing = false }
+
+        persistPosition(force: true)
+        for next in nextQueuedEpisodes(excluding: current.guid) {
+            if load(next, autoplay: true) { return }
+        }
+    }
+
     private func nextQueuedEpisodes(excluding guid: String?) -> [Episode] {
         guard let modelContext else { return [] }
         let descriptor = FetchDescriptor<Episode>(
@@ -541,7 +559,7 @@ final class PlayerService: NSObject {
             Task { @MainActor in self?.skip(-15) }; return .success
         }
         center.nextTrackCommand.addTarget { [weak self] _ in
-            Task { @MainActor in self?.finishAndAdvance() }; return .success
+            Task { @MainActor in self?.skipToNextInQueue() }; return .success
         }
         center.nextTrackCommand.isEnabled = false
     }
