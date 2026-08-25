@@ -2,6 +2,12 @@ import Foundation
 import SwiftData
 import Observation
 
+enum ReprocessStage: Equatable {
+    case adDetection
+    case transcription
+    case download
+}
+
 /// download → transcribe → find ads, in that order.
 ///
 /// Ads come before chapters because ads gate playback and chapters don't
@@ -208,6 +214,42 @@ final class Pipeline {
             Task { @MainActor [weak self] in
                 await self?.generateChaptersIfNeeded(episode)
             }
+        }
+    }
+
+    /// Re-run a selected stage while keeping user-created ad segments and all
+    /// annotations as durable ground truth.
+    func reprocess(_ episode: Episode, from stage: ReprocessStage) {
+        let guid = episode.guid
+        guard !isRunning(guid) else { return }
+
+        switch stage {
+        case .adDetection:
+            redetect(episode)
+
+        case .transcription, .download:
+            for segment in Array(episode.adSegments) where segment.source == .detector {
+                context.delete(segment)
+            }
+            for chapter in Array(episode.chapters) {
+                context.delete(chapter)
+            }
+            episode.transcriptJSON = nil
+            episode.processing = .none
+
+            if stage == .download {
+                if let audioURL = episode.localURL {
+                    try? FileManager.default.removeItem(at: audioURL)
+                }
+                episode.localFileName = nil
+            }
+
+            try? context.save()
+            NotificationCenter.default.post(
+                name: .listenArcEpisodeSegmentsDidChange, object: guid)
+            NotificationCenter.default.post(
+                name: .listenArcEpisodeChaptersDidChange, object: guid)
+            process(episode)
         }
     }
 

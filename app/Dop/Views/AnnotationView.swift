@@ -211,9 +211,19 @@ struct EpisodeDetailView: View {
     @Environment(PlayerService.self) private var player
     @Environment(AppModel.self) private var app
     @Environment(\.modelContext) private var context
+    @State private var showingTranscriptionConfirmation = false
+    @State private var showingDownloadConfirmation = false
 
     private var live: PipelineProgress? { pipeline.progress(for: episode.guid) }
     private var isQueued: Bool { episode.addedToQueueAt != nil }
+    private var isReprocessing: Bool { pipeline.isRunning(episode.guid) }
+    private var transcriptionEstimate: String {
+        Estimates.format(Estimates.transcriptionSeconds(audioDuration: episode.duration))
+            ?? "a few minutes"
+    }
+    private var playbackWarning: String {
+        player.current?.guid == episode.guid ? " This will stop playback." : ""
+    }
 
     var body: some View {
         List {
@@ -271,9 +281,68 @@ struct EpisodeDetailView: View {
                     TranscriptView(episode: episode)
                 } label: { Label("Transcript & chapters", systemImage: "text.quote") }
             }
+
+            Section {
+                Button {
+                    pipeline.reprocess(episode, from: .adDetection)
+                } label: {
+                    Label("Re-run ad detection", systemImage: "arrow.triangle.2.circlepath")
+                }
+
+                Button {
+                    showingTranscriptionConfirmation = true
+                } label: {
+                    Label("Re-transcribe episode",
+                          systemImage: "waveform.badge.magnifyingglass")
+                }
+
+                if episode.isDownloaded {
+                    Button {
+                        showingDownloadConfirmation = true
+                    } label: {
+                        Label("Re-download audio", systemImage: "arrow.down.circle")
+                    }
+                }
+            } header: {
+                Text("Reprocess")
+            } footer: {
+                Text("Your ad corrections are kept.")
+            }
+            .disabled(isReprocessing)
         }
         .navigationTitle("Episode")
         .navigationBarTitleDisplayMode(.inline)
+        .confirmationDialog(
+            "Re-transcribe episode?",
+            isPresented: $showingTranscriptionConfirmation,
+            titleVisibility: .visible
+        ) {
+            Button("Re-transcribe", role: .destructive) {
+                startReprocess(.transcription)
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("The transcript, ad detections, and chapters will be rebuilt. It takes about \(transcriptionEstimate).\(playbackWarning)")
+        }
+        .confirmationDialog(
+            "Re-download audio?",
+            isPresented: $showingDownloadConfirmation,
+            titleVisibility: .visible
+        ) {
+            Button("Re-download", role: .destructive) {
+                startReprocess(.download)
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("The downloaded audio and derived transcript data will be removed, then rebuilt.\(playbackWarning)")
+        }
+    }
+
+    private func startReprocess(_ stage: ReprocessStage) {
+        if stage != .adDetection, player.current?.guid == episode.guid {
+            player.stop()
+        }
+        pipeline.reprocess(episode, from: stage)
     }
 }
 
