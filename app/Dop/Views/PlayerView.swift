@@ -42,6 +42,7 @@ struct MiniPlayer: View {
 
 struct PlayerView: View {
     @Environment(PlayerService.self) private var player
+    @Environment(Pipeline.self) private var pipeline
     @Environment(\.dismiss) private var dismiss
     @State private var scrubbing = false
     @State private var scrubValue: Double = 0
@@ -50,49 +51,55 @@ struct PlayerView: View {
 
     var body: some View {
         NavigationStack {
-            VStack(spacing: 22) {
-                Artwork(url: episode?.podcast?.artworkURL, size: 260, corner: 18)
-                    .shadow(radius: 18, y: 8)
-                    .padding(.top, 12)
+            ScrollView {
+                VStack(spacing: 22) {
+                    Artwork(url: episode?.podcast?.artworkURL, size: 260, corner: 18)
+                        .shadow(radius: 18, y: 8)
+                        .padding(.top, 12)
 
-                VStack(spacing: 6) {
-                    Text(episode?.title ?? "")
-                        .font(.headline)
-                        .multilineTextAlignment(.center)
-                        .lineLimit(3)
-                    Text(episode?.podcast?.title ?? "")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                }
-                .padding(.horizontal)
-
-                scrubber
-
-                if let episode, let chapter = currentChapter(for: episode) {
-                    NavigationLink {
-                        TranscriptView(episode: episode)
-                    } label: {
-                        HStack(spacing: 6) {
-                            Image(systemName: "text.quote")
-                            Text(chapter.title)
-                                .lineLimit(1)
-                            Spacer(minLength: 0)
-                            Image(systemName: "chevron.forward")
-                                .font(.caption2)
-                        }
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                    VStack(spacing: 6) {
+                        Text(episode?.title ?? "")
+                            .font(.headline)
+                            .multilineTextAlignment(.center)
+                            .lineLimit(3)
+                        Text(episode?.podcast?.title ?? "")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
                     }
-                    .buttonStyle(.plain)
+                    .padding(.horizontal)
+
+                    scrubber
+
+                    if let episode, let chapter = currentChapter(for: episode) {
+                        NavigationLink {
+                            TranscriptView(episode: episode)
+                        } label: {
+                            HStack(spacing: 6) {
+                                Image(systemName: "text.quote")
+                                Text(chapter.title)
+                                    .lineLimit(1)
+                                Spacer(minLength: 0)
+                                Image(systemName: "chevron.forward")
+                                    .font(.caption2)
+                            }
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                        }
+                        .buttonStyle(.plain)
+                    }
+
+                    controls
+
+                    speedRow
+
+                    if let episode {
+                        statusBlock(for: episode)
+                        navigationRows(for: episode)
+                    }
                 }
-
-                controls
-
-                speedRow
-
-                Spacer(minLength: 0)
+                .frame(maxWidth: .infinity)
+                .padding(.horizontal, 24)
             }
-            .padding(.horizontal, 24)
             .navigationTitle("")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -112,6 +119,64 @@ struct PlayerView: View {
             }
             .overlay(alignment: .bottom) { skipToast }
         }
+    }
+
+    @ViewBuilder
+    private func statusBlock(for episode: Episode) -> some View {
+        let live = pipeline.progress(for: episode.guid)
+        let progress = live ?? Pipeline.forecast(for: episode)
+
+        VStack(alignment: .leading, spacing: 10) {
+            if episode.processing != .ready {
+                PipelineStepsView(progress: progress)
+                if progress.failure != nil {
+                    PipelineInlineStatus(progress: progress)
+                }
+                if !(live?.isWorking ?? false) {
+                    Button {
+                        pipeline.process(episode)
+                    } label: {
+                        Label("Prepare now", systemImage: "wand.and.sparkles")
+                    }
+                    .font(.subheadline.weight(.semibold))
+                    .buttonStyle(.bordered)
+                }
+            } else {
+                Text("Ready · \(episode.activeAdSegments.count) ads · \(episode.chapters.count) chapters · \(episode.isDownloaded ? "Downloaded" : "Streaming")")
+                    .font(.subheadline.weight(.medium))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                if progress.failure != nil {
+                    PipelineInlineStatus(progress: progress)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func navigationRows(for episode: Episode) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            NavigationLink {
+                TranscriptView(episode: episode)
+            } label: {
+                Label("Transcript & chapters", systemImage: "text.quote")
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            NavigationLink {
+                AnnotationView(episode: episode)
+            } label: {
+                Label("Ads and transcript", systemImage: "scissors")
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            NavigationLink {
+                EpisodeDetailView(episode: episode)
+            } label: {
+                Label("Episode details", systemImage: "info.circle")
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        .font(.subheadline)
+        .buttonStyle(.plain)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var scrubber: some View {
