@@ -53,6 +53,8 @@ final class PlayerService: NSObject {
 
     private var player: AVPlayer?
     private var observer: Any?
+    private var endObserverItem: AVPlayerItem?
+    private var endObserverGeneration = 0
     private var artworkTask: Task<Void, Never>?
     private var nowPlayingArtwork: MPMediaItemArtwork?
     private var playbackSegments: [PlaybackSegment] = []
@@ -61,6 +63,7 @@ final class PlayerService: NSObject {
     private var durationTask: Task<Void, Never>?
     private var modelContext: ModelContext?
     private var playbackGeneration = 0
+    private var isAdvancing = false
     private var wasPlayingBeforeInterruption = false
 
     /// The decoded asset's real duration, once known.
@@ -176,6 +179,13 @@ final class PlayerService: NSObject {
         }
     }
 
+    @objc private nonisolated func handleItemDidEnd(_ note: Notification) {
+        let itemID = (note.object as? AVPlayerItem).map { ObjectIdentifier($0) }
+        Task { @MainActor [weak self] in
+            self?.finishAndAdvance(forItemID: itemID)
+        }
+    }
+
     /// Attach the context used for durable playback checkpoints and measured
     /// asset durations. The player is created before SwiftUI supplies the
     /// model environment, so this is intentionally a separate one-time hook.
@@ -201,6 +211,10 @@ final class PlayerService: NSObject {
         lastSkip = nil
         assetDuration = nil
         lastPositionWrite = .distantPast
+        NotificationCenter.default.removeObserver(
+            self, name: AVPlayerItem.didPlayToEndTimeNotification,
+            object: endObserverItem)
+        endObserverItem = nil
         playbackGeneration &+= 1
         isPlaying = false
         wasPlayingBeforeInterruption = false
@@ -213,13 +227,24 @@ final class PlayerService: NSObject {
         let item = AVPlayerItem(asset: asset)
         let player = AVPlayer(playerItem: item)
         player.automaticallyWaitsToMinimizeStalling = true
+        player.actionAtItemEnd = .pause
         self.player = player
         self.current = episode
         self.duration = Self.validDuration(episode.duration)
         // The feed duration is only a display placeholder. Do not use it to
         // clamp a resume position or an ad segment before the asset resolves.
-        self.time = Self.validTime(episode.playPosition, duration: nil)
+        let initialPosition = episode.isPlayed &&
+            episode.playPosition >= 0.95 * max(episode.duration, 1)
+            ? 0
+            : episode.playPosition
+        self.time = Self.validTime(initialPosition, duration: nil)
         self.skipSuppressedUntil = -1
+
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(handleItemDidEnd),
+            name: AVPlayerItem.didPlayToEndTimeNotification, object: item)
+        endObserverItem = item
+        endObserverGeneration = playbackGeneration
 
         if self.time > 1 {
             player.seek(to: CMTime(seconds: self.time, preferredTimescale: 600))
@@ -250,6 +275,7 @@ final class PlayerService: NSObject {
         observerBox.store(player: player, token: token)
         if autoplay { play() }
         updateNowPlaying()
+        updateNextTrackCommand()
         loadNowPlayingArtwork(for: episode)
         return true
     }
@@ -293,6 +319,11 @@ final class PlayerService: NSObject {
         isPlaying = false
         wasPlayingBeforeInterruption = false
         playbackGeneration &+= 1
+        NotificationCenter.default.removeObserver(
+            self, name: AVPlayerItem.didPlayToEndTimeNotification,
+            object: endObserverItem)
+        endObserverItem = nil
+        endObserverGeneration = 0
         observerBox.cancel()
         observer = nil
         artworkTask?.cancel()
@@ -306,6 +337,7 @@ final class PlayerService: NSObject {
         time = 0
         duration = 0
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
+        updateNextTrackCommand()
         deactivateSession()
     }
 
@@ -384,6 +416,11 @@ final class PlayerService: NSObject {
         let safeTime = Self.validTime(seconds, duration: assetDuration)
         time = safeTime
         persistPosition()
+        if isPlaying, let assetDuration,
+           safeTime >= assetDuration - 0.25 {
+            finishAndAdvance()
+            return
+        }
         guard skipAdsEnabled, current != nil else { return }
         guard safeTime > skipSuppressedUntil else { return }
 
@@ -396,10 +433,60 @@ final class PlayerService: NSObject {
                 player?.seek(to: CMTime(seconds: segment.end, preferredTimescale: 600))
                 time = segment.end
                 persistPosition(force: true)
-                showSkipToast(event)
+                if segment.end >= (assetDuration ?? .infinity) - 0.5 {
+                    finishAndAdvance()
+                } else {
+                    showSkipToast(event)
+                }
                 break
             }
         }
+    }
+
+    private func finishAndAdvance(forItemID expectedItemID: ObjectIdentifier? = nil) {
+        guard !isAdvancing else { return }
+        if let expectedItemID {
+            guard let endObserverItem,
+                  ObjectIdentifier(endObserverItem) == expectedItemID,
+                  endObserverItem === player?.currentItem,
+                  endObserverGeneration == playbackGeneration else { return }
+        }
+        guard let finished = current else { return }
+
+        isAdvancing = true
+        defer { isAdvancing = false }
+
+        finished.isPlayed = true
+        if finished.playedAt == nil { finished.playedAt = .now }
+        finished.playPosition = assetDuration ?? finished.duration
+        finished.addedToQueueAt = nil
+        try? modelContext?.save()
+
+        guard modelContext != nil else {
+            stop()
+            return
+        }
+
+        for next in nextQueuedEpisodes(excluding: finished.guid) {
+            if load(next, autoplay: true) { return }
+        }
+        stop()
+    }
+
+    private func nextQueuedEpisodes(excluding guid: String?) -> [Episode] {
+        guard let modelContext else { return [] }
+        let descriptor = FetchDescriptor<Episode>(
+            predicate: #Predicate { $0.addedToQueueAt != nil },
+            sortBy: [SortDescriptor(\Episode.addedToQueueAt)])
+        let episodes = (try? modelContext.fetch(descriptor)) ?? []
+        return episodes.filter { episode in
+            episode.guid != guid && !episode.isCompleted
+        }
+    }
+
+    private func updateNextTrackCommand() {
+        MPRemoteCommandCenter.shared().nextTrackCommand.isEnabled =
+            current != nil && !nextQueuedEpisodes(excluding: current?.guid).isEmpty
     }
 
     private func showSkipToast(_ event: SkipEvent) {
@@ -453,6 +540,10 @@ final class PlayerService: NSObject {
         center.skipBackwardCommand.addTarget { [weak self] _ in
             Task { @MainActor in self?.skip(-15) }; return .success
         }
+        center.nextTrackCommand.addTarget { [weak self] _ in
+            Task { @MainActor in self?.finishAndAdvance() }; return .success
+        }
+        center.nextTrackCommand.isEnabled = false
     }
 
     private func updateNowPlaying() {
