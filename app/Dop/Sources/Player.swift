@@ -51,6 +51,25 @@ final class PlayerService: NSObject {
     private var playbackSegments: [PlaybackSegment] = []
     private var skipSuppressedUntil: Double = -1
     private var skipToastTask: Task<Void, Never>?
+    private var durationTask: Task<Void, Never>?
+
+    /// The decoded asset's real duration, once known.
+    ///
+    /// `Episode.duration` comes from the feed's `itunes:duration`, which
+    /// dynamic ad insertion makes wrong by construction: the file we downloaded
+    /// has ads stitched into it and is therefore longer than the publisher
+    /// declared. Trusting the feed value made the playhead freeze at the
+    /// declared end and — far worse — silently discarded every ad detected
+    /// past it, which is why post-rolls were never skipped. The asset is the
+    /// only authority; the feed value is a placeholder for display until this
+    /// resolves.
+    private var assetDuration: Double?
+
+    /// Position is written to SwiftData on a timer, not on every tick.
+    /// `tick` runs four times a second and each write invalidates the @Query
+    /// behind the library grid, which is what made scrolling choppy.
+    private var lastPositionWrite: Date = .distantPast
+    private static let positionWriteInterval: TimeInterval = 5
 
     /// Holds the periodic-time-observer registration so it can be undone from
     /// `deinit`, which is nonisolated and therefore cannot touch main-actor
@@ -86,12 +105,33 @@ final class PlayerService: NSObject {
         configureRemoteCommands()
     }
 
+    /// Sets the category only. Activating the session here would seize audio
+    /// from whatever else is playing the moment the app is opened, even though
+    /// we have nothing to play yet — activation belongs in `play()`.
     private func configureSession() {
-        do {
-            try AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio)
-            try AVAudioSession.sharedInstance().setActive(true)
-        } catch {
-            // Non-fatal: playback still works in most simulator configurations.
+        try? AVAudioSession.sharedInstance()
+            .setCategory(.playback, mode: .spokenAudio)
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(handleInterruption),
+            name: AVAudioSession.interruptionNotification, object: nil)
+    }
+
+    @objc private nonisolated func handleInterruption(_ note: Notification) {
+        guard let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
+              let type = AVAudioSession.InterruptionType(rawValue: raw) else { return }
+        Task { @MainActor in
+            switch type {
+            case .began:
+                // A call or another app took over. Reflect that rather than
+                // showing a playing state that isn't true.
+                self.pause()
+            case .ended:
+                let options = (note.userInfo?[AVAudioSessionInterruptionOptionKey]
+                    as? UInt).map(AVAudioSession.InterruptionOptions.init(rawValue:))
+                if options?.contains(.shouldResume) == true { self.play() }
+            @unknown default:
+                break
+            }
         }
     }
 
@@ -105,11 +145,13 @@ final class PlayerService: NSObject {
         observerBox.cancel()
         observer = nil
         artworkTask?.cancel()
+        durationTask?.cancel()
         nowPlayingArtwork = nil
-        playbackSegments = Self.validPlaybackSegments(
-            episode.activeAdSegments,
-            duration: Self.validDuration(episode.duration))
-        let item = AVPlayerItem(url: url)
+        assetDuration = nil
+        lastPositionWrite = .distantPast
+        playbackSegments = Self.validPlaybackSegments(episode.activeAdSegments)
+        let asset = AVURLAsset(url: url)
+        let item = AVPlayerItem(asset: asset)
         let player = AVPlayer(playerItem: item)
         player.automaticallyWaitsToMinimizeStalling = true
         self.player = player
@@ -120,6 +162,18 @@ final class PlayerService: NSObject {
 
         if self.time > 1 {
             player.seek(to: CMTime(seconds: self.time, preferredTimescale: 600))
+        }
+
+        // Ask the asset what it actually is. Until this lands, `duration` is
+        // only the feed's claim and must not be used to clamp anything.
+        let guid = episode.guid
+        durationTask = Task { [weak self] in
+            guard let seconds = try? await asset.load(.duration).seconds,
+                  seconds.isFinite, seconds > 0 else { return }
+            await MainActor.run {
+                guard let self, self.current?.guid == guid else { return }
+                self.adoptAssetDuration(seconds)
+            }
         }
         let token = player.addPeriodicTimeObserver(
             forInterval: CMTime(seconds: 0.25, preferredTimescale: 600), queue: .main
@@ -134,8 +188,67 @@ final class PlayerService: NSObject {
         return true
     }
 
+    /// The measured duration wins over the feed's, and is written back so the
+    /// rest of the app stops repeating the publisher's wrong number.
+    private func adoptAssetDuration(_ seconds: Double) {
+        assetDuration = seconds
+        duration = seconds
+        if let episode = current, abs(episode.duration - seconds) > 1 {
+            episode.duration = seconds
+        }
+        // Segments were never clamped, but a stale list may predate detection.
+        refreshSegments()
+        updateNowPlaying()
+    }
+
+    /// Re-read the episode's ad segments.
+    ///
+    /// `load` snapshots them because `tick` runs four times a second and must
+    /// not walk SwiftData relationships that often. The snapshot has to be
+    /// refreshed whenever the segments change — after the user annotates one,
+    /// after they reject one, and after detection finishes — otherwise the
+    /// player keeps skipping by a stale list and user annotations do nothing.
+    func refreshSegments() {
+        guard let episode = current else { return }
+        playbackSegments = Self.validPlaybackSegments(episode.activeAdSegments)
+    }
+
+    /// Tear everything down and give the audio session back.
+    func stop() {
+        persistPosition(force: true)
+        player?.pause()
+        isPlaying = false
+        observerBox.cancel()
+        observer = nil
+        artworkTask?.cancel()
+        durationTask?.cancel()
+        skipToastTask?.cancel()
+        player = nil
+        current = nil
+        lastSkip = nil
+        playbackSegments = []
+        assetDuration = nil
+        time = 0
+        duration = 0
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
+        deactivateSession()
+    }
+
+    private func activateSession() {
+        try? AVAudioSession.sharedInstance().setActive(true)
+    }
+
+    private func deactivateSession() {
+        // `notifyOthersOnDeactivation` is what lets the music we interrupted
+        // resume instead of staying ducked.
+        try? AVAudioSession.sharedInstance()
+            .setActive(false, options: .notifyOthersOnDeactivation)
+    }
+
     func play() {
         guard let player else { return }
+        activateSession()
+        refreshSegments()
         let safeRate = Self.validRate(rate)
         if safeRate != rate { rate = safeRate }
         // Set the default before starting. Setting the live rate while an
@@ -149,7 +262,7 @@ final class PlayerService: NSObject {
     func pause() {
         player?.pause()
         isPlaying = false
-        persist()
+        persistPosition(force: true)
         updateNowPlaying()
     }
 
