@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title desc">
+  <title id="title">ListenArc mark</title>
+  <desc id="desc">A warm gradient audio arc rising through four bars on a deep blue field.</desc>
+  <defs>
+    <radialGradient id="field" cx="52%" cy="40%" r="72%">
+      <stop offset="0" stop-color="#102d79"/>
+      <stop offset="1" stop-color="#06123d"/>
+    </radialGradient>
+    <linearGradient id="arc" x1="0" y1="1" x2="1" y2="0">
+      <stop offset="0" stop-color="#e90045"/>
+      <stop offset=".48" stop-color="#ff3e47"/>
+      <stop offset="1" stop-color="#ffb14e"/>
+    </linearGradient>
+    <linearGradient id="highlight" x1="0" y1="1" x2="1" y2="0">
+      <stop offset="0" stop-color="#ff4a48"/>
+      <stop offset="1" stop-color="#ffd17d"/>
+    </linearGradient>
+    <filter id="glow" x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur stdDeviation="15" result="blur"/>
+      <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+  <rect width="512" height="512" rx="108" fill="url(#field)"/>
+  <path d="M58 185C103 86 206 46 306 75c93 27 143 93 188 155C402 135 317 94 232 102 145 110 88 158 58 248z" fill="#0b235f" opacity=".7"/>
+  <path d="M86 376c0-105 62-185 151-185 75 0 118 52 148 106 19 34 38 57 63 57-18 71-80 106-154 106-117 0-208-25-208-84z" fill="#081948" opacity=".85"/>
+  <path d="M142 121v180c0 49 36 88 81 88 37 0 68-21 82-55" fill="none" stroke="url(#arc)" stroke-linecap="round" stroke-width="49"/>
+  <path d="M238 171v136" fill="none" stroke="url(#arc)" stroke-linecap="round" stroke-width="47"/>
+  <path d="M324 216v87" fill="none" stroke="url(#arc)" stroke-linecap="round" stroke-width="43"/>
+  <path d="M398 257v41" fill="none" stroke="url(#arc)" stroke-linecap="round" stroke-width="37"/>
+  <path d="M283 336c23-3 46-14 60-32l25 19c-19 27-48 43-83 46z" fill="url(#highlight)" filter="url(#glow)"/>
+  <circle cx="432" cy="306" r="26" fill="#fff5d7" filter="url(#glow)"/>
+</svg>
