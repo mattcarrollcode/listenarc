@@ -38,6 +38,9 @@ struct QueueView: View {
                         }
                     }
                     .listStyle(.plain)
+                    .navigationDestination(for: Episode.self) {
+                        EpisodeDetailView(episode: $0)
+                    }
                 }
             }
             .navigationTitle("Queue")
@@ -57,11 +60,15 @@ private struct QueueRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 12) {
-                Artwork(url: episode.podcast?.artworkURL, size: 44, corner: 8)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(episode.title).font(.subheadline).lineLimit(2)
-                    Text(episode.podcast?.title ?? "")
-                        .font(.caption).foregroundStyle(.secondary)
+                NavigationLink(value: episode) {
+                    HStack(spacing: 12) {
+                        Artwork(url: episode.podcast?.artworkURL, size: 44, corner: 8)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(episode.title).font(.subheadline).lineLimit(2)
+                            Text(episode.podcast?.title ?? "")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
                 }
                 Spacer()
                 Button {
