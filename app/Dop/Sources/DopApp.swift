@@ -76,6 +76,23 @@ private struct StoreUnavailableView: View {
     }
 }
 
+/// Build identity. The git hash cannot live in CFBundleVersion (digits and
+/// periods only), so `scripts/release.sh` puts it in a custom key and this
+/// surfaces it — otherwise there would be no way to tell which commit a
+/// TestFlight build came from.
+enum AppVersion {
+    static var marketing: String {
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0"
+    }
+    static var build: String {
+        Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "0"
+    }
+    static var commit: String {
+        Bundle.main.infoDictionary?["ListenArcGitCommit"] as? String ?? "dev"
+    }
+    static var display: String { "\(marketing) (\(build))" }
+}
+
 // MARK: - Shared formatting
 
 func formatTime(_ seconds: Double) -> String {

@@ -169,6 +169,12 @@ struct SettingsView: View {
                     Text("Adds a real benchmark transcript and runs the shipping detector over it. Useful in the Simulator, which ships no on-device speech models.")
                 }
 
+                Section("About") {
+                    LabeledContent("Version", value: AppVersion.display)
+                    LabeledContent("Commit", value: AppVersion.commit)
+                        .textSelection(.enabled)
+                }
+
                 Section {
                     LabeledContent("Episodes", value: "\(episodes.count)")
                     LabeledContent("Downloaded",

@@ -13,6 +13,12 @@ settings:
     # .xcodeproj and be lost on the next xcodegen run.
     ENABLE_USER_SCRIPT_SANDBOXING: YES
     STRING_CATALOG_GENERATE_SYMBOLS: YES
+    # Overridden per build by scripts/release.sh. CFBundleVersion accepts only
+    # digits and periods, so the git hash cannot live there — it goes in
+    # ListenArcGitCommit below instead.
+    MARKETING_VERSION: "1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    LISTENARC_GIT_COMMIT: dev
     DEVELOPMENT_TEAM: DDVFBD62K8
     CODE_SIGN_STYLE: Automatic
 targets:
@@ -25,6 +31,9 @@ targets:
       path: Dop/Info.plist
       properties:
         CFBundleDisplayName: ListenArc
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        ListenArcGitCommit: $(LISTENARC_GIT_COMMIT)
         CFBundleIconName: AppIcon
         CFBundleURLTypes:
           - CFBundleTypeRole: Viewer
