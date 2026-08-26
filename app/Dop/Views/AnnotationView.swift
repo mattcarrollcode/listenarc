@@ -18,7 +18,7 @@ struct AnnotationView: View {
     @State private var adSegmentRevision = 0
     @State private var visibleRowIDs: Set<AnnotationDisplayRow.ID> = []
     @State private var didRestoreScroll = false
-    @AppStorage("skipModelBlocks") private var skipModelBlocks = false
+    @AppStorage("skipModelBlocks") private var skipModelBlocks = true
 
     private var documentKey: String {
         "\(episode.guid):\(episode.transcriptJSON?.count ?? 0):\(adSegmentRevision)"

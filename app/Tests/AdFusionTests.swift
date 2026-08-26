@@ -42,7 +42,7 @@ final class AdFusionTests: XCTestCase {
         }
     }
 
-    func testModelBlocksAreShadowOnlyByDefaultAndIncludedWhenEnabled() {
+    func testModelBlocksFollowTheSkipSwitchInBothPositions() {
         let previous = AdModelSettings.skipModelBlocks
         defer { AdModelSettings.skipModelBlocks = previous }
 
@@ -61,6 +61,26 @@ final class AdFusionTests: XCTestCase {
         XCTAssertEqual(episode.activeAdSegments.map(\.start), [
             lexical.start, user.start, model.start
         ])
+    }
+
+    /// The switch ships on. Registration is what makes that true for an
+    /// install that has never touched it, so assert the registration rather
+    /// than the `@AppStorage` literal, which is only a fallback.
+    func testSkipModelBlocksDefaultsToOnForAFreshInstall() throws {
+        let suite = "AdFusionTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        // No "unregistered reads false" assertion here: these tests are hosted
+        // by the app, so `ListenArcApp.init()` has already registered the key
+        // into the process-wide registration domain that every UserDefaults
+        // instance consults — which is itself the behaviour being relied on.
+        AdModelSettings.registerDefaults(defaults)
+        XCTAssertTrue(defaults.bool(forKey: AdModelSettings.skipModelBlocksKey))
+
+        // An explicit opt-out still wins over the registered default.
+        defaults.set(false, forKey: AdModelSettings.skipModelBlocksKey)
+        XCTAssertFalse(defaults.bool(forKey: AdModelSettings.skipModelBlocksKey))
     }
 
     func testAnnotationExportIncludesModelSource() throws {

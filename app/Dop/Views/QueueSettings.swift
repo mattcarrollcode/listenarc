@@ -116,7 +116,7 @@ struct SettingsView: View {
     @State private var showingAdModelImporter = false
     @State private var adModelAvailability: AdModelAvailability = .absent
     @State private var annotatedCount = 0
-    @AppStorage("skipModelBlocks") private var skipModelBlocks = false
+    @AppStorage("skipModelBlocks") private var skipModelBlocks = true
     // Same key and raw values as PlayedRetention.current. @AppStorage makes
     // the picker row re-render on change; a Binding straight into UserDefaults
     // gives SwiftUI nothing observable and the selection goes stale.
@@ -210,7 +210,7 @@ struct SettingsView: View {
                     Button {
                         showingAdModelImporter = true
                     } label: {
-                        Label("Import ad model", systemImage: "square.and.arrow.down")
+                        Label("Replace ad model", systemImage: "square.and.arrow.down")
                     }
                     Button {
                         SampleData.install(into: context)
@@ -287,7 +287,9 @@ struct SettingsView: View {
     private var adModelStatus: String {
         switch adModelAvailability {
         case .absent:
-            return "Not installed"
+            // Should not happen now that a model ships with the app; if it does,
+            // the bundle is missing a resource rather than the user skipping a step.
+            return "Missing from app"
         case .ready(let version, let experimental):
             return experimental ? "\(version) · experimental" : version
         case .failed(let reason):

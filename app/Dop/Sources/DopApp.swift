@@ -14,6 +14,9 @@ struct ListenArcApp: App {
     let sharedContext: ModelContext?
 
     init() {
+        // Before any other code reads the key.
+        AdModelSettings.registerDefaults()
+
         let schema = Schema([Podcast.self, Episode.self, AdSegment.self,
                              Chapter.self, Annotation.self, Playlist.self])
         do {

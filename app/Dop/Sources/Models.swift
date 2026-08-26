@@ -27,9 +27,15 @@ enum SegmentSource: Int, Codable, Sendable { case detector = 0, user, model = 2 
 enum UserOverride: Int, Codable, Sendable { case none = 0, notAnAd, adjusted }
 
 enum AdModelSettings {
-    private static let skipModelBlocksKey = "skipModelBlocks"
+    static let skipModelBlocksKey = "skipModelBlocks"
     private static let skipModelBlocksStore = CachedUserDefaultBool(
         key: skipModelBlocksKey)
+
+    /// Must run before anything reads the key — `CachedUserDefaultBool` snapshots
+    /// it once, and `@AppStorage` resolves against the same registration domain.
+    static func registerDefaults(_ defaults: UserDefaults = .standard) {
+        defaults.register(defaults: [skipModelBlocksKey: true])
+    }
 
     static var skipModelBlocks: Bool {
         get { skipModelBlocksStore.value }

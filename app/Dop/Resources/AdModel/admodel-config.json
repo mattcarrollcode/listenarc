@@ -1,0 +1,409 @@
+{
+  "base": "microsoft/MiniLM-L12-H384-uncased",
+  "evaluationReport": "ad-detection-model/reports/015-final-eval-v2.json",
+  "experimental": true,
+  "failedCriteria": [
+    "fusedCprDev",
+    "goldCpr",
+    "zeroFusedFalseAlarmsDev"
+  ],
+  "fusion": "union-never-veto",
+  "gatePassed": false,
+  "gitSha": "5229311f6d9930b819d782c20ef0074163b0d6e4",
+  "mergeGapLines": 3,
+  "metrics": {
+    "contentPreservationRateDev": 0.9947,
+    "coremlArtifactBytes": 33867043,
+    "coremlBenchmark": {},
+    "coremlParity": {
+      "artifact": "models/minilm-aug-v2/AdClassifier.mlpackage",
+      "checkpoint": "models/minilm-aug-v2",
+      "episodes": [
+        {
+          "coremlBlocks": [
+            {
+              "category": "model",
+              "confidence": 0.9900505463404666,
+              "endLine": 22,
+              "endSec": 60.12,
+              "startLine": 0,
+              "startSec": 0.0
+            },
+            {
+              "category": "model",
+              "confidence": 0.990771759963071,
+              "endLine": 172,
+              "endSec": 901.8,
+              "startLine": 134,
+              "startSec": 733.56
+            },
+            {
+              "category": "model",
+              "confidence": 0.9764031739363932,
+              "endLine": 259,
+              "endSec": 1420.62,
+              "startLine": 238,
+              "startSec": 1330.38
+            }
+          ],
+          "parity": "green",
+          "slug": "everyday-things",
+          "torchBlocks": [
+            {
+              "category": "model",
+              "confidence": 0.9901097978962561,
+              "endLine": 22,
+              "endSec": 60.12,
+              "startLine": 0,
+              "startSec": 0.0
+            },
+            {
+              "category": "model",
+              "confidence": 0.9908660617815652,
+              "endLine": 172,
+              "endSec": 901.8,
+              "startLine": 134,
+              "startSec": 733.56
+            },
+            {
+              "category": "model",
+              "confidence": 0.9768837597205825,
+              "endLine": 259,
+              "endSec": 1420.62,
+              "startLine": 238,
+              "startSec": 1330.38
+            }
+          ],
+          "windows": 17
+        },
+        {
+          "coremlBlocks": [
+            {
+              "category": "model",
+              "confidence": 0.9881663450325954,
+              "endLine": 29,
+              "endSec": 152.22,
+              "startLine": 15,
+              "startSec": 86.28
+            },
+            {
+              "category": "model",
+              "confidence": 0.9833817498004066,
+              "endLine": 116,
+              "endSec": 619.68,
+              "startLine": 107,
+              "startSec": 570.06
+            }
+          ],
+          "parity": "green",
+          "slug": "indicator",
+          "torchBlocks": [
+            {
+              "category": "model",
+              "confidence": 0.9881572547203198,
+              "endLine": 29,
+              "endSec": 152.22,
+              "startLine": 15,
+              "startSec": 86.28
+            },
+            {
+              "category": "model",
+              "confidence": 0.9833316800181884,
+              "endLine": 116,
+              "endSec": 619.68,
+              "startLine": 107,
+              "startSec": 570.06
+            }
+          ],
+          "windows": 8
+        },
+        {
+          "coremlBlocks": [
+            {
+              "category": "model",
+              "confidence": 0.9850633638453604,
+              "endLine": 35,
+              "endSec": 176.88,
+              "startLine": 0,
+              "startSec": 0.0
+            },
+            {
+              "category": "model",
+              "confidence": 0.9897351163765065,
+              "endLine": 413,
+              "endSec": 2322.48,
+              "startLine": 365,
+              "startSec": 2081.04
+            },
+            {
+              "category": "model",
+              "confidence": 0.986802576283338,
+              "endLine": 667,
+              "endSec": 3708.6,
+              "startLine": 649,
+              "startSec": 3666.3
+            },
+            {
+              "category": "model",
+              "confidence": 0.9811227662107422,
+              "endLine": 1028,
+              "endSec": 4973.28,
+              "startLine": 1016,
+              "startSec": 4927.98
+            }
+          ],
+          "parity": "green",
+          "slug": "p1-matt-tommy",
+          "torchBlocks": [
+            {
+              "category": "model",
+              "confidence": 0.9853669881665849,
+              "endLine": 35,
+              "endSec": 176.88,
+              "startLine": 0,
+              "startSec": 0.0
+            },
+            {
+              "category": "model",
+              "confidence": 0.989830365063621,
+              "endLine": 413,
+              "endSec": 2322.48,
+              "startLine": 365,
+              "startSec": 2081.04
+            },
+            {
+              "category": "model",
+              "confidence": 0.9870477788650263,
+              "endLine": 667,
+              "endSec": 3708.6,
+              "startLine": 649,
+              "startSec": 3666.3
+            },
+            {
+              "category": "model",
+              "confidence": 0.9813774070015303,
+              "endLine": 1028,
+              "endSec": 4973.28,
+              "startLine": 1016,
+              "startSec": 4927.98
+            }
+          ],
+          "windows": 71
+        },
+        {
+          "coremlBlocks": [
+            {
+              "category": "model",
+              "confidence": 0.988904720063194,
+              "endLine": 12,
+              "endSec": 55.86,
+              "startLine": 0,
+              "startSec": 0.0
+            },
+            {
+              "category": "model",
+              "confidence": 0.9877749429603196,
+              "endLine": 544,
+              "endSec": 2110.62,
+              "startLine": 518,
+              "startSec": 1991.1
+            },
+            {
+              "category": "model",
+              "confidence": 0.9867115533215798,
+              "endLine": 931,
+              "endSec": 3564.6,
+              "startLine": 907,
+              "startSec": 3464.16
+            }
+          ],
+          "parity": "green",
+          "slug": "waveform",
+          "torchBlocks": [
+            {
+              "category": "model",
+              "confidence": 0.9888552488959637,
+              "endLine": 12,
+              "endSec": 55.86,
+              "startLine": 0,
+              "startSec": 0.0
+            },
+            {
+              "category": "model",
+              "confidence": 0.9882197252234951,
+              "endLine": 544,
+              "endSec": 2110.62,
+              "startLine": 518,
+              "startSec": 1991.1
+            },
+            {
+              "category": "model",
+              "confidence": 0.9870283836900928,
+              "endLine": 931,
+              "endSec": 3564.6,
+              "startLine": 907,
+              "startSec": 3464.16
+            }
+          ],
+          "windows": 74
+        }
+      ],
+      "stage": "v2 decoded block parity",
+      "status": "green",
+      "threshold": 0.96
+    },
+    "criteria": {
+      "fusedCprDev": false,
+      "gold13of13": true,
+      "goldCpr": false,
+      "novelBlockRecall": true,
+      "zeroFusedFalseAlarmsDev": false,
+      "zeroFusedFalseAlarmsGold": true
+    },
+    "falseAlarmBlocksDev": 5,
+    "gold": {
+      "adRemovalRate": 1.0,
+      "blockMissRate": 0.0,
+      "blockMisses": 0,
+      "blocksDetected": 13,
+      "contentPreservationRate": 0.9977,
+      "contentWronglySkippedSec": 24.4,
+      "detector": "fused",
+      "episodesScored": [
+        "everyday-things",
+        "indicator",
+        "p1-matt-tommy",
+        "waveform"
+      ],
+      "falseAlarmBlocks": 0,
+      "gtBlocks": 13,
+      "meanAbsEndErrSec": 0.4,
+      "meanAbsStartErrSec": 1.48,
+      "medianEndErrSec": 0.0,
+      "medianStartErrSec": 0.0,
+      "perEpisode": [
+        {
+          "adRemovalRate": 1.0003,
+          "blockMissRate": 0.0,
+          "blockMisses": 0,
+          "blocksDetected": 2,
+          "boundaryEndErrs": [
+            0.0,
+            0.0
+          ],
+          "boundaryStartErrs": [
+            0.0,
+            0.0
+          ],
+          "contentPreservationRate": 1.0,
+          "contentWronglySkippedSec": 0.0,
+          "falseAlarmBlocks": 0,
+          "fnSec": 0.0,
+          "fpSec": 0.0,
+          "gtBlocks": 2,
+          "precisionSec": 1.0,
+          "predBlocks": 2,
+          "recallSec": 1.0,
+          "slug": "indicator",
+          "tpSec": 115.6
+        },
+        {
+          "adRemovalRate": 0.9999,
+          "blockMissRate": 0.0,
+          "blockMisses": 0,
+          "blocksDetected": 3,
+          "boundaryEndErrs": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "boundaryStartErrs": [
+            0.0,
+            -1.3,
+            0.0
+          ],
+          "contentPreservationRate": 0.9988,
+          "contentWronglySkippedSec": 1.3,
+          "falseAlarmBlocks": 0,
+          "fnSec": 0.0,
+          "fpSec": 1.3,
+          "gtBlocks": 3,
+          "precisionSec": 0.9959,
+          "predBlocks": 3,
+          "recallSec": 1.0,
+          "slug": "everyday-things",
+          "tpSec": 317.3
+        },
+        {
+          "adRemovalRate": 0.9996,
+          "blockMissRate": 0.0,
+          "blockMisses": 0,
+          "blocksDetected": 4,
+          "boundaryEndErrs": [
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "boundaryStartErrs": [
+            0.0,
+            0.0,
+            0.0,
+            -10.4
+          ],
+          "contentPreservationRate": 0.9977,
+          "contentWronglySkippedSec": 10.4,
+          "falseAlarmBlocks": 0,
+          "fnSec": 0.0,
+          "fpSec": 10.4,
+          "gtBlocks": 4,
+          "precisionSec": 0.9797,
+          "predBlocks": 4,
+          "recallSec": 1.0,
+          "slug": "p1-matt-tommy",
+          "tpSec": 502.8
+        },
+        {
+          "adRemovalRate": 1.0005,
+          "blockMissRate": 0.0,
+          "blockMisses": 0,
+          "blocksDetected": 4,
+          "boundaryEndErrs": [
+            5.2,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "boundaryStartErrs": [
+            0.0,
+            0.0,
+            -7.6,
+            0.0
+          ],
+          "contentPreservationRate": 0.9972,
+          "contentWronglySkippedSec": 12.7,
+          "falseAlarmBlocks": 0,
+          "fnSec": 0.0,
+          "fpSec": 12.7,
+          "gtBlocks": 4,
+          "precisionSec": 0.9619,
+          "predBlocks": 4,
+          "recallSec": 1.0,
+          "slug": "waveform",
+          "tpSec": 320.8
+        }
+      ],
+      "precisionSec": 0.981,
+      "predBlocks": 13,
+      "recallSec": 1.0
+    },
+    "novelBlockRecall": 0.6206896551724138
+  },
+  "minBlockSec": 8.0,
+  "modelVersion": "v2",
+  "schemaVersion": 2,
+  "strideTokens": 256,
+  "threshold": 0.96,
+  "trainedOnManifestSha": "5add053d17f3cb0e01c4dad4e0d12fe4f8312d4f6b118c4e3aba546bf26901c9",
+  "windowTokens": 512
+}

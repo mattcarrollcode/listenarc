@@ -8,6 +8,11 @@ settings:
   base:
     SWIFT_VERSION: "6.0"
     SWIFT_APPROACHABLE_CONCURRENCY: YES
+    # The ad model is loaded by name through `AdModelStore`, never through a
+    # generated wrapper class. Xcode still compiles the .mlpackage into
+    # AdClassifier.mlmodelc in the bundle; this only suppresses the unused
+    # Swift interface it would otherwise emit alongside it.
+    COREML_CODEGEN_LANGUAGE: None
     # Xcode's recommended settings, applied here rather than through the
     # "Update to recommended settings" sheet, which would edit the generated
     # .xcodeproj and be lost on the next xcodegen run.

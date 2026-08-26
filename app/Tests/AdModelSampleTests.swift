@@ -39,6 +39,30 @@ final class AdModelSampleTests: XCTestCase {
         XCTAssertEqual(AdFusion.union(lexical: lexical, model: model), expected)
     }
 
+    /// The whole point of shipping the model: a fresh install with nothing
+    /// imported must still detect. If this fails, the app is silently back to
+    /// lexical-only and the model stage is being skipped.
+    func testShippedModelIsAvailableWithoutImportingAnything() async throws {
+        let installed = URL.documentsDirectory
+            .appending(path: "models/AdClassifier.mlpackage")
+        try XCTSkipIf(FileManager.default.fileExists(atPath: installed.path),
+                      "a release is imported here, so this would not exercise the bundle")
+
+        switch await AdModelStore.shared.availability() {
+        case .ready(let version, let experimental):
+            XCTAssertEqual(version, "v2")
+            XCTAssertTrue(experimental, "v2 has not passed its release gate")
+        case .absent:
+            XCTFail("the bundled model was not found — check it is in the app bundle")
+        case .failed(let reason):
+            XCTFail("the bundled model failed to load: \(reason)")
+        }
+
+        // Loading is not enough; it has to be able to build a detector, which
+        // is where the tokenizer fallback to the bundled vocab.txt is exercised.
+        _ = try await AdModelStore.shared.makeDetector()
+    }
+
     private func resourceURL(named name: String, extension: String) -> URL? {
         let bundles = [Bundle.main, Bundle(for: Self.self)]
             + Bundle.allBundles + Bundle.allFrameworks
