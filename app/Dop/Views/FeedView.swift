@@ -7,23 +7,10 @@ struct FeedView: View {
     @Environment(Pipeline.self) private var pipeline
     @Query(sort: \Episode.pubDate, order: .reverse) private var episodes: [Episode]
     @Query private var podcasts: [Podcast]
-
-    private var recentEpisodes: [Episode] {
-        let cutoff = Date.now.addingTimeInterval(-30 * 24 * 60 * 60)
-        return episodes
-            .filter {
-                $0.pubDate >= cutoff && $0.podcast != nil &&
-                !EpisodeAutomation.retentionLapsed($0)
-            }
-            .sorted {
-                if $0.isCompleted != $1.isCompleted {
-                    return !$0.isCompleted
-                }
-                return $0.pubDate > $1.pubDate
-            }
-    }
+    @State private var visible: [Episode] = []
 
     var body: some View {
+        let visibleEpisodes = visible
         NavigationStack {
             Group {
                 if podcasts.isEmpty {
@@ -32,14 +19,14 @@ struct FeedView: View {
                     } description: {
                         Text("Subscribe to a podcast to see its recent episodes here.")
                     }
-                } else if recentEpisodes.isEmpty {
+                } else if visibleEpisodes.isEmpty {
                     ContentUnavailableView {
                         Label("No recent episodes", systemImage: "calendar.badge.clock")
                     } description: {
                         Text("New episodes from your subscriptions will appear here for 30 days.")
                     }
                 } else {
-                    List(recentEpisodes) { episode in
+                    List(visibleEpisodes) { episode in
                         FeedEpisodeRow(episode: episode)
                     }
                     .listStyle(.plain)
@@ -48,7 +35,33 @@ struct FeedView: View {
             .navigationTitle("Feed")
             .navigationDestination(for: Episode.self) { EpisodeDetailView(episode: $0) }
             .refreshable { await refresh() }
+            .task { refreshVisible() }
+            // Two Ints, not a string per episode: this is read on every body
+            // pass, so the change key has to be cheaper than the work it guards.
+            .onChange(of: feedRevision) { _, _ in refreshVisible() }
         }
+    }
+
+    /// Insertions, deletions, and played-state flips all reorder the feed.
+    private var feedRevision: [Int] {
+        [episodes.count, episodes.reduce(into: 0) { if $1.isCompleted { $0 += 1 } }]
+    }
+
+    private func refreshVisible() {
+        let cutoff = Date.now.addingTimeInterval(-30 * 24 * 60 * 60)
+        let retention = PlayedRetention.current
+        let now = Date.now
+        visible = episodes
+            .filter {
+                $0.pubDate >= cutoff && $0.podcast != nil &&
+                !EpisodeAutomation.retentionLapsed($0, now: now, retention: retention)
+            }
+            .sorted {
+                if $0.isCompleted != $1.isCompleted {
+                    return !$0.isCompleted
+                }
+                return $0.pubDate > $1.pubDate
+            }
     }
 
     private func refresh() async {

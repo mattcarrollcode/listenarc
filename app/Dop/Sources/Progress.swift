@@ -56,6 +56,7 @@ struct PipelineProgress: Sendable, Equatable {
     var transcribe = StageState()
     var analyze = StageState()
     var failure: String?
+    var queuePosition: Int?
 
     var stages: [(String, StageState)] {
         [("Download", download), ("Transcribe", transcribe), ("Find ads", analyze)]
@@ -82,7 +83,24 @@ struct PipelineProgress: Sendable, Equatable {
         if transcribe.isActive { return "Transcribing" }
         if download.isActive { return "Downloading" }
         if isComplete { return "Ready" }
+        if let queuePosition { return "Queued · \(Self.ordinal(queuePosition)) in line" }
         return "Queued"
+    }
+
+    private static func ordinal(_ number: Int) -> String {
+        let absolute = abs(number)
+        let suffix: String
+        if (11...13).contains(absolute % 100) {
+            suffix = "th"
+        } else {
+            switch absolute % 10 {
+            case 1: suffix = "st"
+            case 2: suffix = "nd"
+            case 3: suffix = "rd"
+            default: suffix = "th"
+            }
+        }
+        return "\(number)\(suffix)"
     }
 }
 

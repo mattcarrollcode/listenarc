@@ -34,15 +34,35 @@ enum PlayedRetention: String, CaseIterable, Sendable {
         }
     }
 
+    private static let store = CachedPlayedRetention()
+
     static var current: PlayedRetention {
+        get { store.value }
+        set { store.value = newValue }
+    }
+}
+
+private final class CachedPlayedRetention: @unchecked Sendable {
+    private let lock = NSLock()
+    private var cachedValue: PlayedRetention
+
+    init() {
+        let raw = UserDefaults.standard.string(forKey: "playedRetention")
+        cachedValue = PlayedRetention(rawValue: raw ?? "") ?? .threeDays
+    }
+
+    var value: PlayedRetention {
         get {
-            guard let raw = UserDefaults.standard.string(forKey: "playedRetention"),
-                  let value = PlayedRetention(rawValue: raw) else {
-                return .threeDays
-            }
-            return value
+            lock.lock()
+            defer { lock.unlock() }
+            return cachedValue
         }
-        set { UserDefaults.standard.set(newValue.rawValue, forKey: "playedRetention") }
+        set {
+            lock.lock()
+            cachedValue = newValue
+            lock.unlock()
+            UserDefaults.standard.set(newValue.rawValue, forKey: "playedRetention")
+        }
     }
 }
 
@@ -51,11 +71,14 @@ enum PlayedRetention: String, CaseIterable, Sendable {
 @MainActor
 enum EpisodeAutomation {
     static func retentionLapsed(_ episode: Episode,
-                                now: Date = .now) -> Bool {
+                                now: Date = .now,
+                                retention: PlayedRetention? = nil) -> Bool {
         guard episode.isPlayed,
               let playedAt = episode.playedAt,
-              let retention = PlayedRetention.current.seconds else { return false }
-        return now.timeIntervalSince(playedAt) > retention
+              let seconds = (retention ?? PlayedRetention.current).seconds else {
+            return false
+        }
+        return now.timeIntervalSince(playedAt) > seconds
     }
 
     /// Remove local artifacts for played episodes whose retention window has
@@ -135,7 +158,13 @@ enum EpisodeAutomation {
     static func prepareQueuedEpisodes(_ episodes: [Episode], app: AppModel,
                                       pipeline: Pipeline) {
         guard app.autoPrepareQueuedEpisodes else { return }
-        for episode in episodes where episode.addedToQueueAt != nil {
+        let ordered = episodes
+            .filter { $0.addedToQueueAt != nil }
+            .sorted {
+                ($0.addedToQueueAt ?? .distantPast) <
+                    ($1.addedToQueueAt ?? .distantPast)
+            }
+        for episode in ordered {
             prepareIfNeeded(episode, app: app, pipeline: pipeline)
         }
     }

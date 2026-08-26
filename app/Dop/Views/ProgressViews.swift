@@ -9,7 +9,10 @@ struct PipelineStepsView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: compact ? 5 : 9) {
-            if !compact, let total = Estimates.format(progress.totalETA) {
+            if !compact, progress.queuePosition != nil {
+                Text(progress.currentLabel)
+                    .font(.subheadline.weight(.semibold))
+            } else if !compact, let total = Estimates.format(progress.totalETA) {
                 HStack(spacing: 5) {
                     Text(progress.currentLabel).font(.subheadline.weight(.semibold))
                     Text("· about \(total) left")
@@ -104,6 +107,8 @@ struct PipelineInlineStatus: View {
                 Image(systemName: "exclamationmark.triangle.fill")
                     .foregroundStyle(.orange)
                 Text(failure).lineLimit(1)
+            } else if progress.queuePosition != nil {
+                Text(progress.currentLabel)
             } else {
                 ProgressView().controlSize(.mini)
                 Text(progress.currentLabel)

@@ -28,10 +28,39 @@ enum UserOverride: Int, Codable, Sendable { case none = 0, notAnAd, adjusted }
 
 enum AdModelSettings {
     private static let skipModelBlocksKey = "skipModelBlocks"
+    private static let skipModelBlocksStore = CachedUserDefaultBool(
+        key: skipModelBlocksKey)
 
     static var skipModelBlocks: Bool {
-        get { UserDefaults.standard.bool(forKey: skipModelBlocksKey) }
-        set { UserDefaults.standard.set(newValue, forKey: skipModelBlocksKey) }
+        get { skipModelBlocksStore.value }
+        set { skipModelBlocksStore.value = newValue }
+    }
+}
+
+/// `activeAdSegments` is read while constructing transcript snapshots and on
+/// playback paths. Keep the preference lookup out of those per-segment loops.
+private final class CachedUserDefaultBool: @unchecked Sendable {
+    private let key: String
+    private let lock = NSLock()
+    private var cachedValue: Bool
+
+    init(key: String) {
+        self.key = key
+        cachedValue = UserDefaults.standard.bool(forKey: key)
+    }
+
+    var value: Bool {
+        get {
+            lock.lock()
+            defer { lock.unlock() }
+            return cachedValue
+        }
+        set {
+            lock.lock()
+            cachedValue = newValue
+            lock.unlock()
+            UserDefaults.standard.set(newValue, forKey: key)
+        }
     }
 }
 

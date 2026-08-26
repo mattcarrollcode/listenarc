@@ -23,17 +23,7 @@ struct RootView: View {
 
     @State private var player = PlayerService()
     @State private var app = AppModel()
-    @State private var pipeline: Pipeline?
-
-    /// Never build this inline in `body`: `pipeline ?? Pipeline(context:)`
-    /// mints a new pipeline on every render pass, so in-flight progress and
-    /// the running-guard set are silently discarded.
-    private func resolvedPipeline() -> Pipeline {
-        if let pipeline { return pipeline }
-        let created = Pipeline(context: context)
-        Task { @MainActor in if pipeline == nil { pipeline = created } }
-        return created
-    }
+    @Environment(Pipeline.self) private var pipeline
     @State private var tab = UserDefaults.standard.integer(forKey: "startTab")
     @State private var sampleEpisode: Episode?
 
@@ -72,7 +62,7 @@ struct RootView: View {
                         // sheet, so inject at the boundary.
                         .environment(player)
                         .environment(app)
-                        .environment(resolvedPipeline())
+                        .environment(pipeline)
                         .modelContext(context)
                 }
             } else {
@@ -81,10 +71,9 @@ struct RootView: View {
         }
         .environment(player)
         .environment(app)
-        .environment(resolvedPipeline())
+        .environment(pipeline)
         .task {
             player.attach(modelContext: context)
-            if pipeline == nil { pipeline = Pipeline(context: context) }
             await seedIfEmpty()
             seedQueueIfRequested()
             autoPlayIfRequested()
@@ -106,14 +95,14 @@ struct RootView: View {
                 // SwiftUI is building the player sheet.
                 .environment(player)
                 .environment(app)
-                .environment(resolvedPipeline())
+                .environment(pipeline)
                 .modelContext(context)
         }
         .sheet(item: $sampleEpisode) { episode in
             NavigationStack { AnnotationView(episode: episode) }
                 .environment(player)
                 .environment(app)
-                .environment(resolvedPipeline())
+                .environment(pipeline)
                 .modelContext(context)
         }
     }
@@ -145,10 +134,13 @@ struct RootView: View {
 
     @MainActor
     private func catchUpForegroundWork() {
+        // No context reset here. Foreground and background work share the one
+        // main context (see `ListenArcApp.init`), so there is no stale view to
+        // discard — and a `rollback()` would throw away an in-flight episode's
+        // unsaved transcript rather than adopting anything.
         BackgroundWork.reconcileDownloads(in: context)
         EpisodeAutomation.cleanupPlayed(context: context,
                                         keeping: player.current?.guid)
-        guard let pipeline else { return }
         let allEpisodes = podcasts.flatMap(\.episodes)
         EpisodeAutomation.prepareQueuedEpisodes(allEpisodes, app: app, pipeline: pipeline)
         for episode in BackgroundWork.pendingEpisodes(in: context) {
@@ -182,17 +174,14 @@ extension RootView {
             .sorted { $0.pubDate > $1.pubDate }
         for episode in candidates.prefix(4) { episode.addedToQueueAt = .now }
         try? context.save()
-        if let pipeline {
-            EpisodeAutomation.prepareQueuedEpisodes(
-                candidates.prefix(4).map { $0 }, app: app, pipeline: pipeline)
-        }
+        EpisodeAutomation.prepareQueuedEpisodes(
+            candidates.prefix(4).map { $0 }, app: app, pipeline: pipeline)
     }
 
     /// Debug hook: `-autoProcess 1` runs the full pipeline on the shortest
     /// available episode so the ad path can be exercised without tapping.
     func autoProcessIfRequested() async {
         guard UserDefaults.standard.bool(forKey: "autoProcess") else { return }
-        guard let pipeline else { return }
         try? await Task.sleep(for: .seconds(1))
         let candidates = podcasts.flatMap(\.episodes)
             .filter { $0.duration > 60 }
@@ -201,10 +190,12 @@ extension RootView {
         // real transcript rather than failing the demo path.
         if case .unavailable(let why) = await TranscriptionService.availability() {
             NSLog("ListenArc autoProcess: transcription unavailable — %@", why)
-            if let sample = SampleData.install(into: context) {
+            let openSample = UserDefaults.standard.integer(forKey: "openSample")
+            let size: SampleData.Size = openSample == 2 ? .large : .standard
+            if let sample = SampleData.install(into: context, size: size) {
                 NSLog("ListenArc autoProcess: sample loaded, %d ad segments",
                       sample.adSegments.count)
-                if UserDefaults.standard.bool(forKey: "openSample") {
+                if openSample > 0 {
                     sampleEpisode = sample
                 }
             }

@@ -10,46 +10,58 @@ struct ListenArcApp: App {
 
     let container: ModelContainer?
     let storeError: String?
+    let pipeline: Pipeline?
+    let sharedContext: ModelContext?
 
     init() {
         let schema = Schema([Podcast.self, Episode.self, AdSegment.self,
                              Chapter.self, Annotation.self, Playlist.self])
         do {
-            container = try ModelContainer(for: schema)
+            let openedContainer = try ModelContainer(for: schema)
+            // Deliberately the *main* context, not a second one. `Pipeline` and
+            // `BackgroundWork` are both @MainActor, so a private context buys no
+            // concurrency — it only splits ownership: UI code hands `process(_:)`
+            // episodes belonging to `mainContext`, so the mutations register
+            // there while the pipeline saves a context that has none of them.
+            let context = openedContainer.mainContext
+            container = openedContainer
             storeError = nil
+            sharedContext = context
+            pipeline = Pipeline(context: context)
         } catch {
             // Never replace a user's persistent library with an empty
             // in-memory store. Keep the original store and its audio files in
             // place so a subsequent launch or migration can recover them.
             container = nil
             storeError = error.localizedDescription
+            sharedContext = nil
+            pipeline = nil
             NSLog("ListenArc: unable to open the library store: %@", error.localizedDescription)
         }
     }
 
     var body: some Scene {
         WindowGroup {
-            if let container {
+            if let container, let pipeline, let sharedContext {
                 RootView()
                     .modelContainer(container)
+                    .environment(pipeline)
                     .task {
                         // Registration must happen before the app finishes
                         // launching, and the identifiers must match
                         // BGTaskSchedulerPermittedIdentifiers exactly.
-                        let context = ModelContext(container)
                         BackgroundWork.register(
-                            pipeline: { Pipeline(context: context) },
-                            context: { context })
+                            pipeline: { pipeline },
+                            context: { sharedContext })
                         BackgroundDownloader.shared.activate()
-                        BackgroundWork.reconcileDownloads(in: context)
+                        BackgroundWork.reconcileDownloads(in: sharedContext)
                     }
                     .onChange(of: scenePhase) { _, phase in
                         switch phase {
                         case .background:
                             BackgroundWork.scheduleAll()
                         case .active:
-                            let context = ModelContext(container)
-                            BackgroundWork.reconcileDownloads(in: context)
+                            BackgroundWork.reconcileDownloads(in: sharedContext)
                         default:
                             break
                         }

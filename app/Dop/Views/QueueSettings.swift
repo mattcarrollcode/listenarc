@@ -61,7 +61,7 @@ private struct QueueRow: View {
     @Environment(PlayerService.self) private var player
     @Environment(AppModel.self) private var app
 
-    private var live: PipelineProgress? { pipeline.progress(for: episode.guid) }
+    private var live: EpisodeProgress? { pipeline.progress(for: episode.guid) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -83,9 +83,10 @@ private struct QueueRow: View {
                     .buttonStyle(.plain)
             }
             if episode.processing != .ready {
-                PipelineStepsView(progress: live ?? Pipeline.forecast(for: episode),
+                PipelineStepsView(progress: live?.value ?? Pipeline.forecast(for: episode),
                                   compact: true)
-                if !(live?.isWorking ?? false) {
+                if episode.processing != .queued &&
+                    !(live?.value.isWorking ?? false) {
                     Button("Prepare now") { pipeline.process(episode) }
                         .font(.caption2.weight(.semibold))
                         .buttonStyle(.plain)
@@ -103,6 +104,8 @@ struct SettingsView: View {
     @Environment(AppModel.self) private var app
     @Environment(Pipeline.self) private var pipeline
     @Query private var episodes: [Episode]
+    @Query(filter: #Predicate<Episode> { $0.addedToQueueAt != nil })
+    private var queuedEpisodes: [Episode]
     @State private var exportURL: URL?
     @State private var showingShare = false
     @State private var exportSummary = ""
@@ -112,15 +115,13 @@ struct SettingsView: View {
     @State private var showingImportResult = false
     @State private var showingAdModelImporter = false
     @State private var adModelAvailability: AdModelAvailability = .absent
+    @State private var annotatedCount = 0
     @AppStorage("skipModelBlocks") private var skipModelBlocks = false
     // Same key and raw values as PlayedRetention.current. @AppStorage makes
     // the picker row re-render on change; a Binding straight into UserDefaults
     // gives SwiftUI nothing observable and the selection goes stale.
     @AppStorage("playedRetention") private var playedRetentionRaw =
         PlayedRetention.threeDays.rawValue
-
-    private var annotated: [Episode] { episodes.filter { !$0.annotations.isEmpty } }
-    private var queued: [Episode] { episodes.filter { $0.addedToQueueAt != nil } }
 
     var body: some View {
         NavigationStack {
@@ -170,7 +171,7 @@ struct SettingsView: View {
                                     episodes, app: app, pipeline: pipeline)
                             }
                         }))
-                    LabeledContent("Queued episodes", value: "\(queued.count)")
+                    LabeledContent("Queued episodes", value: "\(queuedEpisodes.count)")
                 } header: {
                     Text("Queue")
                 } footer: {
@@ -196,8 +197,8 @@ struct SettingsView: View {
                     } label: {
                         Label("Export annotation data", systemImage: "square.and.arrow.up")
                     }
-                    .disabled(annotated.isEmpty)
-                    LabeledContent("Annotated episodes", value: "\(annotated.count)")
+                    .disabled(annotatedCount == 0)
+                    LabeledContent("Annotated episodes", value: "\(annotatedCount)")
                 } header: {
                     Text("Training data")
                 } footer: {
@@ -216,6 +217,11 @@ struct SettingsView: View {
                     } label: {
                         Label("Load sample episode", systemImage: "text.badge.checkmark")
                     }
+                    Button {
+                        SampleData.install(into: context, size: .large)
+                    } label: {
+                        Label("Load large sample episode", systemImage: "text.badge.plus")
+                    }
                 } header: {
                     Text("Developer")
                 } footer: {
@@ -231,7 +237,10 @@ struct SettingsView: View {
                 Section {
                     Picker("Remove played episodes", selection: Binding(
                         get: { PlayedRetention(rawValue: playedRetentionRaw) ?? .threeDays },
-                        set: { playedRetentionRaw = $0.rawValue })) {
+                        set: {
+                            playedRetentionRaw = $0.rawValue
+                            PlayedRetention.current = $0
+                        })) {
                         ForEach(PlayedRetention.allCases, id: \.self) { retention in
                             Text(retention.label).tag(retention)
                         }
@@ -246,6 +255,9 @@ struct SettingsView: View {
             .navigationTitle("Settings")
             .task {
                 adModelAvailability = await AdModelStore.shared.availability()
+                annotatedCount = episodes.reduce(into: 0) {
+                    if !$1.annotations.isEmpty { $0 += 1 }
+                }
             }
             .sheet(isPresented: $showingShare) {
                 if let exportURL {
@@ -284,6 +296,7 @@ struct SettingsView: View {
     }
 
     private func prepareExport() {
+        let annotated = episodes.filter { !$0.annotations.isEmpty }
         let contents = AnnotationExport.build(episodes: annotated)
         let count = annotated.reduce(0) { $0 + $1.annotations.count }
         exportSummary = "\(annotated.count) episodes · \(count) annotations"

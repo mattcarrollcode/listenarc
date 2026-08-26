@@ -1,16 +1,19 @@
 import SwiftUI
 import SwiftData
 
+private struct EpisodeAdSummary {
+    let count: Int
+    let duration: Double
+}
+
 struct ShowDetailView: View {
     let podcast: Podcast
     @Environment(\.modelContext) private var context
     @Environment(Pipeline.self) private var pipeline
     @Environment(PlayerService.self) private var player
     @Environment(AppModel.self) private var app
-
-    var episodes: [Episode] {
-        podcast.episodes.sorted { $0.pubDate > $1.pubDate }
-    }
+    @State private var sortedEpisodes: [Episode] = []
+    @State private var adSummaries: [String: EpisodeAdSummary] = [:]
 
     var body: some View {
         List {
@@ -20,7 +23,7 @@ struct ShowDetailView: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(podcast.title).font(.headline).lineLimit(3)
                         Text(podcast.author).font(.subheadline).foregroundStyle(.secondary)
-                        Text("\(episodes.count) episodes")
+                        Text("\(sortedEpisodes.count) episodes")
                             .font(.caption).foregroundStyle(.tertiary)
                     }
                     Spacer(minLength: 0)
@@ -36,14 +39,22 @@ struct ShowDetailView: View {
             }
 
             Section("Episodes") {
-                ForEach(episodes) { episode in
-                    EpisodeRow(episode: episode)
+                ForEach(sortedEpisodes) { episode in
+                    EpisodeRow(episode: episode, adSummary: adSummaries[episode.guid])
                 }
             }
         }
         .listStyle(.plain)
         .navigationTitle(podcast.title)
         .navigationBarTitleDisplayMode(.inline)
+        .navigationDestination(for: Episode.self) { EpisodeDetailView(episode: $0) }
+        .task { refreshEpisodes() }
+        .onChange(of: podcast.episodes.count) { _, _ in refreshEpisodes() }
+        .onReceive(NotificationCenter.default.publisher(
+            for: .listenArcEpisodeSegmentsDidChange)) { note in
+                guard let guid = note.object as? String else { return }
+                refreshAdSummary(for: guid)
+            }
         .toolbar {
             Menu {
                 Button(role: .destructive) {
@@ -53,16 +64,36 @@ struct ShowDetailView: View {
             } label: { Image(systemName: "ellipsis.circle") }
         }
     }
+
+    private func refreshEpisodes() {
+        sortedEpisodes = podcast.episodes.sorted { $0.pubDate > $1.pubDate }
+        adSummaries = Dictionary(uniqueKeysWithValues: sortedEpisodes.map { episode in
+            let ads = episode.activeAdSegments
+            return (episode.guid, EpisodeAdSummary(
+                count: ads.count, duration: ads.reduce(0) { $0 + $1.duration }))
+        })
+    }
+
+    private func refreshAdSummary(for guid: String) {
+        guard sortedEpisodes.contains(where: { $0.guid == guid }),
+              let episode = sortedEpisodes.first(where: { $0.guid == guid }) else {
+            return
+        }
+        let ads = episode.activeAdSegments
+        adSummaries[guid] = EpisodeAdSummary(
+            count: ads.count, duration: ads.reduce(0) { $0 + $1.duration })
+    }
 }
 
-struct EpisodeRow: View {
+private struct EpisodeRow: View {
     let episode: Episode
+    let adSummary: EpisodeAdSummary?
     @Environment(Pipeline.self) private var pipeline
     @Environment(PlayerService.self) private var player
     @Environment(AppModel.self) private var app
     @Environment(\.modelContext) private var context
 
-    private var live: PipelineProgress? { pipeline.progress(for: episode.guid) }
+    private var live: EpisodeProgress? { pipeline.progress(for: episode.guid) }
     private var isQueued: Bool { episode.addedToQueueAt != nil }
 
     var body: some View {
@@ -122,12 +153,11 @@ struct EpisodeRow: View {
             }
             .tint(isQueued ? .gray : .accentColor)
         }
-        .navigationDestination(for: Episode.self) { EpisodeDetailView(episode: $0) }
     }
 
     @ViewBuilder private var statusArea: some View {
-        if let live, !live.isComplete {
-            PipelineInlineStatus(progress: live)
+        if let live, !live.value.isComplete {
+            PipelineInlineStatus(progress: live.value)
         } else if episode.processing != .ready {
             // Not started: show what it will cost before committing to it.
             let forecast = Pipeline.forecast(for: episode)
@@ -138,10 +168,12 @@ struct EpisodeRow: View {
                 } else {
                     Text("Not prepared")
                 }
-                Button("Prepare") { pipeline.process(episode) }
-                    .font(.caption2.weight(.semibold))
-                    .buttonStyle(.plain)
-                    .foregroundStyle(.tint)
+                if episode.processing != .queued {
+                    Button("Prepare") { pipeline.process(episode) }
+                        .font(.caption2.weight(.semibold))
+                        .buttonStyle(.plain)
+                        .foregroundStyle(.tint)
+                }
             }
             .font(.caption2)
             .foregroundStyle(.secondary)
@@ -149,10 +181,8 @@ struct EpisodeRow: View {
     }
 
     @ViewBuilder private var adStatus: some View {
-        let ads = episode.activeAdSegments
-        if !ads.isEmpty {
-            let total = ads.reduce(0) { $0 + $1.duration }
-            Label("\(ads.count) ad\(ads.count == 1 ? "" : "s") · \(formatTime(total))",
+        if let adSummary, adSummary.count > 0 {
+            Label("\(adSummary.count) ad\(adSummary.count == 1 ? "" : "s") · \(formatTime(adSummary.duration))",
                   systemImage: "scissors")
                 .font(.caption2.weight(.medium))
                 .foregroundStyle(.green)

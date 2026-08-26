@@ -12,10 +12,10 @@ struct SearchView: View {
     @State private var busy = false
     @State private var adding: String?
     @State private var searchTask: Task<Void, Never>?
+    @State private var subscribed = Set<String>()
     /// Nothing has been searched yet, so "no results" would be a lie.
     @State private var hasSearched = false
 
-    private var subscribed: Set<String> { Set(podcasts.map(\.feedURL)) }
     private var trimmed: String { query.trimmingCharacters(in: .whitespaces) }
     private var showingTop: Bool { trimmed.isEmpty }
     private var shown: [SearchResult] { showingTop ? top : results }
@@ -40,7 +40,13 @@ struct SearchView: View {
             .overlay {
                 if busy && shown.isEmpty { ProgressView() }
             }
-            .task { await loadTop() }
+            .task {
+                subscribed = Set(podcasts.map(\.feedURL))
+                await loadTop()
+            }
+            .onChange(of: podcasts.map(\.feedURL)) { _, feeds in
+                subscribed = Set(feeds)
+            }
         }
     }
 

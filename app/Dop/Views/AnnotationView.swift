@@ -13,13 +13,20 @@ struct AnnotationView: View {
     @State private var expandedGaps: Set<Int> = []
     @State private var fullyExpanded = false
     @State private var capturedPlayhead: Double?
+    @State private var document = TranscriptDocument()
+    @State private var currentLineIndex: Int?
+    @State private var adSegmentRevision = 0
+    @State private var visibleRowIDs: Set<AnnotationDisplayRow.ID> = []
+    @State private var didRestoreScroll = false
     @AppStorage("skipModelBlocks") private var skipModelBlocks = false
 
-    private var segments: [TranscriptSegment] { transcriptSegments(episode) }
+    private var documentKey: String {
+        "\(episode.guid):\(episode.transcriptJSON?.count ?? 0):\(adSegmentRevision)"
+    }
 
     var body: some View {
         Group {
-            if segments.isEmpty {
+            if document.isEmpty {
                 ContentUnavailableView {
                     Label("No transcript yet", systemImage: "text.quote")
                 } description: {
@@ -49,100 +56,132 @@ struct AnnotationView: View {
             }
         }
         .onAppear {
-            guard capturedPlayhead == nil,
-                  player.current?.guid == episode.guid else { return }
-            capturedPlayhead = player.time
+            if capturedPlayhead == nil, player.current?.guid == episode.guid {
+                capturedPlayhead = player.time
+            }
+            updateCurrentLine()
+        }
+        .task(id: documentKey) {
+            document = await TranscriptDocument.make(episode: episode)
+            updateCurrentLine()
+        }
+        .onChange(of: player.time) { _, time in
+            updateCurrentLine(at: time)
+        }
+        .onReceive(NotificationCenter.default.publisher(
+            for: .listenArcEpisodeSegmentsDidChange)) { note in
+                guard note.object as? String == episode.guid else { return }
+                adSegmentRevision &+= 1
+            }
+        .onChange(of: document) { _, _ in
+            updateCurrentLine()
         }
     }
 
     private var transcriptList: some View {
-        List {
-            Section {
-                ForEach(sortedSegments) { segment in
-                    DetectedRow(segment: segment, skipModelBlocks: skipModelBlocks) {
-                        toggle(segment)
+        ScrollViewReader { proxy in
+            List {
+                Section {
+                    ForEach(sortedSegments) { segment in
+                        DetectedRow(segment: segment, skipModelBlocks: skipModelBlocks) {
+                            toggle(segment)
+                        }
+                    }
+                } header: {
+                    Text("Detected — \(AdDetector.version)")
+                } footer: {
+                    Text("Tap transcript lines below to mark an ad we missed.")
+                }
+
+                Section("Transcript") {
+                    ForEach(transcriptRows) { row in
+                        switch row.kind {
+                        case .line(let index):
+                            let line = document.lines[index]
+                            TranscriptRow(
+                                line: line,
+                                isSelected: selection.contains(index),
+                                isCurrent: line.id == currentLineIndex)
+                                .contentShape(Rectangle())
+                                .id(row.id)
+                                .onTapGesture { tap(index) }
+                        case .gap(let start, let end):
+                            Button {
+                                expandedGaps.insert(start)
+                            } label: {
+                                let count = end - start + 1
+                                Text("＋ \(count) lines · \(document.lines[start].timestamp) – \(document.lines[end].timestamp)")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .padding(.vertical, 5)
+                            }
+                            .buttonStyle(.plain)
+                            .id(row.id)
+                        }
                     }
                 }
-            } header: {
-                Text("Detected — \(AdDetector.version)")
-            } footer: {
-                Text("Tap transcript lines below to mark an ad we missed.")
             }
-
-            Section("Transcript") {
-                ForEach(transcriptRows) { row in
-                    switch row.kind {
-                    case .line(let index):
-                        let line = segments[index]
-                        TranscriptRow(line: line,
-                                      isAd: isAd(line),
-                                      isSelected: selection.contains(index),
-                                      isCurrent: isCurrent(line))
-                            .contentShape(Rectangle())
-                            .onTapGesture { tap(index) }
-                    case .gap(let start, let end):
-                        Button {
-                            expandedGaps.insert(start)
-                        } label: {
-                            let count = end - start + 1
-                            Text("＋ \(count) lines · \(formatTime(segments[start].start)) – \(formatTime(segments[end].end))")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .padding(.vertical, 5)
-                        }
-                        .buttonStyle(.plain)
+            .listStyle(.plain)
+            .onAppear { restoreScrollIfNeeded(using: proxy) }
+            .onChange(of: document) { _, _ in
+                restoreScrollIfNeeded(using: proxy)
+            }
+            .onScrollTargetVisibilityChange(idType: AnnotationDisplayRow.ID.self) { ids in
+                visibleRowIDs = Set(ids)
+            }
+            .overlay(alignment: .bottomTrailing) {
+                if shouldShowJumpToNow {
+                    Button("Jump to now", systemImage: "location.fill") {
+                        jumpToNow(using: proxy)
                     }
+                    .font(.caption.weight(.semibold))
+                    .buttonStyle(.borderedProminent)
+                    .buttonBorderShape(.capsule)
+                    .padding(.trailing, 16)
+                    .padding(.bottom, 12)
                 }
             }
         }
-        .listStyle(.plain)
     }
 
     private var sortedSegments: [AdSegment] {
         episode.adSegments.sorted { $0.start < $1.start }
     }
 
-    private func isAd(_ line: TranscriptSegment) -> Bool {
-        episode.activeAdSegments.contains {
-            line.start >= $0.start - 0.01 && line.end <= $0.end + 0.01
-        }
-    }
-
-    private func isCurrent(_ line: TranscriptSegment) -> Bool {
-        player.current?.guid == episode.guid &&
-        line.start <= player.time && player.time < line.end
-    }
-
     private var transcriptRows: [AnnotationDisplayRow] {
         var rows: [AnnotationDisplayRow] = []
+        let windows = visibilityWindows
         var index = 0
-        while index < segments.count {
-            if isVisible(index) {
-                rows.append(AnnotationDisplayRow(id: index, kind: .line(index)))
+        while index < document.lines.count {
+            if isVisible(index, in: windows) {
+                rows.append(AnnotationDisplayRow(id: .line(index), kind: .line(index)))
                 index += 1
                 continue
             }
 
             let start = index
-            while index < segments.count && !isVisible(index) { index += 1 }
+            while index < document.lines.count && !isVisible(index, in: windows) {
+                index += 1
+            }
             let end = index - 1
             let count = end - start + 1
             if fullyExpanded || count <= 3 || expandedGaps.contains(start) {
                 for lineIndex in start...end {
-                    rows.append(AnnotationDisplayRow(id: lineIndex,
+                    rows.append(AnnotationDisplayRow(id: .line(lineIndex),
                                                      kind: .line(lineIndex)))
                 }
             } else {
-                rows.append(AnnotationDisplayRow(id: start, kind: .gap(start, end)))
+                rows.append(AnnotationDisplayRow(id: .gap(start),
+                                                 kind: .gap(start, end)))
             }
         }
         return rows
     }
 
-    private func isVisible(_ index: Int) -> Bool {
-        let line = segments[index]
-        return visibilityWindows.contains {
+    private func isVisible(_ index: Int, in windows: [TranscriptWindow]) -> Bool {
+        let line = document.lines[index]
+        return windows.contains {
             line.end >= $0.start && line.start <= $0.end
         }
     }
@@ -161,6 +200,56 @@ struct AnnotationView: View {
         return windows
     }
 
+    private var shouldShowJumpToNow: Bool {
+        guard player.current?.guid == episode.guid,
+              let currentLineIndex else { return false }
+        return !visibleRowIDs.contains(.line(currentLineIndex))
+    }
+
+    private func updateCurrentLine(at time: Double? = nil) {
+        guard player.current?.guid == episode.guid else {
+            currentLineIndex = nil
+            return
+        }
+        let next = document.lineIndex(at: time ?? player.time)
+        if next != currentLineIndex { currentLineIndex = next }
+    }
+
+    private func restoreScrollIfNeeded(using proxy: ScrollViewProxy) {
+        guard !didRestoreScroll, !document.isEmpty,
+              player.current?.guid == episode.guid,
+              let index = document.nearestLineIndex(
+                at: capturedPlayhead ?? player.time) else {
+            return
+        }
+        didRestoreScroll = true
+        scrollToLine(index, using: proxy)
+    }
+
+    private func jumpToNow(using proxy: ScrollViewProxy) {
+        guard let index = currentLineIndex else { return }
+        if let gap = transcriptRows.first(where: {
+            if case .gap(let start, let end) = $0.kind {
+                return (start...end).contains(index)
+            }
+            return false
+        }), case .gap(let start, _) = gap.kind {
+            expandedGaps.insert(start)
+            // The expanded rows have to exist before the proxy can find them.
+            Task { @MainActor in scrollToLine(index, using: proxy) }
+        } else {
+            scrollToLine(index, using: proxy)
+        }
+    }
+
+    private func scrollToLine(_ index: Int, using proxy: ScrollViewProxy) {
+        var transaction = Transaction()
+        transaction.animation = nil
+        withTransaction(transaction) {
+            proxy.scrollTo(AnnotationDisplayRow.ID.line(index), anchor: .center)
+        }
+    }
+
     private func tap(_ index: Int) {
         if selection.contains(index) {
             selection.remove(index)
@@ -175,9 +264,9 @@ struct AnnotationView: View {
 
     private func markSelection() {
         guard let low = selection.min(), let high = selection.max(),
-              low < segments.count, high < segments.count else { return }
-        let start = segments[low].start
-        let end = segments[high].end
+              low < document.lines.count, high < document.lines.count else { return }
+        let start = document.lines[low].start
+        let end = document.lines[high].end
 
         let annotation = Annotation(start: start, end: end, kind: "missed_ad")
         annotation.episode = episode
@@ -190,6 +279,8 @@ struct AnnotationView: View {
 
         try? context.save()
         player.refreshSegments()
+        NotificationCenter.default.post(
+            name: .listenArcEpisodeSegmentsDidChange, object: episode.guid)
         selection = []
     }
 
@@ -205,6 +296,8 @@ struct AnnotationView: View {
         }
         try? context.save()
         player.refreshSegments()
+        NotificationCenter.default.post(
+            name: .listenArcEpisodeSegmentsDidChange, object: episode.guid)
     }
 }
 
@@ -217,7 +310,7 @@ struct EpisodeDetailView: View {
     @State private var showingTranscriptionConfirmation = false
     @State private var showingDownloadConfirmation = false
 
-    private var live: PipelineProgress? { pipeline.progress(for: episode.guid) }
+    private var live: EpisodeProgress? { pipeline.progress(for: episode.guid) }
     private var isQueued: Bool { episode.addedToQueueAt != nil }
     private var isReprocessing: Bool { pipeline.isRunning(episode.guid) }
     private var transcriptionEstimate: String {
@@ -242,13 +335,23 @@ struct EpisodeDetailView: View {
             }
 
             Section {
-                PipelineStepsView(progress: live ?? Pipeline.forecast(for: episode))
-                    .padding(.vertical, 4)
-                if episode.processing != .ready && !(live?.isWorking ?? false) {
-                    Button {
-                        pipeline.process(episode)
-                    } label: {
-                        Label("Prepare episode", systemImage: "wand.and.sparkles")
+                if episode.processing == .ready {
+                    Text("Ready · \(episode.activeAdSegments.count) ads · \(episode.chapters.count) chapters · \(episode.isDownloaded ? "Downloaded" : "Streaming")")
+                        .font(.subheadline.weight(.medium))
+                } else {
+                    let progress = live?.value ?? Pipeline.forecast(for: episode)
+                    PipelineStepsView(progress: progress)
+                        .padding(.vertical, 4)
+                    if progress.failure != nil {
+                        PipelineInlineStatus(progress: progress)
+                    }
+                    if episode.processing != .queued &&
+                        !(live?.value.isWorking ?? false) {
+                        Button {
+                            pipeline.process(episode)
+                        } label: {
+                            Label("Prepare episode", systemImage: "wand.and.sparkles")
+                        }
                     }
                 }
             } header: {
@@ -388,14 +491,13 @@ private struct DetectedRow: View {
 }
 
 private struct TranscriptRow: View {
-    let line: TranscriptSegment
-    let isAd: Bool
+    let line: TranscriptDocument.Line
     let isSelected: Bool
     let isCurrent: Bool
 
     private var background: Color {
         if isSelected { return Color.accentColor.opacity(0.18) }
-        if isAd { return Color.orange.opacity(0.08) }
+        if line.isAd { return Color.orange.opacity(0.08) }
         return Color.clear
     }
 
@@ -406,13 +508,14 @@ private struct TranscriptRow: View {
                 .foregroundStyle(.tint)
                 .frame(width: 16, alignment: .center)
                 .opacity(isCurrent ? 1 : 0)
-            Text(formatTime(line.start))
+            Text(line.timestamp)
                 .font(.caption2.monospacedDigit())
                 .foregroundStyle(.tertiary)
                 .frame(width: 44, alignment: .leading)
             Text(line.text)
                 .font(.callout)
-                .foregroundStyle(isAd ? AnyShapeStyle(.secondary) : AnyShapeStyle(.primary))
+                .foregroundStyle(line.isAd ? AnyShapeStyle(.secondary)
+                                            : AnyShapeStyle(.primary))
         }
         .listRowBackground(isCurrent ? Color.accentColor.opacity(0.08) : background)
     }
@@ -424,11 +527,16 @@ private struct TranscriptWindow {
 }
 
 private struct AnnotationDisplayRow: Identifiable {
+    enum ID: Hashable {
+        case line(Int)
+        case gap(Int)
+    }
+
     enum Kind {
         case line(Int)
         case gap(Int, Int)
     }
 
-    let id: Int
+    let id: ID
     let kind: Kind
 }

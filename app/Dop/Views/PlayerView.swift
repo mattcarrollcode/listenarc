@@ -44,10 +44,14 @@ struct PlayerView: View {
     @Environment(PlayerService.self) private var player
     @Environment(Pipeline.self) private var pipeline
     @Environment(\.dismiss) private var dismiss
-    @State private var scrubbing = false
-    @State private var scrubValue: Double = 0
+    @State private var sortedChapters: [Chapter] = []
+    @State private var currentChapter: Chapter?
+    @State private var chapterRevision = 0
 
     private var episode: Episode? { player.current }
+    private var chapterKey: String {
+        "\(episode?.guid ?? ""):\(episode?.chapters.count ?? 0)"
+    }
 
     var body: some View {
         NavigationStack {
@@ -68,9 +72,15 @@ struct PlayerView: View {
                     }
                     .padding(.horizontal)
 
-                    scrubber
+                    PlaybackScrubber(episode: episode, chapterRevision: chapterRevision) { time in
+                        // Assign only on a real change: this fires at 4 Hz, and
+                        // an unconditional write would rebuild the whole player
+                        // body — exactly what isolating the scrubber prevents.
+                        let next = chapter(at: time)
+                        if next !== currentChapter { currentChapter = next }
+                    }
 
-                    if let episode, let chapter = currentChapter(for: episode) {
+                    if let episode, let chapter = currentChapter {
                         NavigationLink {
                             TranscriptView(episode: episode)
                         } label: {
@@ -119,12 +129,22 @@ struct PlayerView: View {
             }
             .overlay(alignment: .bottom) { skipToast }
         }
+        .task(id: chapterKey) {
+            sortedChapters = episode?.chapters.sorted { $0.start < $1.start } ?? []
+            chapterRevision += 1
+        }
+        .onReceive(NotificationCenter.default.publisher(
+            for: .listenArcEpisodeChaptersDidChange)) { note in
+                guard note.object as? String == episode?.guid else { return }
+                sortedChapters = episode?.chapters.sorted { $0.start < $1.start } ?? []
+                chapterRevision += 1
+            }
     }
 
     @ViewBuilder
     private func statusBlock(for episode: Episode) -> some View {
         let live = pipeline.progress(for: episode.guid)
-        let progress = live ?? Pipeline.forecast(for: episode)
+        let progress = live?.value ?? Pipeline.forecast(for: episode)
 
         VStack(alignment: .leading, spacing: 10) {
             if episode.processing != .ready {
@@ -132,7 +152,7 @@ struct PlayerView: View {
                 if progress.failure != nil {
                     PipelineInlineStatus(progress: progress)
                 }
-                if !(live?.isWorking ?? false) {
+                if episode.processing != .queued && !(live?.value.isWorking ?? false) {
                     Button {
                         pipeline.process(episode)
                     } label: {
@@ -179,43 +199,6 @@ struct PlayerView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private var scrubber: some View {
-        VStack(spacing: 6) {
-            AdTimeline(episode: episode,
-                       time: scrubbing ? scrubValue : player.time,
-                       duration: max(player.duration, episode?.duration ?? 0))
-                .frame(height: 26)
-                .contentShape(Rectangle())
-                .gesture(
-                    DragGesture(minimumDistance: 0)
-                        .onChanged { value in
-                            let total = max(player.duration, episode?.duration ?? 1)
-                            scrubbing = true
-                            scrubValue = max(0, min(total,
-                                total * value.location.x / max(1, timelineWidth)))
-                        }
-                        .onEnded { _ in
-                            player.seek(to: scrubValue)
-                            scrubbing = false
-                        }
-                )
-                .background { GeometryReader { g in
-                    Color.clear.onAppear { timelineWidth = g.size.width }
-                        .onChange(of: g.size.width) { _, w in timelineWidth = w }
-                } }
-
-            HStack {
-                Text(formatTime(scrubbing ? scrubValue : player.time))
-                Spacer()
-                Text(formatTime(max(player.duration, episode?.duration ?? 0)))
-            }
-            .font(.caption2.monospacedDigit())
-            .foregroundStyle(.secondary)
-        }
-    }
-
-    @State private var timelineWidth: CGFloat = 1
-
     private var controls: some View {
         HStack(spacing: 36) {
             Button { player.skip(-15) } label: {
@@ -252,9 +235,19 @@ struct PlayerView: View {
         }
     }
 
-    private func currentChapter(for episode: Episode) -> Chapter? {
-        let sorted = episode.chapters.sorted { $0.start < $1.start }
-        return sorted.last(where: { $0.start <= player.time }) ?? sorted.first
+    private func chapter(at time: Double) -> Chapter? {
+        guard !sortedChapters.isEmpty else { return nil }
+        var lower = 0
+        var upper = sortedChapters.count
+        while lower < upper {
+            let middle = (lower + upper) / 2
+            if sortedChapters[middle].start <= time {
+                lower = middle + 1
+            } else {
+                upper = middle
+            }
+        }
+        return sortedChapters[max(0, lower - 1)]
     }
 
     @ViewBuilder private var skipToast: some View {
@@ -276,11 +269,77 @@ struct PlayerView: View {
     }
 }
 
-/// The scrubber, with ad segments drawn in place. Seeing where the ads are is
-/// most of what makes the feature trustworthy.
-struct AdTimeline: View {
+/// This is the only player-screen subtree that observes the 0.25 s playhead.
+/// Keeping the time-dependent layer here prevents artwork, controls, and the
+/// status block from rebuilding with every tick.
+private struct PlaybackScrubber: View {
     let episode: Episode?
-    let time: Double
+    let chapterRevision: Int
+    let onTimeChange: (Double) -> Void
+
+    @Environment(PlayerService.self) private var player
+    @State private var scrubbing = false
+    @State private var scrubValue: Double = 0
+    @State private var timelineWidth: CGFloat = 1
+
+    private var duration: Double {
+        max(player.duration, episode?.duration ?? 0)
+    }
+    private var displayedTime: Double {
+        scrubbing ? scrubValue : player.time
+    }
+
+    var body: some View {
+        VStack(spacing: 6) {
+            ZStack {
+                AdTimeline(episode: episode, duration: duration)
+                AdTimelinePlayhead(time: displayedTime, duration: duration)
+            }
+            .frame(height: 26)
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { value in
+                        let total = max(duration, 1)
+                        scrubbing = true
+                        scrubValue = max(0, min(total,
+                            total * value.location.x / max(1, timelineWidth)))
+                    }
+                    .onEnded { _ in
+                        player.seek(to: scrubValue)
+                        scrubbing = false
+                    }
+            )
+            .background {
+                GeometryReader { geometry in
+                    Color.clear
+                        .onAppear { timelineWidth = geometry.size.width }
+                        .onChange(of: geometry.size.width) { _, width in
+                            timelineWidth = width
+                        }
+                }
+            }
+
+            HStack {
+                Text(formatTime(displayedTime))
+                Spacer()
+                Text(formatTime(duration))
+            }
+            .font(.caption2.monospacedDigit())
+            .foregroundStyle(.secondary)
+        }
+        .onAppear { onTimeChange(player.time) }
+        .task(id: chapterRevision) { onTimeChange(player.time) }
+        .onChange(of: player.time) { _, time in
+            onTimeChange(time)
+        }
+    }
+}
+
+/// The static scrubber layer. Seeing where the ads are is most of what makes
+/// the feature trustworthy, and this layer does not observe the playhead.
+private struct AdTimeline: View {
+    let episode: Episode?
     let duration: Double
 
     var body: some View {
@@ -304,15 +363,29 @@ struct AdTimeline: View {
                     }
                 }
 
+            }
+            .frame(maxHeight: .infinity, alignment: .center)
+        }
+    }
+}
+
+private struct AdTimelinePlayhead: View {
+    let time: Double
+    let duration: Double
+
+    var body: some View {
+        GeometryReader { geometry in
+            let total = max(duration, 1)
+            let position = max(0, geometry.size.width * min(time, total) / total)
+            ZStack(alignment: .leading) {
                 Capsule()
                     .fill(.tint)
-                    .frame(width: max(0, w * min(time, total) / total), height: 6)
+                    .frame(width: position, height: 6)
                     .allowsHitTesting(false)
-
                 Circle()
                     .fill(.tint)
                     .frame(width: 14, height: 14)
-                    .offset(x: max(0, w * min(time, total) / total - 7))
+                    .offset(x: position - 7)
                     .shadow(radius: 2)
             }
             .frame(maxHeight: .infinity, alignment: .center)
