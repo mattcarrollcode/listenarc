@@ -110,6 +110,8 @@ struct SettingsView: View {
     @State private var importingOPML = false
     @State private var importMessage = ""
     @State private var showingImportResult = false
+    @State private var showingAdModelImporter = false
+    @State private var adModelAvailability: AdModelAvailability = .absent
     // Same key and raw values as PlayedRetention.current. @AppStorage makes
     // the picker row re-render on change; a Binding straight into UserDefaults
     // gives SwiftUI nothing observable and the selection goes stale.
@@ -192,6 +194,12 @@ struct SettingsView: View {
                 }
 
                 Section {
+                    LabeledContent("Ad model", value: adModelStatus)
+                    Button {
+                        showingAdModelImporter = true
+                    } label: {
+                        Label("Import ad model", systemImage: "square.and.arrow.down")
+                    }
                     Button {
                         SampleData.install(into: context)
                     } label: {
@@ -225,6 +233,9 @@ struct SettingsView: View {
                 }
             }
             .navigationTitle("Settings")
+            .task {
+                adModelAvailability = await AdModelStore.shared.availability()
+            }
             .sheet(isPresented: $showingShare) {
                 if let exportURL {
                     ShareLink(item: exportURL) {
@@ -238,11 +249,26 @@ struct SettingsView: View {
                           allowedContentTypes: [.xml, .data]) { result in
                 importOPML(result)
             }
+            .fileImporter(isPresented: $showingAdModelImporter,
+                          allowedContentTypes: [.folder]) { result in
+                importAdModel(result)
+            }
             .alert("Import subscriptions", isPresented: $showingImportResult) {
                 Button("OK", role: .cancel) { }
             } message: {
                 Text(importMessage)
             }
+        }
+    }
+
+    private var adModelStatus: String {
+        switch adModelAvailability {
+        case .absent:
+            return "Not installed"
+        case .ready(let version, let experimental):
+            return experimental ? "\(version) · experimental" : version
+        case .failed(let reason):
+            return "Failed: \(reason)"
         }
     }
 
@@ -309,6 +335,22 @@ struct SettingsView: View {
                 importMessage = error.localizedDescription
             }
             showingImportResult = true
+        }
+    }
+
+    private func importAdModel(_ result: Result<URL, Error>) {
+        guard case .success(let url) = result else { return }
+        let scoped = url.startAccessingSecurityScopedResource()
+        Task { @MainActor in
+            defer {
+                if scoped { url.stopAccessingSecurityScopedResource() }
+            }
+            do {
+                try await AdModelStore.shared.installBundle(from: url)
+                adModelAvailability = await AdModelStore.shared.availability()
+            } catch {
+                adModelAvailability = .failed(error.localizedDescription)
+            }
         }
     }
 }
