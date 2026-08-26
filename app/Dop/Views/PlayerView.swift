@@ -291,11 +291,14 @@ struct AdTimeline: View {
                 Capsule().fill(.quaternary).frame(height: 6)
 
                 if let episode {
-                    ForEach(episode.activeAdSegments) { segment in
+                    ForEach(episode.adSegments.filter { $0.override != .notAnAd }
+                        .sorted { $0.start < $1.start }) { segment in
                         let x = w * segment.start / total
                         let width = max(2, w * segment.duration / total)
                         Capsule()
-                            .fill(.orange.opacity(0.85))
+                            .fill(segment.source == .model
+                                  ? AnyShapeStyle(Color.secondary.opacity(0.45))
+                                  : AnyShapeStyle(Color.orange.opacity(0.85)))
                             .frame(width: width, height: 6)
                             .offset(x: x)
                     }

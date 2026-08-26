@@ -112,6 +112,7 @@ struct SettingsView: View {
     @State private var showingImportResult = false
     @State private var showingAdModelImporter = false
     @State private var adModelAvailability: AdModelAvailability = .absent
+    @AppStorage("skipModelBlocks") private var skipModelBlocks = false
     // Same key and raw values as PlayedRetention.current. @AppStorage makes
     // the picker row re-render on change; a Binding straight into UserDefaults
     // gives SwiftUI nothing observable and the selection goes stale.
@@ -131,7 +132,7 @@ struct SettingsView: View {
                     LabeledContent("Detector", value: AdDetector.version)
                 }
 
-                Section("Playback") {
+                Section {
                     Picker("Default speed", selection: Binding(
                         get: { player.rate },
                         set: { player.rate = $0 })) {
@@ -139,6 +140,16 @@ struct SettingsView: View {
                             Text(String(format: "%.2g×", $0)).tag($0)
                         }
                     }
+                    Toggle("Skip model-detected ads", isOn: Binding(
+                        get: { AdModelSettings.skipModelBlocks },
+                        set: { value in
+                            AdModelSettings.skipModelBlocks = value
+                            skipModelBlocks = value
+                        }))
+                } header: {
+                    Text("Playback")
+                } footer: {
+                    Text("Experimental. The model sometimes starts a block a few seconds early, which can clip the end of a sentence.")
                 }
 
                 Section {

@@ -13,6 +13,7 @@ struct AnnotationView: View {
     @State private var expandedGaps: Set<Int> = []
     @State private var fullyExpanded = false
     @State private var capturedPlayhead: Double?
+    @AppStorage("skipModelBlocks") private var skipModelBlocks = false
 
     private var segments: [TranscriptSegment] { transcriptSegments(episode) }
 
@@ -58,7 +59,9 @@ struct AnnotationView: View {
         List {
             Section {
                 ForEach(sortedSegments) { segment in
-                    DetectedRow(segment: segment) { toggle(segment) }
+                    DetectedRow(segment: segment, skipModelBlocks: skipModelBlocks) {
+                        toggle(segment)
+                    }
                 }
             } header: {
                 Text("Detected — \(AdDetector.version)")
@@ -348,18 +351,25 @@ struct EpisodeDetailView: View {
 
 private struct DetectedRow: View {
     let segment: AdSegment
+    let skipModelBlocks: Bool
     let onToggle: () -> Void
 
     private var rejected: Bool { segment.override == .notAnAd }
+    private var isModel: Bool { segment.source == .model }
 
     var body: some View {
         HStack(spacing: 10) {
-            Image(systemName: rejected ? "xmark.circle" : "scissors")
+            Image(systemName: isModel ? "sparkles" : (rejected ? "xmark.circle" : "scissors"))
                 .foregroundStyle(rejected ? AnyShapeStyle(.secondary)
-                                          : AnyShapeStyle(Color.orange))
+                                          : AnyShapeStyle(isModel ? Color.secondary : Color.orange))
             VStack(alignment: .leading, spacing: 2) {
                 Text(formatTime(segment.start) + " – " + formatTime(segment.end))
                     .font(.caption.weight(.medium).monospacedDigit())
+                if isModel {
+                    Text(skipModelBlocks ? "Model · skipped" : "Model · not skipped")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
                 if let first = segment.evidence.first {
                     Text("\u{201C}" + first + "\u{201D}")
                         .font(.caption2)
