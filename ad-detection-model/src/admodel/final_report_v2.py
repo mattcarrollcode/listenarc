@@ -11,6 +11,32 @@ from .provenance import write_sidecar
 from .v2 import label_stats, project_root, read_episode_manifest, read_v2_labels, resolve_path, write_v2_artifact
 
 
+def _floor_section(evaluation: dict) -> str:
+    """Separate criteria the model fails from criteria lexical alone fails.
+
+    Fusion is a union, so the frozen lexical detector's own score is a floor no
+    threshold can get under. Reporting the fused number alone would blame the
+    model for failures it cannot cause or fix.
+    """
+    floor = evaluation.get("lexicalFloorDev")
+    chosen = evaluation.get("chosen")
+    if not floor or not chosen:
+        return "Not scored: the evaluation did not reach a threshold."
+    added = evaluation.get("falseAlarmsAttributableToModel")
+    return "\n".join([
+        "Scored with the model fully disabled, the lexical detector alone already produces "
+        f"**{floor['falseAlarmBlocks']} false-alarm blocks** on the dev set and a content-preservation "
+        f"rate of **{floor['contentPreservationRate']:.4f}**.",
+        "",
+        "Because fusion is a union that can never shrink a lexical block, both "
+        "`zeroFusedFalseAlarmsDev` (requires 0) and `fusedCprDev` (requires >= 0.999) are "
+        "**unreachable at any threshold**, with or without a model.",
+        "",
+        f"At the reported threshold the fused system has **{chosen['falseAlarmBlocks']}** false-alarm "
+        f"blocks, so the count attributable to the model is **{added}**.",
+    ])
+
+
 def run(
     root: Path,
     *,
@@ -79,6 +105,8 @@ def run(
             "chosen": evaluation_payload.get("chosen"),
             "criteria": evaluation_payload.get("criteria", {}),
             "safetyRegression": evaluation_payload.get("safetyRegression"),
+            "lexicalFloorDev": evaluation_payload.get("lexicalFloorDev"),
+            "falseAlarmsAttributableToModel": evaluation_payload.get("falseAlarmsAttributableToModel"),
             "missedNovelBlockExcerpts": evaluation_payload.get("missedNovelBlockExcerpts", []),
         },
         "failedCriteria": sorted(set(failed_criteria)),
@@ -96,6 +124,10 @@ def run(
         "The threshold was not raised to hide false alarms, and fused lexical numbers are not used as evidence of learned recall.",
         "",
         f"Failed criteria: `{', '.join(payload['failedCriteria']) or 'none recorded'}`.",
+        "",
+        "## Which failures are the model's",
+        "",
+        _floor_section(evaluation_payload),
         "",
         "## τ curve",
         "",

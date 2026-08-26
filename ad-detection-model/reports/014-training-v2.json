@@ -1,0 +1,145 @@
+{
+  "device": "mps",
+  "pass": true,
+  "recipe": {
+    "base": "microsoft/MiniLM-L12-H384-uncased",
+    "batch": "16 x accumulation 2",
+    "epochs": 3,
+    "learningRate": 3e-05,
+    "precision": "fp32",
+    "seed": 42,
+    "strideTokens": 256,
+    "weightedCrossEntropy": "inverse-frequency class weights capped at 5.0",
+    "windowTokens": 512
+  },
+  "runs": {
+    "minilm-aug-v2": {
+      "checkpoint": "ad-detection-model/models/minilm-aug-v2",
+      "devAdTokenF1": 0.8403005238757083,
+      "novelBlockShare": 0.6382113821138211,
+      "payload": {
+        "classWeights": [
+          0.5334218127654563,
+          5.0
+        ],
+        "config": {
+          "augment": true,
+          "base": "microsoft/MiniLM-L12-H384-uncased",
+          "classWeightCap": 5.0,
+          "epochs": 3,
+          "fp32": true,
+          "gradientAccumulation": 2,
+          "labelsManifest": "data/manifests/labels-v2.json",
+          "learningRate": 3e-05,
+          "name": "minilm-aug-v2",
+          "noveltyManifest": "data/manifests/novelty-v2.json",
+          "perDeviceBatch": 16,
+          "seed": 42,
+          "splitsManifest": "data/manifests/splits-v2.json",
+          "strideTokens": 256,
+          "v2": true,
+          "warmupRatio": 0.06,
+          "weightDecay": 0.01,
+          "windowTokens": 512
+        },
+        "dataContract": "v2",
+        "devWindows": 1061,
+        "distillation": {
+          "alpha": 0.5,
+          "enabled": false,
+          "temperature": 2.0
+        },
+        "labelsManifest": "ad-detection-model/data/manifests/labels-v2.json",
+        "metrics": {
+          "best_epoch": 1.0,
+          "eval_loss": 0.15590748542558347,
+          "eval_token_f1_ad": 0.8403005238757083,
+          "global_steps": 423.0,
+          "optimizer": "adafactor",
+          "runtimeBatchSize": 16.0,
+          "runtimeGradientAccumulation": 2.0,
+          "train_loss": 0.08469750518410125
+        },
+        "splitsManifest": "ad-detection-model/data/manifests/splits-v2.json",
+        "trainWindows": 4495,
+        "trainingDataStats": {
+          "negativeTokens": 2088621,
+          "novelBlockShare": 0.6382113821138211,
+          "positiveTokenRate": 0.06265550445375527,
+          "positiveTokens": 139611,
+          "tokens": 2228232,
+          "trainingNovelBlocks": 157,
+          "trainingPositiveBlocks": 246,
+          "windows": 4495
+        }
+      },
+      "positiveTokenRate": 0.06265550445375527,
+      "status": "complete"
+    },
+    "minilm-v2": {
+      "checkpoint": "ad-detection-model/models/minilm-v2",
+      "devAdTokenF1": 0.8315546137545752,
+      "novelBlockShare": 0.6382113821138211,
+      "payload": {
+        "classWeights": [
+          0.5334233275294176,
+          5.0
+        ],
+        "config": {
+          "augment": false,
+          "base": "microsoft/MiniLM-L12-H384-uncased",
+          "classWeightCap": 5.0,
+          "epochs": 3,
+          "fp32": true,
+          "gradientAccumulation": 2,
+          "labelsManifest": "data/manifests/labels-v2.json",
+          "learningRate": 3e-05,
+          "name": "minilm-v2",
+          "noveltyManifest": "data/manifests/novelty-v2.json",
+          "perDeviceBatch": 16,
+          "seed": 42,
+          "splitsManifest": "data/manifests/splits-v2.json",
+          "strideTokens": 256,
+          "v2": true,
+          "warmupRatio": 0.06,
+          "weightDecay": 0.01,
+          "windowTokens": 512
+        },
+        "dataContract": "v2",
+        "devWindows": 1061,
+        "distillation": {
+          "alpha": 0.5,
+          "enabled": false,
+          "temperature": 2.0
+        },
+        "labelsManifest": "ad-detection-model/data/manifests/labels-v2.json",
+        "metrics": {
+          "best_epoch": 2.0,
+          "eval_loss": 0.16918652338573514,
+          "eval_token_f1_ad": 0.8315546137545752,
+          "global_steps": 423.0,
+          "optimizer": "adafactor",
+          "runtimeBatchSize": 16.0,
+          "runtimeGradientAccumulation": 2.0,
+          "train_loss": 0.0841008439323211
+        },
+        "splitsManifest": "ad-detection-model/data/manifests/splits-v2.json",
+        "trainWindows": 4498,
+        "trainingDataStats": {
+          "negativeTokens": 2089394,
+          "novelBlockShare": 0.6382113821138211,
+          "positiveTokenRate": 0.06265816623397365,
+          "positiveTokens": 139669,
+          "tokens": 2229063,
+          "trainingNovelBlocks": 157,
+          "trainingPositiveBlocks": 246,
+          "windows": 4498
+        }
+      },
+      "positiveTokenRate": 0.06265816623397365,
+      "status": "complete"
+    }
+  },
+  "schemaVersion": 2,
+  "stage": "W5 training-v2"
+}

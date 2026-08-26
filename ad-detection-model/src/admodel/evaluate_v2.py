@@ -167,6 +167,7 @@ def run(
     output: str = "reports/015-final-eval-v2.json",
     device: str = "cpu",
     min_sec: float = 8.0,
+    force_threshold: float | None = None,
 ) -> dict[str, Any]:
     labels = {str(row["slug"]): row for row in validate_all_labels(root, labels=labels_path)}
     novelty = json.loads(resolve_path(root, novelty_path).read_text(encoding="utf-8"))
@@ -198,7 +199,40 @@ def run(
         )
         for threshold in threshold_grid()
     ]
+    # The safety criteria are stated on the *fused* system, and fusion is a
+    # union that can never shrink a lexical block. So whatever the frozen
+    # lexical detector scores on its own is a floor no threshold can get under.
+    # Measuring it separates "the model is unsafe" from "the criterion is
+    # unreachable", which are very different findings for W7.
+    lexical_floor = score_report(
+        "lexical-only", {slug: list(lexical.get(slug, [])) for slug in gold},
+        gold, durations=durations,
+    )
+    floor = {
+        "falseAlarmBlocks": int(lexical_floor["falseAlarmBlocks"]),
+        "contentPreservationRate": lexical_floor["contentPreservationRate"],
+        "blocksDetected": lexical_floor["blocksDetected"],
+        "gtBlocks": lexical_floor["gtBlocks"],
+        "note": (
+            "Scored with the model fully disabled. Any criterion the fused "
+            "system fails at or below these values is failed by the lexical "
+            "floor, not by the model."
+        ),
+    }
+
     selection = select_threshold_v2(curve)
+    if force_threshold is not None:
+        # Reporting aid only: when the selection rule finds no eligible
+        # threshold, the gold safety regression still has to be measured
+        # somewhere or W7 has no evidence about whether the model breaks the
+        # audio-verified set. The verdict below is unaffected - `pass` still
+        # comes from the criteria, and `failed` stays on the record.
+        selection = {
+            **selection,
+            "threshold": force_threshold,
+            "forced": True,
+            "forcedReason": "operator-supplied threshold for the gold safety regression; does not change the verdict",
+        }
     chosen = next((row for row in curve if row.get("threshold") == selection.get("threshold")), None)
 
     safety = {"status": "not-run"}
@@ -257,6 +291,10 @@ def run(
         ],
         "selection": selection,
         "chosen": chosen,
+        "lexicalFloorDev": floor,
+        "falseAlarmsAttributableToModel": (
+            int(chosen["falseAlarmBlocks"]) - floor["falseAlarmBlocks"] if chosen else None
+        ),
         "safetyRegression": safety,
         "primaryPass": primary_pass,
         "missedNovelBlockExcerpts": _miss_excerpts(lines, chosen["novelMisses"] if chosen else []),
@@ -323,6 +361,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--output", default="reports/015-final-eval-v2.json")
     parser.add_argument("--device", choices=("cpu", "mps", "cuda"), default="cpu")
     parser.add_argument("--min-block-sec", type=float, default=8.0)
+    parser.add_argument(
+        "--force-threshold",
+        type=float,
+        help="measure the gold safety regression at this threshold; does not change the verdict",
+    )
     args = parser.parse_args(argv)
     result = run(
         project_root(args.project_root),
@@ -333,6 +376,7 @@ def main(argv: list[str] | None = None) -> int:
         output=args.output,
         device=args.device,
         min_sec=args.min_block_sec,
+        force_threshold=args.force_threshold,
     )
     print(json.dumps({"selection": result["selection"], "pass": result["pass"]}, indent=2, sort_keys=True))
     return 0
