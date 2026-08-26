@@ -8,7 +8,7 @@ Builds one component, `AdEngine`, that becomes the **only** producer of `AdSegme
 
 **Do not modify `Sources/AdDetector.swift`.** Its precision depends on being a literal port of the Python reference. The engine consumes it; it does not edit it.
 
-All app changes are inside `app/Dop`. `ad-detection-model/` and `benchmarks/` are read-only here — a v3 model is a separate work order (`plans/AD-DETECTION-MODEL-V3.md`).
+All app changes are inside `app/Dop`. `ad-detection-model/` and `benchmarks/` are read-only here — a v3 model is specified separately, as an outcome spec rather than a work order (`plans/AD-DETECTION-MODEL-V3.md`).
 
 Baseline commit: `cdcaab8`.
 
@@ -426,7 +426,17 @@ good the headline looks.
 ### The other half of §1.3
 
 30.4% of sub-60 s blocks are missed **entirely** — a worse miss rate than any
-longer band. That is a recall problem at τ = 0.96, not a structure problem, and
-this plan does not fix it; W5 helps blocks it already finds. It is the largest
-remaining hole in *block count* once fragmentation is closed, and belongs to the
-v3 work order.
+longer band. That is a recall problem in the emissions, not a structure problem,
+and this plan does not fix it; W5 helps blocks it already finds. It is the
+largest remaining hole in *block count* once fragmentation is closed, and it is
+v3's headline target (`plans/AD-DETECTION-MODEL-V3.md` §2.3).
+
+**What v3 needs from this plan, and cannot start without:**
+
+1. **A frozen decoder policy.** v3's gate is scored through it, and its baseline
+   B0 is measured through it. It must stop moving before v3 can be judged.
+2. **The committed replay harness (W6b).** v3's per-band and per-category
+   diagnostics are produced by it.
+
+Ship both before v3 begins evaluation. v3's emissions work can proceed in
+parallel; only its measurement is blocked.

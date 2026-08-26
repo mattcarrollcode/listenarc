@@ -1,297 +1,198 @@
-# ad-detection-model — implementation plan: v3, trained on podcast labels plus a SponsorBlock corpus
+# ad-detection-model — v3 outcome specification
 
-**Status:** Ready to implement · **Created:** 2026-08-26 · **Owner:** @mattcarrollcode
+**Status:** Outcome specification · **Created:** 2026-08-26 · **Owner:** @mattcarrollcode
 
-Self-contained work order. Every design decision is made — implement, don't re-litigate.
+**This document deliberately does not tell you how to build v3.** It specifies what v3 must achieve, how it will be measured, and what it may not do. Architecture, training data, corpus size, and training regime are yours to choose and yours to justify.
 
-Produces **v3**: a released `adclassifier-v3` bundle trained on the existing 99-episode podcast corpus *plus* a new YouTube/SponsorBlock corpus, calibrated, and shipping the calibration block that `plans/AD-DETECTION-ENGINE.md` §4 requires.
-
-All work is inside `ad-detection-model/`. **Do not modify `app/`** — v3 reaches the app as a release bundle through the adapter the engine plan defines. **Do not modify `benchmarks/`** — read it freely.
-
-`plans/v3 Podcast Ad Dataset.md` is the detailed work order for the *data acquisition half* of this plan (§3). It is incorporated by reference and its 58 sections stand as written, with the amendments in §3.2 below.
+Where this document *is* rigid, it is rigid about **measurement integrity** — the frozen held-out set, the calibration discipline, the leakage checks, the honesty of the report. Those exist to stop a model grading its own homework. Everything else is method, and method is your call.
 
 ---
 
-## 1. What v2 got right and wrong, precisely
+## 0. Why this plan has a different shape from the others
 
-From `ad-detection-model/reports/016-final-report-v2.md`, measured, not recalled:
+Two earlier versions of this document each named an architecture and told you to build it. The first asserted a 128/32 windowed classifier and justified it with a mechanism that turned out to be architecture-independent. The second retracted that and prescribed a two-way bake-off. Both were premature: **the evidence needed to make that choice does not exist yet**, and writing it down as settled twice in a row is good evidence that the author cannot make it from the armchair.
+
+Meanwhile the one thing that *was* measured — replaying v2's predictions against ground truth — overturned the framing entirely (§2.2). That is the pattern: measurements moved this project, assertions did not.
+
+So the genre changed. Set the target, fix the scale, and let whoever builds it work out what gets there.
+
+**If you conclude the target is unreachable, or that v3 should not ship, say so with evidence.** That was v2's honest outcome and it was the right one.
+
+---
+
+## 1. The fixed contract
+
+Five things you may not change. Everything not listed here is open.
+
+1. **Output is one calibrated probability per transcript line.** Not blocks, not spans, not tokens. The engine (`plans/AD-DETECTION-ENGINE.md` §4) consumes `[Double]`, same count and order as the input lines, where 0.8 means an 80% chance that line is ad.
+2. **You do not decode.** Thresholding, merging, duration handling, and segment structure belong to the engine's decoder, which must serve every model version and needs lexical evidence you do not have. See §2.2.
+3. **It must run on-device.** Core ML exportable, ANE-friendly, and inside the budget in §4. A model that only works on a workstation has not solved the problem.
+4. **Precision asymmetry.** Skipping real content is worse than playing an ad. Every trade-off in this document resolves that way, and the gate in §4 enforces it.
+5. **Do not modify `app/`, `benchmarks/`, or `releases/adclassifier-v2/`.** v3 is a new sibling release. Read anything; write only under `ad-detection-model/`.
+
+---
+
+## 2. Where v3 sits, and what is already known
+
+### 2.1 What v2 actually did
+
+From `reports/016-final-report-v2.md` and a replay of `reports/015-final-eval-v2.json`:
 
 | | v2 |
 |---|---|
-| Novel-block recall (blocks lexical misses) | **0.62** |
-| False alarms attributable to the model | **0** |
+| Novel-block recall (blocks lexical misses) | 0.62 |
+| Model-attributable false alarms | 0 |
 | Gold blocks found | 13 of 13 |
-| Gold content wrongly skipped | **24.4 s across 4 episodes** |
-| Boundaries exact | 10 of 13; 3 start early by 1.3 s, 7.6 s, 10.4 s |
-| Release gate | **FAIL** — `fusedCprDev`, `goldCpr`, `zeroFusedFalseAlarmsDev` |
+| Gold content wrongly skipped | 24.4 s |
+| Boundaries exact | 10 of 13 |
+| **Sub-60 s ground-truth blocks missed entirely** | **30.4%** |
+| Dev ad time actually skipped | 74.4% |
 
-Two of those three failures were never the model's: fusion is a union, so lexical's own 5 dev false alarms and 0.9959 CPR make `zeroFusedFalseAlarmsDev` and `fusedCprDev` unreachable at any τ. **The one real failure is boundary over-extension**, and it has a clear cause.
+Two of v2's three failed gate criteria were unreachable by construction — fusion is a union, so lexical's own 5 dev false alarms dominate them at any threshold. That is a lesson about writing gates, and §4 is written to avoid repeating it.
 
-**v2 is a token tagger.** It emits P(ad) per token over 512-token windows and decodes runs. Token-level labels near a boundary are inherently ambiguous — the model is asked to place a cut inside a sentence that is half sign-off and half ad read, and it is trained on labels that were themselves derived from block spans, so the supervision at the boundary is noise. Over-extension is the predictable result.
+### 2.2 The failure that is *not* yours
 
-**That is the thing v3 changes.** Everything else about v2 was working.
+`plans/AD-DETECTION-ENGINE.md` §1.3 measured that **five ground-truth blocks, of 74, account for 37.8% of all unskipped ad time** — long single-advertiser host-reads that get split into two predictions with a hole in the middle. That is the decoder failing to hold a state, not the model failing to see: median ad 35 s ≈ 115 tokens, p95 115 s ≈ 375 tokens, so **95% of ads already fit in a single 512-token window.**
 
----
+It is being fixed in the engine. **Do not optimise around it, and do not measure yourself through the old decoder** — you would be fitting to a broken instrument.
 
-## 2. Decisions (already made)
+### 2.3 The failure that *is* yours
 
-1. **The architecture is an open question, decided by a bake-off in §4.1 — not up front.** An earlier draft of this plan asserted that v3 must be a 128/32 windowed target classifier because token-level supervision causes v2's boundary over-extension. **That argument was wrong and is retracted.** See §2.1. The dataset is built architecture-neutral (§3.4) so the question can be answered with a measurement instead of an assertion.
-2. **The base model is `sentence-transformers/all-MiniLM-L6-v2`**, as the dataset plan specifies. Smaller than v2's L12; the window is 128 rather than 512, so per-episode latency stays far inside budget (v2 measured 0.853 s per 60-minute transcript against a 45 s budget, with 4× the window).
-3. **Two corpora, one label schema, kept separable.** The existing 99-episode podcast corpus (`data/manifests/labels-v2-*.json`) and the new SponsorBlock corpus are converted into the *same* window records. Every row keeps `source_label: "codex" | "sponsorblock"` so any result can be re-scored per source, and so a corpus can be ablated out without a rebuild.
-4. **Podcast audio remains the evaluation authority.** SponsorBlock/YouTube is *training* signal. The release gate is scored on the podcast corpus and the four audio-verified gold episodes — never on YouTube. YouTube ads are not podcast ads: different read style, different placement, and SponsorBlock labels are crowd-sourced with their own boundary sloppiness.
-5. **The output contract is per-line calibrated P(ad).** v3 windows are mapped to transcript lines by temporal overlap inside the Swift adapter. The engine never learns that v3 is windowed — see `plans/AD-DETECTION-ENGINE.md` §4.
-6. **v3 does not decode.** Segment structure — where a block starts, stops, and whether it survives a quiet stretch — belongs to the engine's segmental decoder (`plans/AD-DETECTION-ENGINE.md` §W5), because it needs lexical evidence too and must apply to every model version. **v3's job is emissions that are well-calibrated line by line, nothing more.** See §2.2.
-7. **The metric v3 is optimised for is per-line calibration, not block F1.** A model whose blocks look good under one decoder and fall apart under another is overfitted to that decoder. Report per-line reliability, and report block metrics only through the engine's decoder.
-8. **v3 ships a calibration block or it does not ship.** `config.json` gains `calibration` (isotonic, fit on the calibration partition, never on train or test). Without it the engine treats v3's blocks as shadow-only, which defeats the point of the release.
-9. **The gate is restated to be reachable.** v2's gate was partly impossible by construction. v3's gate is stated on the **model's own contribution**, not on the fused system — see §7.
-10. **Determinism.** Seed 42 everywhere, inputs sorted before sampling, raw fetches cached immutably. A rebuild from cache must reproduce the same rows and IDs.
-11. **`releases/adclassifier-v2/` is never modified.** v3 is a new sibling directory. The app can be pointed back at v2 by importing it.
-
-### 2.1 Why the architecture is not pre-decided — a retraction
-
-The case for switching to a 128/32 target classifier rested on three claims. All
-three fail on inspection:
-
-**The cited mechanism is architecture-independent.** Discarding boundary-straddling
-supervision and applying a ±10 s `IGNORE` buffer is a good idea, and it is the
-strongest idea in the dataset document — but nothing stops a token tagger from
-masking boundary tokens out of its loss. That is standard practice. The win was
-attributed to an architecture it does not belong to.
-
-**The window classifier has coarser boundary resolution, not finer.** A 32-token
-target at stride 16 quantizes boundaries to roughly 2.5 s. v2's three boundary
-errors were 1.3 s, 7.6 s and 10.4 s. The design structurally cannot fix the
-smallest of them, and adds a quantization floor v2 does not have.
-
-**And the boundary error is probably not the model's.** `AdModelDetector.decode`
-indexes `probabilities` **by line**, merges by line gap, and sets block edges to
-`lines[run.start].start` / `lines[run.end].end`. v2's effective resolution is one
-transcript line no matter how finely it tags tokens — and the engine contract
-(`plans/AD-DETECTION-ENGINE.md` §4) keeps that true for v3. An ad starting
-mid-line contributes the whole line, which matches a 1.3 s error. Errors of 7.6 s
-and 10.4 s exceed a typical line and point at `mergeGapLines: 3` pulling in
-preceding content lines. **Both are decode problems, and both live in the engine
-plan.** No classifier swap addresses either.
-
-There is also a real cost to the switch. A 128-token window holds ~124 content
-tokens — roughly 95 words, ~38 s of speech — and its *target* is ~25 words. A
-512-token window sees ~2.6 minutes. Ad reads run 30–90 s with the signal spread
-across opener → body → CTA, so a 128-token window frequently cannot see the
-opener and the CTA together. That long-range structure is much of what separates
-"the host mentions a brand" from "the host is reading an ad."
-
-What the window design genuinely buys is **data efficiency**: many more
-independent labelled examples from the same audio, and explicit control of the
-AD/CONTENT balance. On a corpus this small that is a serious advantage. It is
-just not a boundary argument.
-
-Hence: build the dataset so it can feed either, train both, and let the gate in
-§7 decide.
-
-### 2.2 What the app's biggest failure is, and why it is not v3's to fix
-
-Replaying v2's dev predictions against ground truth (`plans/AD-DETECTION-ENGINE.md`
-§1.3) found that **five ground-truth blocks, of 74, account for 37.8% of all
-unskipped ad time.** They are long single-advertiser host-reads that get split
-into two predicted blocks with a hole in the middle: coverage falls from 98–100%
-when a long block is predicted once, to 32–59% when it is predicted twice.
-
-That is `mergeGapLines: 3` at τ = 0.96 failing to hold a state, not a model that
-cannot see. **95% of ads fit inside a single 512-token window** (median 35 s ≈
-115 tokens; p95 115 s ≈ 375 tokens). Enlarging the context window is not the
-lever, and a v3 that chased block-level metrics under the *existing* decoder
-would be optimising against a broken measuring device.
-
-So the split of responsibility is:
-
-| Failure | Owner |
-|---|---|
-| Long blocks fragmenting mid-ad | Engine — `plans/AD-DETECTION-ENGINE.md` §W0, §W5 |
-| 30.4% of sub-60 s blocks missed entirely | **v3** — a recall problem in the emissions |
-| Boundaries 1–10 s early | Shared: line quantisation is engine-side; genuine early firing is v3's |
-
-**The sub-60 s miss rate is v3's headline target.** It is the worst miss rate of
-any duration band, it is a property of the emissions, and no decoder recovers a
-block whose lines never score above threshold at all.
+**30.4% of sub-60 s blocks are missed entirely.** Worst miss rate of any duration band, a property of the emissions, and no decoder recovers a block whose lines never score above threshold. This is the clearest single thing v3 exists to improve, though §4 does not require you to attack it any particular way.
 
 ---
 
-## 3. Part A — the corpora
+## 3. Goal 0 — first, build a scale worth trusting
 
-### 3.1 The SponsorBlock corpus
+**The held-out test set is four episodes and thirteen blocks** (`data/manifests/splits-v2.json`: `everyday-things`, `indicator`, `p1-matt-tommy`, `waveform`). Every headline number v2 reported rests on it.
 
-Implement `plans/v3 Podcast Ad Dataset.md` in full: manifest, preflight, SponsorBlock fetch, transcript fetch, normalisation, AD/CONTENT/IGNORE timelines, tokenisation, 128-token windows, deduplication, sampling, validation, reports, `make run0-data`.
+Thirteen blocks cannot distinguish a real 5-point improvement from noise. Since this plan hands you the method, it must not also hand you a scale you can move by luck. **Before training anything, expand the held-out evaluation set and freeze it.**
 
-Its §57 completion checklist is the acceptance criteria for this half. Report its §58 statistics before proceeding to Part B.
+Requirements, not a recipe:
 
-### 3.2 Amendments to that document
+- Enough held-out ad blocks that the §4 gate is a measurement rather than a coin flip. State the number you targeted and why — a power calculation, a bootstrap CI on the metric, or an explicit argument. **Show the reasoning; the number is yours.**
+- Labels must be **verifiable by someone who did not build the model**. Audio-verified boundaries (as the current four are) and SponsorBlock intervals both qualify. Labels produced by the same model family being trained do not.
+- Spread across shows, ad categories, and the full duration range — including the 2–5 min host-reads, which are where the current corpus is thinnest (20 blocks in dev, 1 in test).
+- Register it in `data/manifests/splits-v3.json` with a content hash, **before** any training run touches it.
 
-Four, and only four:
-
-1. **Paths.** It assumes a repo root; everything lands under `ad-detection-model/` instead — `ad-detection-model/config/run_0_videos.yaml`, `ad-detection-model/tools/data/…`, `ad-detection-model/data/run0/…`. Wire `make run0-data` into the existing `ad-detection-model/Makefile`, and use the existing `uv` environment rather than a new `requirements.txt`.
-2. **Tokenizer.** It names `all-MiniLM-L6-v2`'s tokenizer. That is a `BertTokenizer` with the same 30,522 WordPiece vocabulary the Swift `WordPiece` already implements and has a parity test for (`app/Tests/WordPieceParityTests.swift`). **Confirm this before building windows** — assert vocab size and that `[unused1]`/`[unused2]` map to distinct real IDs (its §25 already demands the second check). If the vocabulary differs from `app/Dop/Resources/vocab.txt`, stop: the Swift tokenizer would have to change and that is a separate work order.
-3. **Hard negatives are used, not just stored.** Its §30 says hard negatives are for later stress testing only. Include them in v3 training as `CONTENT`. Coffeezilla is *the* hard case — long-form commercial language that is not an ad — and it is exactly the class v2's over-extension gets wrong. Keep them in a separate partition file so the ablation is one flag.
-4. **The stress-test partition also gets podcast hard negatives.** Add the 5 dev false alarms the lexical detector produces (`reports/016-final-report-v2.md`) as labelled `CONTENT`: hosts discussing YouTube viewing habits, a guest reciting their own website, a story about buying a domain name. These are the real-world negatives that matter, and they are already identified.
-
-### 3.4 Keep the dataset architecture-neutral
-
-The dataset document's 128/32 window layout is a *storage* choice, not a
-commitment. Its §21–23 already produce **timestamped WordPiece tokens**, which is
-the architecture-neutral representation both candidates need.
-
-- Treat `data/processed/tokens/<id>.json` as the canonical artifact, and both
-  window formats as derived views over it.
-- `build_windows.py` gains `--format window128 | tagger512`. The first emits the
-  document's layout unchanged. The second emits 512-token windows at stride 256
-  with a per-token label array and a boolean mask, where `IGNORE` spans are
-  masked out of the loss — the transferable idea from §2.1, applied to the
-  tagger.
-- Both formats share row IDs, partitions, dedup decisions, and sampling, so the
-  two trainings differ **only** in architecture. Anything else and the bake-off
-  measures the wrong thing.
-
-### 3.3 Converting the existing podcast corpus
-
-New `tools/data/build_podcast_windows.py`.
-
-- Read `data/manifests/labels-v2-*.json` and the benchmark transcripts, and emit **the same window records** as the SponsorBlock pipeline: same 128/32/46 layout, same `IGNORE` buffers, same 0.80 overlap rule, same row-ID scheme, `source_label: "codex"`.
-- Podcast transcripts have per-line times from `SpeechAnalyzer`, so token timestamps interpolate within a line exactly as §22 describes.
-- **Preserve the existing splits.** The four gold episodes and the dev/test shows keep their v2 assignment. A show that is dev or test for v2 must not become train for v3, or every v2-to-v3 comparison is meaningless.
-
-**Acceptance:** `validate_dataset.py` passes over the merged dataset, and its leakage checks are extended to assert no podcast show appears in more than one partition and no YouTube channel crosses partitions.
+**Once frozen, the test set is used exactly once, at the end.** Every intermediate decision comes from dev and calibration. If you look at test and then change something, it is no longer a test set — say so in the report and treat the result as dev.
 
 ---
 
-## 4. Part B — training
+## 4. The gate
 
-### 4.1 The bake-off
+### 4.1 Establish the baseline first
 
-Train both candidates on identical data and score both against §7. The corpus is
-small enough that this costs hours, not days, and it replaces the argument in
-§2.1 with a number.
+Absolute recall targets written today would be guesses, because the decoder is changing underneath. So the gate is **relative to a baseline you measure first**:
 
-| | A — tagger512 | B — window128 |
+> **B0** = the frozen engine decoder + v2's emissions, scored on the frozen §3 test set.
+
+Measure and record B0 before training v3. Everything below compares against it, with the decoder policy identical for both.
+
+### 4.2 Primary objective
+
+**Maximise the fraction of ground-truth ad time that gets skipped, subject to being no less safe than shipping no model at all.**
+
+- `adRecall` = ground-truth ad seconds skipped ÷ ground-truth ad seconds
+- `contentLoss` = content seconds skipped ÷ content seconds *(= 1 − content preservation rate)*
+
+Report the **whole `adRecall` vs `contentLoss` curve**, not a point. A single operating point hides whether you found a better model or just a more aggressive threshold.
+
+### 4.3 Ship criteria
+
+| # | Criterion | Threshold |
 |---|---|---|
-| Base | `MiniLM-L12-H384` (v2's) | `all-MiniLM-L6-v2` |
-| Window / stride | 512 / 256 | 128 / 16, 32-token target |
-| Supervision | per-token, `IGNORE` masked from loss | per-target, boundary targets discarded |
-| Output → lines | mean token P(ad) per line | duration-weighted mean of overlapping targets |
+| 1 | `adRecall` on the frozen test set | **≥ B0 + 0.05 absolute** |
+| 2 | `contentLoss` | **≤ 0.0041** — the lexical-only floor. Never worse than shipping no model. |
+| 3 | Content wrongly skipped before a true ad start, on audio-verified episodes | **≤ 8.0 s total** (v2: 24.4 s) |
+| 4 | Blocks whose start is > 2 s early | **≤ 1 in 13**, or the same rate on a larger set (v2: 3 in 13) |
+| 5 | Expected calibration error, per line, on held-out podcasts | **≤ 0.05** |
+| 6 | Sub-60 s block miss rate | **≤ 0.15** (v2: 0.304) |
+| 7 | Inference, 60-minute transcript, on-device | **≤ 5 s** |
+| 8 | Release bundle size | **≤ 60 MB** (v2: 33 MB) |
+| 9 | Hard-negative false-positive rate — commercial-sounding content that is not an ad | **≤ 0.02** |
 
-Ship whichever wins on `goldContentWronglySkipped` and `goldBoundariesExact`,
-with `novelBlockRecall` not regressing. **If they tie, ship A** — it reuses v2's
-proven export, windowing parity test, and Swift path, so its integration risk is
-already retired.
+Criteria 2, 3 and 4 are the safety criteria and are **not tradeable against 1**. A v3 that recalls more ads by clipping more sentences has failed, however good criterion 1 looks.
 
-Report both, including the loser. A bake-off with one row reported is an
-assertion wearing a table.
+Every block-level criterion is scored **through the engine's decoder with its policy frozen and identical to B0's.** Changing the model and the decoder in one measurement tells you nothing about either.
 
-New `tools/train_v3.py`, or extend the existing trainer if the shapes allow.
+### 4.4 Report but do not gate
 
-- Binary classification on the `[CLS]` representation. Class weighting or focal loss to handle the ~40/60 AD/CONTENT mix.
-- **Report validation per source.** A single blended number hides the failure mode where YouTube dominates and podcast performance quietly rots.
-- Early-stop on **podcast** calibration-partition loss, never on the blend. Decision 4.
-- Log the confusion matrix on hard negatives every epoch. If hard-negative false positives climb while overall accuracy climbs, the model is learning "commercial-sounding" rather than "is an ad" — stop and rebalance.
-- Devices: `mps|cuda|cpu`, matching the existing trainer's contract.
+Fused false-alarm count and fused content-preservation rate. Both are dominated by the lexical detector and no model choice moves them — that is exactly the mistake v2's gate made.
 
-**Acceptance:** a training report at `reports/017-training-v3.md` with per-source metrics, per-epoch hard-negative confusion, and the chosen checkpoint justified against the calibration partition.
+Also report, as diagnostics that should not silently regress: per-duration-band coverage, per-category performance (`hostReadSponsor`, `programmaticSpot`, `selfPromo`, `networkCrossPromo`), and per-show worst case.
 
 ---
 
-## 5. Part C — decode, calibrate, export
+## 5. Deliberately open
 
-### 5.0 Emissions, not blocks
+You choose, and you justify in the report:
 
-The reference implementation emits **one calibrated probability per line** and
-stops. It does not threshold, merge, or apply a minimum duration — those moved
-to the engine (decision 6). Keep v2's `decode` available for the parity tests as
-the pinned reference, but it is no longer the product path.
+- **Architecture.** Token tagger, windowed classifier, span model, something else. Any base model. Any context length. Any labelling scheme. The only constraints are §1 and criteria 7–8.
+- **Corpus composition and size.** What data, how much, what mix, what balance, what augmentation.
+- **Training regime.** Objective, schedule, class weighting, curriculum, ensembling.
+- **Whether to use the existing 99-episode Codex-labelled corpus at all**, and how much to trust it. It is one labeller's output and it has been relabelled several times (`data/manifests/labels-v2-attempt*.json`). Treating it as noisy is legitimate; so is discarding parts of it, if you say which and why.
+- **Whether the 2.9% of blocks over 3 minutes deserve special handling**, or whether the engine's decoder makes that moot.
 
-### 5.1 Window → line probabilities
-
-The reference implementation lives in Python (`src/admodel/infer.py`) and is what the Swift adapter is pinned to, exactly as v2's windowing was.
-
-- Score overlapping 32-token targets at stride 16, so every token is covered by two targets.
-- A **line's** probability is the duration-weighted mean of the calibrated probabilities of the targets overlapping it. Mean, not max: max is what over-extends, because one confident target drags a whole neighbouring line in.
-- Emit one probability per line. That is the contract in `plans/AD-DETECTION-ENGINE.md` §4 and the boundary between the two plans.
-
-### 5.2 Calibration
-
-- Fit **isotonic regression** on the calibration partition only (Waveform for YouTube, the v2 calibration shows for podcasts). Never on train, never on test.
-- Emit into `config.json` as `{"method": "isotonic", "knots": [[raw, calibrated], …]}`.
-- **Verify calibration on the podcast test partition**: reliability curve, and expected calibration error. Report both. If ECE on podcasts is worse than 0.05, the model is not calibrated *for the domain that matters* and §7's gate fails.
-
-### 5.3 Export
-
-- Core ML export mirroring v2's: fixed `[1, 128]` `input_ids` and `attention_mask`, int32. **Bind the output by name and record that name in `config.json`** — v2 learned this the hard way with the traced name `var_918`.
-- Parity test: Python and Core ML must agree on per-line probabilities for all four gold episodes to 1e-4, **and produce non-empty blocks.** v1's parity was green only because both sides produced nothing; that trap is documented and must not be re-entered.
-- `config.json` carries `schemaVersion: 3`, `modelVersion: "v3"`, window/stride/target sizes, the calibration block, the output name, and honest `experimental` / `gatePassed` / `failedCriteria` stamps.
+`plans/v3 Podcast Ad Dataset.md` is **one worked approach, not a specification.** Its evaluation hygiene — IGNORE buffers around boundaries, deduplicating repeated sponsor reads, hard negatives, leakage checks — is well thought through and worth stealing. Its specific window geometry, its 36-video manifest, and its partition assignment are starting points you may change or ignore. **If you follow it, say why. If you deviate, say why.**
 
 ---
 
-## 6. Part D — the Swift adapter
+## 6. Data acquisition — you have authority, with rules
 
-One file in the app, added under the engine plan's contract: `AdModelV3Adapter` implementing `AdModelAdapter`, plus a `schemaVersion == 3` case in `AdModelStore.makeAdapter()`.
+**You may go and get more data.** If error analysis says the model is weak on a category, a duration band, or a show format, go find more of it. You do not need permission for each acquisition; you need to record what you did.
 
-- Windowing ported from the Python reference, with a parity fixture, exactly as v2's `WindowingParityTests` does.
-- Applies the calibration knots.
-- Returns per-line probabilities. **Nothing else in the app changes** — that is the test of whether the engine plan's §4 abstraction actually holds.
+YouTube transcripts plus SponsorBlock `sponsor` intervals are the intended source — cheap, timestamped, and labelled by people with no stake in this model.
 
-**Acceptance:** with the engine in place, importing `adclassifier-v3` through Settings → Developer switches the app to v3 with no policy re-tune and no rebuild.
+Rules:
 
----
-
-## 7. The release gate — restated to be reachable
-
-v2's gate was partly unreachable by construction. v3's is stated on what the model controls.
-
-Scored on the **podcast** dev and gold sets, with the engine's policy fixed at whatever shipped with v2:
-
-| Criterion | Threshold |
-|---|---|
-| `novelBlockRecall` — blocks lexical misses, found | **≥ 0.62** (do not regress v2) |
-| `modelAttributableFalseAlarms` — dev false alarms beyond lexical's own 5 | **0** |
-| `goldBlocksFound` | **13 of 13** |
-| `goldContentWronglySkipped` | **≤ 8.0 s** (v2: 24.4 s — this is the criterion v3 exists to move) |
-| `goldBoundariesExact` | **≥ 12 of 13** (v2: 10) |
-| `podcastECE` — expected calibration error on the podcast test partition | **≤ 0.05** |
-| `hardNegativeFalsePositiveRate` — Coffeezilla + the 5 known lexical false alarms | **≤ 0.02** |
-| `shortBlockMissRate` — sub-60 s ground-truth blocks missed entirely | **≤ 0.15** (v2: **0.304**) |
-| Coverage, 1–2 min band | **≥ 82.9%** (do not regress) |
-| Coverage, 2–5 min band | **≥ 74.8%** (do not regress) |
-
-Every block-level row is scored **through the engine's decoder with its policy
-frozen**, so v3 and v2 are compared under identical decoding. Changing the model
-and the decoder in the same measurement tells you nothing about either.
-
-`shortBlockMissRate` is the criterion v3 most has to move — see §2.2.
-
-Fused CPR and total fused false alarms are **reported, not gated** — they are dominated by lexical and no model choice can move them.
-
-**If v3 misses `goldContentWronglySkipped`, it does not ship**, however good its recall. Over-skipping real content is the failure the user hears, and precision asymmetry is the standing rule.
+1. **Acquisition must be driven by a stated diagnosis.** Record the causal claim before fetching: *"dev error analysis shows sub-60 s programmatic spots are missed at 2× the rate of host-reads; adding N videos of category X to address it."* Data added without a diagnosis is how corpora become junk.
+2. **Never acquire anything that touches the frozen test set** — no episode, show, or channel that appears there, and no video whose sponsor read is a near-duplicate of one in it. Run the cross-partition similarity check and report the result even when it is clean.
+3. **Transcripts and SponsorBlock responses only.** Do not download audio or video.
+4. **Cache raw responses immutably**, refetch only behind an explicit `--force`, and be polite to SponsorBlock's API — it is a free community service.
+5. **Record provenance for every row**: source, retrieval date, label origin, and which diagnosis motivated it. A future reader must be able to ask "why is this in the corpus?" and get an answer.
+6. **Deduplicate sponsor reads.** The same script read across twenty episodes is one training example wearing twenty hats, and it will inflate every number you compute.
+7. **YouTube is training signal; podcasts are the authority.** Different read styles, different placement, crowd-sourced boundaries. The gate is scored on podcasts. If YouTube data improves YouTube performance and nothing else, it has not helped.
+8. **Report the corpus you ended up with** — size, composition, sources, what you rejected and why.
 
 ---
 
-## 8. Order of work
+## 7. Method discipline
 
-0. **Prerequisite, in the app repo:** `plans/AD-DETECTION-ENGINE.md` W0 and W6b. v3 cannot be scored fairly until the committed replay harness exists and the decoder question is settled, because otherwise every block-level number here is measured through the fragmenting decoder §2.2 describes. Emissions work (§3–§5) may proceed in parallel; the **gate in §7 may not be evaluated** until this lands.
+The freedom in §5 and §6 is paid for here.
 
-1. §3.1 — the SponsorBlock corpus, through `make run0-data`. Report §58 statistics. **Stop and review** — the size and quality of that dataset decides whether Part B is worth running, and the source document says so.
-2. §3.3 — convert the podcast corpus to the same window records; merge; validate leakage.
-3. §4 — train **both** candidates (§4.1) on identical data, with per-source reporting.
-4. §5 — decode reference, calibrate, export, parity.
-5. §7 — score the gate. Write `reports/018-final-report-v3.md` with the same honesty as v2's: if it fails, say which criteria and which are the model's.
-6. §6 — the Swift adapter, only once the gate passes.
+- **State the hypothesis before the experiment**, in `reports/`. What you expect, what would falsify it. An experiment that can only confirm is not an experiment.
+- **Report failures.** Every architecture tried, every corpus that did not help, every number that moved the wrong way. A report with no negative results is a report with a filter on it.
+- **Never fabricate a measurement.** If something was not run, write "not measured". This project has an explicit precedent (`plans/previous/PERFORMANCE-AND-FIXES.md` §5) where the honest answer was that the protocol could not be run as written, and that was the most useful finding in the document.
+- **One shot at the test set**, per §3.
+- **Calibration is fit on the calibration partition only** — never train, never test.
+- **Determinism.** Seed everything, sort before sampling, hash the manifests. A rebuild from cache reproduces the rows.
+- **"Do not ship" is a respected outcome.** If v3 misses the gate, report which criteria and which are actually the model's. Do not raise a threshold to make a number pass.
 
-## 9. What must be reported
+---
 
-Per `plans/v3 Podcast Ad Dataset.md` §58, plus:
+## 8. What to report
 
-- Per-source validation metrics (podcast vs SponsorBlock), never blended alone.
-- The full τ / gate table, as v2's report did.
-- Reliability curve and ECE on the podcast test partition.
-- Hard-negative confusion, including the 5 known lexical false alarms individually.
-- Both bake-off candidates' full results, including the loser's.
-- Per-line reliability curves, which are what v3 is actually optimised for (decision 7).
-- Per-duration-band coverage and miss rate, from the engine's replay harness, with the decoder policy stated and frozen.
-- `shortBlockMissRate` against v2's 0.304 — the criterion §2.2 identifies as v3's own.
-- An explicit statement of whether `goldContentWronglySkipped` improved on v2's 24.4 s. **That single number is the reason this plan exists** — and if neither candidate moves it, that is the finding: the boundary error was decode-side all along, and the fix belongs in `plans/AD-DETECTION-ENGINE.md`, not here.
+`reports/018-final-report-v3.md`, with:
+
+1. **B0**, measured, with the decoder policy stated.
+2. The frozen §3 test set: how it was built, how large, why that size, and the reasoning behind it.
+3. **The architecture you chose and why**, with the alternatives you rejected and the evidence that decided it.
+4. **The corpus you built**: composition, provenance, every acquisition with its motivating diagnosis, what you deduplicated, what you rejected.
+5. The full `adRecall` vs `contentLoss` curve, not a point.
+6. Every §4.3 criterion, pass or fail, with the number.
+7. Per-line reliability curve and ECE.
+8. Per-band, per-category, and per-show breakdowns.
+9. Everything that did not work.
+10. A recommendation: ship, do not ship, or ship shadow-only — and why.
+
+---
+
+## 9. Suggested first moves
+
+Not requirements. If a different order serves better, take it and say so.
+
+1. Establish **B0** (§4.1). Nothing can be judged before it exists.
+2. Build the **frozen evaluation set** (§3) — it constrains everything downstream and is the least reversible decision here.
+3. **Error-analyse v2 on dev**, by category, duration band, and show. The 30.4% sub-60 s miss rate is a summary statistic; find out what those blocks actually are before deciding what data or architecture would fix them.
+4. Only then decide what to build.
