@@ -35,7 +35,7 @@ Two of those three failures were never the model's: fusion is a union, so lexica
 
 ## 2. Decisions (already made)
 
-1. **v3 is a windowed target classifier, not a token tagger.** Per `plans/v3 Podcast Ad Dataset.md` §24–28: a 128-token window is `[CLS] · 46 left · [unused1] · 32 target · [unused2] · 46 right · [SEP]`, and the label describes **only the 32 target tokens**. Boundary-straddling targets are `DISCARD`ed at training time rather than taught as noise, and a ±10 s `IGNORE` buffer around every sponsor edge keeps ambiguous supervision out of the training set entirely. This directly attacks the one failure that was v2's.
+1. **The architecture is an open question, decided by a bake-off in §4.1 — not up front.** An earlier draft of this plan asserted that v3 must be a 128/32 windowed target classifier because token-level supervision causes v2's boundary over-extension. **That argument was wrong and is retracted.** See §2.1. The dataset is built architecture-neutral (§3.4) so the question can be answered with a measurement instead of an assertion.
 2. **The base model is `sentence-transformers/all-MiniLM-L6-v2`**, as the dataset plan specifies. Smaller than v2's L12; the window is 128 rather than 512, so per-episode latency stays far inside budget (v2 measured 0.853 s per 60-minute transcript against a 45 s budget, with 4× the window).
 3. **Two corpora, one label schema, kept separable.** The existing 99-episode podcast corpus (`data/manifests/labels-v2-*.json`) and the new SponsorBlock corpus are converted into the *same* window records. Every row keeps `source_label: "codex" | "sponsorblock"` so any result can be re-scored per source, and so a corpus can be ablated out without a rebuild.
 4. **Podcast audio remains the evaluation authority.** SponsorBlock/YouTube is *training* signal. The release gate is scored on the podcast corpus and the four audio-verified gold episodes — never on YouTube. YouTube ads are not podcast ads: different read style, different placement, and SponsorBlock labels are crowd-sourced with their own boundary sloppiness.
@@ -44,6 +44,47 @@ Two of those three failures were never the model's: fusion is a union, so lexica
 7. **The gate is restated to be reachable.** v2's gate was partly impossible by construction. v3's gate is stated on the **model's own contribution**, not on the fused system — see §7.
 8. **Determinism.** Seed 42 everywhere, inputs sorted before sampling, raw fetches cached immutably. A rebuild from cache must reproduce the same rows and IDs.
 9. **`releases/adclassifier-v2/` is never modified.** v3 is a new sibling directory. The app can be pointed back at v2 by importing it.
+
+### 2.1 Why the architecture is not pre-decided — a retraction
+
+The case for switching to a 128/32 target classifier rested on three claims. All
+three fail on inspection:
+
+**The cited mechanism is architecture-independent.** Discarding boundary-straddling
+supervision and applying a ±10 s `IGNORE` buffer is a good idea, and it is the
+strongest idea in the dataset document — but nothing stops a token tagger from
+masking boundary tokens out of its loss. That is standard practice. The win was
+attributed to an architecture it does not belong to.
+
+**The window classifier has coarser boundary resolution, not finer.** A 32-token
+target at stride 16 quantizes boundaries to roughly 2.5 s. v2's three boundary
+errors were 1.3 s, 7.6 s and 10.4 s. The design structurally cannot fix the
+smallest of them, and adds a quantization floor v2 does not have.
+
+**And the boundary error is probably not the model's.** `AdModelDetector.decode`
+indexes `probabilities` **by line**, merges by line gap, and sets block edges to
+`lines[run.start].start` / `lines[run.end].end`. v2's effective resolution is one
+transcript line no matter how finely it tags tokens — and the engine contract
+(`plans/AD-DETECTION-ENGINE.md` §4) keeps that true for v3. An ad starting
+mid-line contributes the whole line, which matches a 1.3 s error. Errors of 7.6 s
+and 10.4 s exceed a typical line and point at `mergeGapLines: 3` pulling in
+preceding content lines. **Both are decode problems, and both live in the engine
+plan.** No classifier swap addresses either.
+
+There is also a real cost to the switch. A 128-token window holds ~124 content
+tokens — roughly 95 words, ~38 s of speech — and its *target* is ~25 words. A
+512-token window sees ~2.6 minutes. Ad reads run 30–90 s with the signal spread
+across opener → body → CTA, so a 128-token window frequently cannot see the
+opener and the CTA together. That long-range structure is much of what separates
+"the host mentions a brand" from "the host is reading an ad."
+
+What the window design genuinely buys is **data efficiency**: many more
+independent labelled examples from the same audio, and explicit control of the
+AD/CONTENT balance. On a corpus this small that is a serious advantage. It is
+just not a boundary argument.
+
+Hence: build the dataset so it can feed either, train both, and let the gate in
+§7 decide.
 
 ---
 
@@ -64,6 +105,23 @@ Four, and only four:
 3. **Hard negatives are used, not just stored.** Its §30 says hard negatives are for later stress testing only. Include them in v3 training as `CONTENT`. Coffeezilla is *the* hard case — long-form commercial language that is not an ad — and it is exactly the class v2's over-extension gets wrong. Keep them in a separate partition file so the ablation is one flag.
 4. **The stress-test partition also gets podcast hard negatives.** Add the 5 dev false alarms the lexical detector produces (`reports/016-final-report-v2.md`) as labelled `CONTENT`: hosts discussing YouTube viewing habits, a guest reciting their own website, a story about buying a domain name. These are the real-world negatives that matter, and they are already identified.
 
+### 3.4 Keep the dataset architecture-neutral
+
+The dataset document's 128/32 window layout is a *storage* choice, not a
+commitment. Its §21–23 already produce **timestamped WordPiece tokens**, which is
+the architecture-neutral representation both candidates need.
+
+- Treat `data/processed/tokens/<id>.json` as the canonical artifact, and both
+  window formats as derived views over it.
+- `build_windows.py` gains `--format window128 | tagger512`. The first emits the
+  document's layout unchanged. The second emits 512-token windows at stride 256
+  with a per-token label array and a boolean mask, where `IGNORE` spans are
+  masked out of the loss — the transferable idea from §2.1, applied to the
+  tagger.
+- Both formats share row IDs, partitions, dedup decisions, and sampling, so the
+  two trainings differ **only** in architecture. Anything else and the bake-off
+  measures the wrong thing.
+
 ### 3.3 Converting the existing podcast corpus
 
 New `tools/data/build_podcast_windows.py`.
@@ -77,6 +135,27 @@ New `tools/data/build_podcast_windows.py`.
 ---
 
 ## 4. Part B — training
+
+### 4.1 The bake-off
+
+Train both candidates on identical data and score both against §7. The corpus is
+small enough that this costs hours, not days, and it replaces the argument in
+§2.1 with a number.
+
+| | A — tagger512 | B — window128 |
+|---|---|---|
+| Base | `MiniLM-L12-H384` (v2's) | `all-MiniLM-L6-v2` |
+| Window / stride | 512 / 256 | 128 / 16, 32-token target |
+| Supervision | per-token, `IGNORE` masked from loss | per-target, boundary targets discarded |
+| Output → lines | mean token P(ad) per line | duration-weighted mean of overlapping targets |
+
+Ship whichever wins on `goldContentWronglySkipped` and `goldBoundariesExact`,
+with `novelBlockRecall` not regressing. **If they tie, ship A** — it reuses v2's
+proven export, windowing parity test, and Swift path, so its integration risk is
+already retired.
+
+Report both, including the loser. A bake-off with one row reported is an
+assertion wearing a table.
 
 New `tools/train_v3.py`, or extend the existing trainer if the shapes allow.
 
@@ -152,7 +231,7 @@ Fused CPR and total fused false alarms are **reported, not gated** — they are 
 
 1. §3.1 — the SponsorBlock corpus, through `make run0-data`. Report §58 statistics. **Stop and review** — the size and quality of that dataset decides whether Part B is worth running, and the source document says so.
 2. §3.3 — convert the podcast corpus to the same window records; merge; validate leakage.
-3. §4 — train, with per-source reporting.
+3. §4 — train **both** candidates (§4.1) on identical data, with per-source reporting.
 4. §5 — decode reference, calibrate, export, parity.
 5. §7 — score the gate. Write `reports/018-final-report-v3.md` with the same honesty as v2's: if it fails, say which criteria and which are the model's.
 6. §6 — the Swift adapter, only once the gate passes.
@@ -165,4 +244,5 @@ Per `plans/v3 Podcast Ad Dataset.md` §58, plus:
 - The full τ / gate table, as v2's report did.
 - Reliability curve and ECE on the podcast test partition.
 - Hard-negative confusion, including the 5 known lexical false alarms individually.
-- An explicit statement of whether `goldContentWronglySkipped` improved on v2's 24.4 s. **That single number is the reason this plan exists.**
+- Both bake-off candidates' full results, including the loser's.
+- An explicit statement of whether `goldContentWronglySkipped` improved on v2's 24.4 s. **That single number is the reason this plan exists** — and if neither candidate moves it, that is the finding: the boundary error was decode-side all along, and the fix belongs in `plans/AD-DETECTION-ENGINE.md`, not here.
