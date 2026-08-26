@@ -121,7 +121,38 @@ actor AdModelDetector {
             category: "AdModel")
     }
 
+    /// Returns one raw model probability for every transcript line.
+    ///
+    /// The model predicts at token level (and may see a line more than once
+    /// when windows overlap). Predictions are first averaged within each
+    /// line/window occurrence and then across occurrences, exactly as they
+    /// are for detect(_:). Decoding is deliberately not part of this API;
+    /// the engine owns thresholding, merging, and duration gates.
+    func lineProbabilities(_ lines: [TranscriptSegment]) async throws -> [Double] {
+        let inference = try await inferLineProbabilities(lines)
+        log(metrics: inference.metrics)
+        return inference.lineProbabilities
+    }
+
     func detect(_ lines: [TranscriptSegment]) async throws -> AdModelDetectionResult {
+        let inference = try await inferLineProbabilities(lines)
+        let blocks = Self.decode(
+            lines: lines, probabilities: inference.lineProbabilities, config: config)
+        log(metrics: inference.metrics)
+        return AdModelDetectionResult(
+            blocks: blocks,
+            lineProbabilities: inference.lineProbabilities,
+            metrics: inference.metrics)
+    }
+
+    private struct LineProbabilityInference: Sendable {
+        let lineProbabilities: [Double]
+        let metrics: AdModelPassMetrics
+    }
+
+    private func inferLineProbabilities(
+        _ lines: [TranscriptSegment]
+    ) async throws -> LineProbabilityInference {
         let started = DispatchTime.now().uptimeNanoseconds
         let windowing = try Self.buildWindows(
             lines: lines, tokenizer: tokenizer, config: config)
@@ -147,17 +178,17 @@ actor AdModelDetector {
             guard !values.isEmpty else { return 0.0 }
             return values.reduce(0, +) / Double(values.count)
         }
-        let blocks = Self.decode(
-            lines: lines, probabilities: lineProbabilities, config: config)
         let elapsed = Double(DispatchTime.now().uptimeNanoseconds - started) / 1_000_000_000
         let metrics = AdModelPassMetrics(
             windowCount: windowing.windows.count,
             truncatedLineCount: windowing.truncatedLineCount,
             wallClockSeconds: elapsed)
+        return LineProbabilityInference(lineProbabilities: lineProbabilities, metrics: metrics)
+    }
+
+    private func log(metrics: AdModelPassMetrics) {
         logger.info(
             "Ad model pass windows=\(metrics.windowCount) truncatedLines=\(metrics.truncatedLineCount) wallClockSec=\(metrics.wallClockSeconds)")
-        return AdModelDetectionResult(
-            blocks: blocks, lineProbabilities: lineProbabilities, metrics: metrics)
     }
 
     /// Builds fixed-size inputs while preserving transcript line boundaries.

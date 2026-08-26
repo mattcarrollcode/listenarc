@@ -143,15 +143,13 @@ private final class CachedUserDefaultBool: @unchecked Sendable {
     }
     var isDownloaded: Bool { localURL != nil }
 
-    /// Ad segments the player should actually skip: detector output the user
-    /// hasn't rejected, plus anything the user marked themselves. Model
-    /// output stays shadow-only until the user enables it in Settings.
+    /// Ad segments the player should actually skip. Model-only rows have
+    /// already been admitted or rejected by the engine at detection time;
+    /// keeping the live filter to the durable user override means playback,
+    /// transcript snapshots, and exports all agree on the same result.
     var activeAdSegments: [AdSegment] {
         adSegments
-            .filter {
-                $0.override != .notAnAd &&
-                (AdModelSettings.skipModelBlocks || $0.source != .model)
-            }
+            .filter { $0.override != .notAnAd }
             .sorted { $0.start < $1.start }
     }
 

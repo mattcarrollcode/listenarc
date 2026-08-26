@@ -21,7 +21,12 @@ enum AdFusion {
 
     /// Returns the union used for scoring and display. Provenance is retained
     /// so a fused block can be attributed to lexical detection or the model.
-    static func union(lexical: [Interval], model: [Interval]) -> [Block] {
+    ///
+    /// `mergeGapSeconds` is deliberately an argument rather than an engine
+    /// constant. The engine policy owns the gap, while the default preserves
+    /// the v2 algorithm and its existing callers/tests.
+    static func union(lexical: [Interval], model: [Interval],
+                      mergeGapSeconds: Double = 1.0) -> [Block] {
         struct Candidate {
             let start: Double
             let end: Double
@@ -41,10 +46,11 @@ enum AdFusion {
         }
 
         guard var current = candidates.first else { return [] }
+        let mergeGap = mergeGapSeconds.isFinite ? max(0, mergeGapSeconds) : 0
         var result = [Block]()
 
         for candidate in candidates.dropFirst() {
-            if candidate.start - current.end <= 1.0 {
+            if candidate.start - current.end <= mergeGap {
                 current = Candidate(
                     start: current.start,
                     end: max(current.end, candidate.end),

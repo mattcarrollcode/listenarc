@@ -115,6 +115,8 @@ struct SettingsView: View {
     @State private var showingImportResult = false
     @State private var showingAdModelImporter = false
     @State private var adModelAvailability: AdModelAvailability = .absent
+    @State private var adModelConfiguration: AdModelConfig?
+    @State private var adEnginePolicyVersion: String?
     @State private var annotatedCount = 0
     @AppStorage("skipModelBlocks") private var skipModelBlocks = true
     // Same key and raw values as PlayedRetention.current. @AppStorage makes
@@ -150,7 +152,7 @@ struct SettingsView: View {
                 } header: {
                     Text("Playback")
                 } footer: {
-                    Text("Experimental. The model sometimes starts a block a few seconds early, which can clip the end of a sentence.")
+                    Text("Applies when an episode is processed or re-run. Uncalibrated model releases remain shadow-only.")
                 }
 
                 Section {
@@ -254,7 +256,7 @@ struct SettingsView: View {
             }
             .navigationTitle("Settings")
             .task {
-                adModelAvailability = await AdModelStore.shared.availability()
+                await refreshAdModelStatus()
                 annotatedCount = episodes.reduce(into: 0) {
                     if !$1.annotations.isEmpty { $0 += 1 }
                 }
@@ -291,7 +293,12 @@ struct SettingsView: View {
             // the bundle is missing a resource rather than the user skipping a step.
             return "Missing from app"
         case .ready(let version, let experimental):
-            return experimental ? "\(version) · experimental" : version
+            let calibration = adModelConfiguration?.calibration == nil
+                ? "uncalibrated"
+                : "calibrated"
+            let policy = adEnginePolicyVersion.map { " · policy \($0)" } ?? ""
+            let suffix = experimental ? " · experimental" : ""
+            return "\(version) · \(calibration)\(policy)\(suffix)"
         case .failed(let reason):
             return "Failed: \(reason)"
         }
@@ -373,10 +380,25 @@ struct SettingsView: View {
             }
             do {
                 try await AdModelStore.shared.installBundle(from: url)
-                adModelAvailability = await AdModelStore.shared.availability()
+                await refreshAdModelStatus()
             } catch {
                 adModelAvailability = .failed(error.localizedDescription)
             }
+        }
+    }
+
+    private func refreshAdModelStatus() async {
+        adModelAvailability = await AdModelStore.shared.availability()
+        adModelConfiguration = try? await AdModelStore.shared.configuration()
+        if let policy = try? await AdEnginePolicyStore.shared.load() {
+            adEnginePolicyVersion = policy.policyVersion
+        } else if let bundled = try? AdEnginePolicy.loadBundled() {
+            // A malformed imported policy must not make Settings claim that
+            // no engine policy exists. Detection uses the same bundled
+            // fallback, so report the policy that will actually run.
+            adEnginePolicyVersion = bundled.policyVersion
+        } else {
+            adEnginePolicyVersion = nil
         }
     }
 }

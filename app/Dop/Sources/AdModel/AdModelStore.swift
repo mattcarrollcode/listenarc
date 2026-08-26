@@ -13,6 +13,35 @@ struct AdModelConfig: Codable, Sendable {
     let threshold: Double
     let mergeGapLines: Int
     let minBlockSec: Double
+    /// Optional release calibration. Older v2 bundles intentionally omit
+    /// this field and therefore remain uncalibrated/shadow-only.
+    var calibration: AdModelCalibration? = nil
+}
+
+extension AdModelConfig {
+    private enum CodingKeys: String, CodingKey {
+        case schemaVersion, modelVersion, experimental, gatePassed, failedCriteria
+        case windowTokens, strideTokens, threshold, mergeGapLines, minBlockSec, calibration
+    }
+
+    /// Calibration was added after the shipped v2 release. Decode it with
+    /// `decodeIfPresent` so existing bundles remain valid while malformed
+    /// calibration metadata still fails closed through its validating decoder.
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        schemaVersion = try container.decode(Int.self, forKey: .schemaVersion)
+        modelVersion = try container.decode(String.self, forKey: .modelVersion)
+        experimental = try container.decode(Bool.self, forKey: .experimental)
+        gatePassed = try container.decode(Bool.self, forKey: .gatePassed)
+        failedCriteria = try container.decode([String].self, forKey: .failedCriteria)
+        windowTokens = try container.decode(Int.self, forKey: .windowTokens)
+        strideTokens = try container.decode(Int.self, forKey: .strideTokens)
+        threshold = try container.decode(Double.self, forKey: .threshold)
+        mergeGapLines = try container.decode(Int.self, forKey: .mergeGapLines)
+        minBlockSec = try container.decode(Double.self, forKey: .minBlockSec)
+        calibration = try container.decodeIfPresent(
+            AdModelCalibration.self, forKey: .calibration)
+    }
 }
 
 enum AdModelAvailability: Sendable {
@@ -104,12 +133,33 @@ actor AdModelStore {
     /// is not.
     func makeDetector() throws -> AdModelDetector {
         let loaded = try load()
+        guard loaded.config.schemaVersion == 2 else {
+            throw AdModelStoreError.unsupportedSchema(loaded.config.schemaVersion)
+        }
+        return try makeDetector(model: loaded.model, config: loaded.config)
+    }
+
+    /// Builds the model adapter consumed by the ad engine. Keep schema
+    /// routing here so adding a future release only adds an adapter and a
+    /// switch case; model-specific details never leak into the engine.
+    func makeAdapter() throws -> any AdModelAdapter {
+        let loaded = try load()
+        switch loaded.config.schemaVersion {
+        case 2:
+            let detector = try makeDetector(model: loaded.model, config: loaded.config)
+            return AdModelV2Adapter(detector: detector, config: loaded.config)
+        default:
+            throw AdModelStoreError.unsupportedSchema(loaded.config.schemaVersion)
+        }
+    }
+
+    private func makeDetector(model: MLModel, config: AdModelConfig) throws -> AdModelDetector {
         let installedVocabulary = tokenizerVocabularyURL
         let tokenizer = fileManager.fileExists(atPath: installedVocabulary.path)
             ? try WordPiece(vocabularyURL: installedVocabulary)
             : try WordPiece()
         return AdModelDetector(
-            model: CoreMLModelBox(loaded.model), tokenizer: tokenizer, config: loaded.config)
+            model: CoreMLModelBox(model), tokenizer: tokenizer, config: config)
     }
 
     /// The config a caller needs for reporting, without the model attached.
@@ -132,11 +182,14 @@ actor AdModelStore {
         }
     }
 
-    /// Replaces the installed release with the three runtime resources that
-    /// are intentionally kept outside the app bundle.
+    /// Replaces the installed release with the runtime resources that are
+    /// intentionally kept outside the app bundle. engine-policy.json is
+    /// optional so older releases continue to install, but is copied when a
+    /// release supplies one.
     func installBundle(from sourceDirectory: URL) throws {
-        let names = ["AdClassifier.mlpackage", "config.json", "tokenizer"]
-        let sources = names.map { sourceDirectory.appending(path: $0) }
+        let requiredNames = ["AdClassifier.mlpackage", "config.json", "tokenizer"]
+        let optionalNames = ["engine-policy.json"]
+        let sources = requiredNames.map { sourceDirectory.appending(path: $0) }
         guard sources.allSatisfy({ fileManager.fileExists(atPath: $0.path) }) else {
             throw AdModelStoreError.invalidBundle
         }
@@ -149,13 +202,24 @@ actor AdModelStore {
             try fileManager.removeItem(at: compiledURL)
         }
 
-        for name in names {
+        for name in requiredNames {
             let source = sourceDirectory.appending(path: name)
             let destination = modelsDirectory.appending(path: name)
             if fileManager.fileExists(atPath: destination.path) {
                 try fileManager.removeItem(at: destination)
             }
             try fileManager.copyItem(at: source, to: destination)
+        }
+
+        for name in optionalNames {
+            let source = sourceDirectory.appending(path: name)
+            let destination = modelsDirectory.appending(path: name)
+            if fileManager.fileExists(atPath: destination.path) {
+                try fileManager.removeItem(at: destination)
+            }
+            if fileManager.fileExists(atPath: source.path) {
+                try fileManager.copyItem(at: source, to: destination)
+            }
         }
     }
 
@@ -264,9 +328,6 @@ actor AdModelStore {
         }
         let config = try JSONDecoder().decode(
             AdModelConfig.self, from: Data(contentsOf: url))
-        guard config.schemaVersion == 2 else {
-            throw AdModelStoreError.unsupportedSchema(config.schemaVersion)
-        }
         return config
     }
 

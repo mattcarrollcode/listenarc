@@ -42,7 +42,7 @@ final class AdFusionTests: XCTestCase {
         }
     }
 
-    func testModelBlocksFollowTheSkipSwitchInBothPositions() {
+    func testActiveSegmentsUseOnlyTheDurableUserOverride() {
         let previous = AdModelSettings.skipModelBlocks
         defer { AdModelSettings.skipModelBlocks = previous }
 
@@ -52,8 +52,10 @@ final class AdFusionTests: XCTestCase {
         let model = addSegment(to: episode, start: 50, end: 60, source: .model)
 
         AdModelSettings.skipModelBlocks = false
-        XCTAssertEqual(episode.activeAdSegments.map(\.source), [.detector, .user])
-        XCTAssertEqual(episode.activeAdSegments.map(\.start), [lexical.start, user.start])
+        XCTAssertEqual(episode.activeAdSegments.map(\.source), [.detector, .user, .model])
+        XCTAssertEqual(episode.activeAdSegments.map(\.start), [
+            lexical.start, user.start, model.start
+        ])
 
         AdModelSettings.skipModelBlocks = true
         XCTAssertEqual(
@@ -61,6 +63,9 @@ final class AdFusionTests: XCTestCase {
         XCTAssertEqual(episode.activeAdSegments.map(\.start), [
             lexical.start, user.start, model.start
         ])
+
+        model.override = .notAnAd
+        XCTAssertEqual(episode.activeAdSegments.map(\.source), [.detector, .user])
     }
 
     /// The switch ships on. Registration is what makes that true for an

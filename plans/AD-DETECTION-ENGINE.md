@@ -1,6 +1,6 @@
 # ListenArc — implementation plan: a real ad-detection engine
 
-**Status:** Ready to implement · **Created:** 2026-08-26 · **Owner:** @mattcarrollcode
+**Status:** Implemented; production gate passed; uncalibrated W5 activation rejected · **Created:** 2026-08-26 · **Owner:** @mattcarrollcode
 
 Self-contained work order. Every design decision is made — implement, don't re-litigate.
 
@@ -233,6 +233,11 @@ block together.
 **Do not skip to W5 because the CRF is more interesting.** A cheap experiment
 that can retire an expensive one comes first.
 
+**Result (2026-08-26):** W0 recovered 162.0 s of the 691.6 s fragmentation
+loss and reduced split blocks from 5 to 4, but content preservation fell from
+0.9947 to 0.9873 (846.5 s of content skipped, 495.2 s more than v2 union).
+W0 therefore fails the precision gate and W5 proceeds.
+
 ### W1. Extract per-line probabilities; stop decoding in the model layer
 
 - Add `AdModelAdapter` (§4) and `AdModelV2Adapter`.
@@ -358,6 +363,17 @@ duration model can catch because the line is genuinely long.
 - The four gold episodes keep all 13 true blocks.
 - Short-band behaviour is reported separately: the 10 s–2 min bands must not lose coverage. Decision 6 exists to prevent it; W5 is where it is verified.
 
+**Result (2026-08-26):** the exact Swift semi-CRF replay over the 18 dev
+episodes reduced split blocks from 5 to 3 and fragmentation loss from 691.6 s
+to 371.7 s, while increasing coverage in every duration band. It nevertheless
+failed the non-negotiable precision gate: CPR was 0.9663, with 16 false-alarm
+blocks and 2,244.5 s of content skipped. Model-only novel recall was 22/58
+(0.3793), also below v2's 36/58. These inputs are raw, uncalibrated v2 scores,
+so the failed experiment is not activated: the shipped v2 adapter is
+shadow-only and cannot influence model-only output or lexical boundaries. The
+semi-CRF implementation and policy remain available for a calibrated release,
+which must pass this same replay before activation.
+
 ### W6. Wire into `Pipeline`, delete the inline fusion
 
 - `Pipeline.process` stage 3 becomes: lexical → adapter probabilities (best-effort; `nil` on any failure) → `AdEngine.detect` → persist.
@@ -405,19 +421,32 @@ is the only behaviour-visible commit. W7 gates the release.
 
 Fill in on completion of W7. Leave "not run" rather than an estimate.
 
-| Metric | Lexical only (floor) | v2 union (today) | + W0 hysteresis | Engine v1 |
-|---|---:|---:|---:|---:|
-| False-alarm blocks, dev | 5 | 5 | | |
-| Content preservation, dev | 0.9959 | 0.9959 | | |
-| Novel-block recall | 0 | 0.62 | | |
-| Gold blocks found (of 13) | — | 13 | | |
-| Gold content wrongly skipped | — | 24.4 s | | |
-| **Unskipped dev ad time** | — | **1829 s (25.6%)** | | |
-| **Blocks split into ≥2 predictions** | — | **5 of 74** | | |
-| **Ad time lost to fragmentation** | — | **692 s (37.8% of unskipped)** | | |
-| Coverage, < 60 s band | — | 64.1% | | |
-| Coverage, 1–2 min band | — | 82.9% | | |
-| Coverage, 2–5 min band | — | 74.8% | | |
+| Metric | Lexical only (floor) | v2 union (today) | + W0 hysteresis | W5 raw-v2 experiment (rejected) | Engine v1 (shipped) |
+|---|---:|---:|---:|---:|---:|
+| False-alarm blocks, dev | 5 | 5 | 7 | 16 | 5 |
+| Content preservation, dev | 0.9959 | 0.9947 | 0.9873 | 0.9663 | **0.9959** |
+| Model-only novel-block recall | 0 | 0.6207 | 0.7241 | 0.3793 | 0 |
+| Gold blocks found (of 13) | — | 13 | not run | not run | **13** |
+| Gold content wrongly skipped | — | 24.4 s | not run | not run | **0 s** |
+| **Unskipped dev ad time** | 4975.7 s | **1828.8 s (25.6%)** | 1460.2 s | 787.4 s | 5001.4 s |
+| **Blocks split into ≥2 predictions** | 2 of 74 | **5 of 74** | 4 of 74 | 3 of 74 | 2 of 74 |
+| **Ad time lost to fragmentation** | 496.8 s | **691.6 s (37.8% of unskipped)** | 529.6 s | 371.7 s | 506.2 s |
+| Coverage, < 60 s band | 33.1% | 64.1% | 64.3% | 95.7% | 29.6% |
+| Coverage, 1–2 min band | 38.0% | 82.9% | 90.7% | 95.7% | 37.5% |
+| Coverage, 2–5 min band | 25.6% | 74.8% | 79.0% | 87.1% | 25.4% |
+
+Production W7 compiled the checked-in Swift engine sources and scored all 99
+top-100 episodes plus the four gold episodes. Top-100 precision/recall was
+0.8990/0.3606, CPR was 0.9968, and there were 18 false-alarm blocks. Across all
+334 authoritative `labels-v2.json` blocks, precision/recall was 0.9085/0.3870
+and CPR was 0.9969. All 13 gold blocks survived with no content skipped.
+
+The rejection census contains 1 `gate:absoluteDuration`, 10
+`gate:singleLine`, and 2 `rule:interrogativeVeto` rejections. The full-corpus
+overlap audit found no rule-vetoed candidate overlapping a labelled true ad.
+The duration histogram is fitted to the authoritative 334-block
+`labels-v2.json`; the older `labels-v2-attempt2.json` has 651 blocks and is
+recorded in the replay artifact as stale rather than silently substituted.
 
 The three per-band coverage rows are the guard on decision 6. **A change that
 lifts the 2–5 min row while dropping the 1–2 min row has not worked**, however

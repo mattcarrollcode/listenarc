@@ -18,7 +18,6 @@ struct AnnotationView: View {
     @State private var adSegmentRevision = 0
     @State private var visibleRowIDs: Set<AnnotationDisplayRow.ID> = []
     @State private var didRestoreScroll = false
-    @AppStorage("skipModelBlocks") private var skipModelBlocks = true
 
     private var documentKey: String {
         "\(episode.guid):\(episode.transcriptJSON?.count ?? 0):\(adSegmentRevision)"
@@ -83,12 +82,12 @@ struct AnnotationView: View {
             List {
                 Section {
                     ForEach(sortedSegments) { segment in
-                        DetectedRow(segment: segment, skipModelBlocks: skipModelBlocks) {
+                        DetectedRow(segment: segment) {
                             toggle(segment)
                         }
                     }
                 } header: {
-                    Text("Detected — \(AdDetector.version)")
+                    Text("Detected — engine output")
                 } footer: {
                     Text("Tap transcript lines below to mark an ad we missed.")
                 }
@@ -454,7 +453,6 @@ struct EpisodeDetailView: View {
 
 private struct DetectedRow: View {
     let segment: AdSegment
-    let skipModelBlocks: Bool
     let onToggle: () -> Void
 
     private var rejected: Bool { segment.override == .notAnAd }
@@ -469,7 +467,7 @@ private struct DetectedRow: View {
                 Text(formatTime(segment.start) + " – " + formatTime(segment.end))
                     .font(.caption.weight(.medium).monospacedDigit())
                 if isModel {
-                    Text(skipModelBlocks ? "Model · skipped" : "Model · not skipped")
+                    Text("Model · engine candidate")
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                 }

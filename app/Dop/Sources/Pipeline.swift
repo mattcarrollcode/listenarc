@@ -74,6 +74,7 @@ final class Pipeline {
     private(set) var lastError: String?
     @ObservationIgnored private var progressObjects: [String: EpisodeProgress] = [:]
     @ObservationIgnored private var admission = PipelineAdmission()
+    @ObservationIgnored private var redetecting: Set<String> = []
     @ObservationIgnored private var generatingChapters: Set<String> = []
     private let context: ModelContext
     @ObservationIgnored private var episodesByGUID: [String: Episode] = [:]
@@ -95,7 +96,9 @@ final class Pipeline {
     init(context: ModelContext) { self.context = context }
 
     func progress(for guid: String) -> EpisodeProgress? { progressObjects[guid] }
-    func isRunning(_ guid: String) -> Bool { admission.running.contains(guid) }
+    func isRunning(_ guid: String) -> Bool {
+        admission.isPending(guid) || redetecting.contains(guid)
+    }
 
     /// What the whole pipeline will cost, before any of it has started.
     /// Lets the UI show "about 3 min" on an episode nobody has touched yet.
@@ -166,6 +169,10 @@ final class Pipeline {
 
     func process(_ episode: Episode) {
         let guid = episode.guid
+        // Detection-only reprocessing does not occupy the download/transcribe
+        // admission queue, but it still owns this episode until its shared
+        // detection task completes.
+        guard !redetecting.contains(guid) else { return }
         episodesByGUID[guid] = episode
 
         switch admission.admit(guid, capacity: Self.maxConcurrentJobs) {
@@ -281,28 +288,10 @@ final class Pipeline {
                 self.mutate(guid, immediate: true) { $0.analyze.phase = .active }
                 episode.processing = .analyzing
 
-                let blocks = AdDetector.detect(segments)
-                self.deleteDetectorSegments(from: episode)
-                for block in blocks {
-                    let segment = AdSegment(start: block.startSec, end: block.endSec,
-                                            evidence: block.evidence)
-                    segment.episode = episode
-                    self.context.insert(segment)
-                }
-
-                // The model is deliberately a best-effort shadow stage. A
-                // failed load or prediction must not hold an episode in work.
-                await self.insertModelSegments(
-                    for: episode,
-                    transcript: segments,
-                    lexical: blocks.map {
-                        AdInterval(start: $0.startSec, end: $0.endSec)
-                    })
-
-                episode.processing = .ready
-                try? self.context.save()
-                NotificationCenter.default.post(
-                    name: .listenArcEpisodeSegmentsDidChange, object: episode.guid)
+                // The engine owns lexical/model fusion and persistence. Keep
+                // this call identical to the redetect path so a first pass
+                // cannot disagree with a later re-run.
+                await self.detectAndPersist(episode: episode, transcript: segments)
                 self.mutate(guid, immediate: true) {
                     $0.analyze.phase = .done
                     $0.analyze.fraction = 1
@@ -331,28 +320,33 @@ final class Pipeline {
         guard let data = episode.transcriptJSON,
               let segments = try? JSONDecoder().decode([TranscriptSegment].self, from: data)
         else { return }
+        guard !redetecting.contains(episode.guid),
+              !admission.isPending(episode.guid) else { return }
+        redetecting.insert(episode.guid)
+
+        // Remove stale detector/model output synchronously so the UI and
+        // callers never observe the previous pass while the async model stage
+        // is running. `detectAndPersist` repeats this idempotently immediately
+        // before inserting the new engine result.
         deleteDetectorSegments(from: episode)
-        let blocks = AdDetector.detect(segments)
-        for block in blocks {
-            let segment = AdSegment(start: block.startSec, end: block.endSec,
-                                    evidence: block.evidence)
-            segment.episode = episode
-            context.insert(segment)
-        }
+        episode.processing = .analyzing
+        var redetectProgress = Self.forecast(for: episode)
+        redetectProgress.queuePosition = nil
+        redetectProgress.analyze.phase = .active
+        redetectProgress.analyze.fraction = 0
+        redetectProgress.analyze.eta = Estimates.analysisSeconds
+        setProgress(episode.guid, value: redetectProgress)
         try? context.save()
+        // Redetection intentionally clears the old derived rows before the
+        // async pass starts. Notify playback and transcript views now so they
+        // cannot keep skipping a stale block while the replacement is being
+        // computed; `finishDetection` posts again for the final result.
         NotificationCenter.default.post(
             name: .listenArcEpisodeSegmentsDidChange, object: episode.guid)
         Task { @MainActor [weak self] in
             guard let self else { return }
-            await self.insertModelSegments(
-                for: episode,
-                transcript: segments,
-                lexical: blocks.map {
-                    AdInterval(start: $0.startSec, end: $0.endSec)
-                })
-            try? self.context.save()
-            NotificationCenter.default.post(
-                name: .listenArcEpisodeSegmentsDidChange, object: episode.guid)
+            defer { self.redetecting.remove(episode.guid) }
+            await self.detectAndPersist(episode: episode, transcript: segments)
             if episode.chapters.isEmpty {
                 await self.generateChaptersIfNeeded(episode)
             }
@@ -363,7 +357,7 @@ final class Pipeline {
     /// annotations as durable ground truth.
     func reprocess(_ episode: Episode, from stage: ReprocessStage) {
         let guid = episode.guid
-        guard !admission.isPending(guid) else { return }
+        guard !isRunning(guid) else { return }
 
         switch stage {
         case .adDetection:
@@ -543,51 +537,148 @@ final class Pipeline {
         }
     }
 
-    private func insertModelSegments(
-        for episode: Episode,
-        transcript: [TranscriptSegment],
-        lexical: [AdInterval]
+    /// Runs one complete, policy-driven detection pass and persists only the
+    /// engine's final blocks. Model loading and inference are best effort: a
+    /// missing/broken release must not prevent lexical detection from
+    /// producing a result. The policy itself is required because it defines
+    /// the engine's gates and fusion behaviour.
+    private func detectAndPersist(
+        episode: Episode,
+        transcript: [TranscriptSegment]
     ) async {
-        let availability = await AdModelStore.shared.availability()
-        switch availability {
-        case .absent:
+        guard let policy = await loadDetectionPolicy(for: episode.guid) else {
+            // A missing or malformed imported policy must never make the
+            // lexical detector disappear. `loadDetectionPolicy` makes one
+            // direct bundled-policy attempt before giving up; this final
+            // failure means the bundle itself is unavailable or invalid.
+            finishDetection(for: episode)
             return
-        case .failed(let reason):
-            logger.error(
-                "Ad model unavailable for \(episode.guid, privacy: .public): \(reason, privacy: .public)")
-            return
-        case .ready:
-            break
         }
 
+        // Do not let model availability determine whether the lexical pass
+        // runs. The adapter is an optional enhancement to the same engine
+        // invocation, never a second producer of SwiftData segments.
+        var adapter: (any AdModelAdapter)?
         do {
-            let modelConfig = try await AdModelStore.shared.configuration()
-            let detector = try await AdModelStore.shared.makeDetector()
-            let result = try await detector.detect(transcript)
-
-            for block in result.blocks {
-                let coveredByLexical = lexical.contains {
-                    block.startSec >= $0.start && block.endSec <= $0.end
-                }
-                guard !coveredByLexical else { continue }
-
-                let probability = block.confidence.isFinite
-                    ? min(max(block.confidence, 0), 1)
-                    : 0
-                let segment = AdSegment(
-                    start: block.startSec,
-                    end: block.endSec,
-                    confidence: Int((probability * 100).rounded()),
-                    evidence: [String(format: "model p=%.2f", probability)],
-                    source: .model,
-                    detectorVersion: modelConfig.modelVersion)
-                segment.episode = episode
-                context.insert(segment)
-            }
+            adapter = try await AdModelStore.shared.makeAdapter()
         } catch {
             logger.error(
-                "Ad model stage failed for \(episode.guid, privacy: .public): \(error.localizedDescription, privacy: .public)")
+                "Ad model unavailable for \(episode.guid, privacy: .public): \(error.localizedDescription, privacy: .public)")
+            adapter = nil
         }
+
+        var modelProbabilities: [Double]?
+        var modelIsCalibrated = false
+        var modelVersion = "model-none"
+        if let adapter {
+            let rawVersion = adapter.version.trimmingCharacters(in: .whitespacesAndNewlines)
+            if rawVersion.isEmpty {
+                modelVersion = "model-unknown"
+            } else {
+                modelVersion = rawVersion.hasPrefix("model-")
+                    ? rawVersion
+                    : "model-\(rawVersion)"
+            }
+            modelIsCalibrated = adapter.isCalibrated
+            if modelIsCalibrated {
+                do {
+                    modelProbabilities = try await adapter.lineProbabilities(for: transcript)
+                } catch {
+                    // A malformed output (including a wrong line count) is not a
+                    // reason to drop lexical results. Ignore just this model pass.
+                    logger.error(
+                        "Ad model inference failed for \(episode.guid, privacy: .public): \(error.localizedDescription, privacy: .public)")
+                    modelProbabilities = nil
+                    modelIsCalibrated = false
+                    modelVersion = "model-none"
+                }
+            } else {
+                // Raw scores from an uncalibrated release are shadow-only. Do
+                // not spend a Core ML pass on probabilities that the engine
+                // is forbidden to consume.
+                modelProbabilities = nil
+            }
+        } else {
+            modelProbabilities = nil
+        }
+
+        let lexical = AdDetector.detect(transcript)
+        let duration = max(episode.duration, transcript.last?.end ?? 0)
+        let emitModelOnly = modelIsCalibrated && AdModelSettings.skipModelBlocks
+        let result = AdEngine.detect(
+            transcript: transcript,
+            episodeDuration: duration,
+            lexical: lexical,
+            modelProbabilities: modelProbabilities,
+            policy: policy,
+            modelIsCalibrated: modelIsCalibrated,
+            emitModelOnly: emitModelOnly,
+            showTitle: episode.podcast?.title)
+
+        // Imported policies are versioned, so the persisted provenance tells
+        // the audit/export path exactly which engine policy, lexical detector,
+        // and model release produced a row.
+        let provenance = "\(policy.policyVersion)+\(AdDetector.version)+\(modelVersion)"
+        let mayPersistModelOnly = modelIsCalibrated && emitModelOnly
+
+        deleteDetectorSegments(from: episode)
+        for block in result.blocks {
+            // Keep this persistence-side guard even though uncalibrated scores
+            // are withheld from the engine above. It protects this boundary
+            // if a future engine policy exposes a diagnostic model-only block.
+            guard block.source != .model || mayPersistModelOnly else { continue }
+
+            let confidence = min(max(block.confidence, 0), 100)
+            let segment = AdSegment(
+                start: block.start,
+                end: block.end,
+                confidence: confidence,
+                evidence: block.evidence,
+                source: block.source,
+                detectorVersion: provenance)
+            segment.episode = episode
+            context.insert(segment)
+        }
+
+        finishDetection(for: episode)
+    }
+
+    /// Imported policy files are user-provided runtime data and can be stale,
+    /// truncated, or otherwise invalid. Keep the store's normal precedence,
+    /// but recover to the shipped policy for this production path so a bad
+    /// import cannot suppress lexical detection. The shared store remains
+    /// strict for callers that need to report an invalid imported file; this
+    /// boundary is deliberately fail-open to the known-good bundle.
+    private func loadDetectionPolicy(for guid: String) async -> AdEnginePolicy? {
+        do {
+            return try await AdEnginePolicyStore.shared.load()
+        } catch {
+            logger.error(
+                "Imported ad engine policy unavailable for \(guid, privacy: .public): \(error.localizedDescription, privacy: .public); falling back to bundle")
+            do {
+                return try AdEnginePolicy.loadBundled()
+            } catch {
+                logger.error(
+                    "Bundled ad engine policy unavailable for \(guid, privacy: .public): \(error.localizedDescription, privacy: .public)")
+                return nil
+            }
+        }
+    }
+
+    private func finishDetection(for episode: Episode) {
+        episode.processing = .ready
+        try? context.save()
+        // Initial processing updates this stage immediately after the shared
+        // helper returns; redetection has no outer stage wrapper, so complete
+        // the progress object here as well. The assignment is idempotent for
+        // the first-run path and keeps both paths observably equivalent.
+        mutate(episode.guid, immediate: true) {
+            $0.analyze.phase = .done
+            $0.analyze.fraction = 1
+            $0.analyze.eta = nil
+        }
+        NotificationCenter.default.post(
+            name: .listenArcEpisodeSegmentsDidChange, object: episode.guid)
     }
 
     enum PipelineError: LocalizedError {
