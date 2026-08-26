@@ -1,6 +1,7 @@
 import Foundation
 import SwiftData
 import Observation
+import os
 
 enum ReprocessStage: Equatable {
     case adDetection
@@ -25,6 +26,9 @@ final class Pipeline {
     private var running: Set<String> = []
     private var generatingChapters: Set<String> = []
     private let context: ModelContext
+    private let logger = Logger(
+        subsystem: Bundle.main.bundleIdentifier ?? "ListenArc",
+        category: "Pipeline")
 
     init(context: ModelContext) { self.context = context }
 
@@ -156,15 +160,22 @@ final class Pipeline {
                 episode.processing = .analyzing
 
                 let blocks = AdDetector.detect(segments)
-                for existing in episode.adSegments where existing.source == .detector {
-                    self.context.delete(existing)
-                }
+                self.deleteDetectorSegments(from: episode)
                 for block in blocks {
                     let segment = AdSegment(start: block.startSec, end: block.endSec,
                                             evidence: block.evidence)
                     segment.episode = episode
                     self.context.insert(segment)
                 }
+
+                // The model is deliberately a best-effort shadow stage. A
+                // failed load or prediction must not hold an episode in work.
+                await self.insertModelSegments(
+                    for: episode,
+                    transcript: segments,
+                    lexical: blocks.map {
+                        AdInterval(start: $0.startSec, end: $0.endSec)
+                    })
 
                 episode.processing = .ready
                 try? self.context.save()
@@ -198,10 +209,9 @@ final class Pipeline {
         guard let data = episode.transcriptJSON,
               let segments = try? JSONDecoder().decode([TranscriptSegment].self, from: data)
         else { return }
-        for existing in episode.adSegments where existing.source == .detector {
-            context.delete(existing)
-        }
-        for block in AdDetector.detect(segments) {
+        deleteDetectorSegments(from: episode)
+        let blocks = AdDetector.detect(segments)
+        for block in blocks {
             let segment = AdSegment(start: block.startSec, end: block.endSec,
                                     evidence: block.evidence)
             segment.episode = episode
@@ -210,9 +220,19 @@ final class Pipeline {
         try? context.save()
         NotificationCenter.default.post(
             name: .listenArcEpisodeSegmentsDidChange, object: episode.guid)
-        if episode.chapters.isEmpty {
-            Task { @MainActor [weak self] in
-                await self?.generateChaptersIfNeeded(episode)
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            await self.insertModelSegments(
+                for: episode,
+                transcript: segments,
+                lexical: blocks.map {
+                    AdInterval(start: $0.startSec, end: $0.endSec)
+                })
+            try? self.context.save()
+            NotificationCenter.default.post(
+                name: .listenArcEpisodeSegmentsDidChange, object: episode.guid)
+            if episode.chapters.isEmpty {
+                await self.generateChaptersIfNeeded(episode)
             }
         }
     }
@@ -228,9 +248,7 @@ final class Pipeline {
             redetect(episode)
 
         case .transcription, .download:
-            for segment in Array(episode.adSegments) where segment.source == .detector {
-                context.delete(segment)
-            }
+            deleteDetectorSegments(from: episode)
             for chapter in Array(episode.chapters) {
                 context.delete(chapter)
             }
@@ -286,6 +304,60 @@ final class Pipeline {
         var current = progressByGUID[guid] ?? PipelineProgress()
         body(&current)
         progressByGUID[guid] = current
+    }
+
+    private func deleteDetectorSegments(from episode: Episode) {
+        for segment in Array(episode.adSegments)
+        where segment.source == .detector || segment.source == .model {
+            context.delete(segment)
+        }
+    }
+
+    private func insertModelSegments(
+        for episode: Episode,
+        transcript: [TranscriptSegment],
+        lexical: [AdInterval]
+    ) async {
+        let availability = await AdModelStore.shared.availability()
+        switch availability {
+        case .absent:
+            return
+        case .failed(let reason):
+            logger.error(
+                "Ad model unavailable for \(episode.guid, privacy: .public): \(reason, privacy: .public)")
+            return
+        case .ready:
+            break
+        }
+
+        do {
+            let modelConfig = try await AdModelStore.shared.configuration()
+            let detector = try await AdModelStore.shared.makeDetector()
+            let result = try await detector.detect(transcript)
+
+            for block in result.blocks {
+                let coveredByLexical = lexical.contains {
+                    block.startSec >= $0.start && block.endSec <= $0.end
+                }
+                guard !coveredByLexical else { continue }
+
+                let probability = block.confidence.isFinite
+                    ? min(max(block.confidence, 0), 1)
+                    : 0
+                let segment = AdSegment(
+                    start: block.startSec,
+                    end: block.endSec,
+                    confidence: Int((probability * 100).rounded()),
+                    evidence: [String(format: "model p=%.2f", probability)],
+                    source: .model,
+                    detectorVersion: modelConfig.modelVersion)
+                segment.episode = episode
+                context.insert(segment)
+            }
+        } catch {
+            logger.error(
+                "Ad model stage failed for \(episode.guid, privacy: .public): \(error.localizedDescription, privacy: .public)")
+        }
     }
 
     enum PipelineError: LocalizedError {

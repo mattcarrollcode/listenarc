@@ -23,8 +23,17 @@ enum ProcessingState: Int, Codable, Sendable {
     }
 }
 
-enum SegmentSource: Int, Codable, Sendable { case detector = 0, user }
+enum SegmentSource: Int, Codable, Sendable { case detector = 0, user, model = 2 }
 enum UserOverride: Int, Codable, Sendable { case none = 0, notAnAd, adjusted }
+
+enum AdModelSettings {
+    private static let skipModelBlocksKey = "skipModelBlocks"
+
+    static var skipModelBlocks: Bool {
+        get { UserDefaults.standard.bool(forKey: skipModelBlocksKey) }
+        set { UserDefaults.standard.set(newValue, forKey: skipModelBlocksKey) }
+    }
+}
 
 @Model final class Podcast {
     @Attribute(.unique) var feedURL: String
@@ -100,10 +109,14 @@ enum UserOverride: Int, Codable, Sendable { case none = 0, notAnAd, adjusted }
     var isDownloaded: Bool { localURL != nil }
 
     /// Ad segments the player should actually skip: detector output the user
-    /// hasn't rejected, plus anything the user marked themselves.
+    /// hasn't rejected, plus anything the user marked themselves. Model
+    /// output stays shadow-only until the user enables it in Settings.
     var activeAdSegments: [AdSegment] {
         adSegments
-            .filter { $0.override != .notAnAd }
+            .filter {
+                $0.override != .notAnAd &&
+                (AdModelSettings.skipModelBlocks || $0.source != .model)
+            }
             .sorted { $0.start < $1.start }
     }
 

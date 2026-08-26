@@ -737,12 +737,13 @@ enum AnnotationExport {
                 ]
             ]
             payload["predictions"] = episode.adSegments
-                .filter { $0.source == .detector }
+                .filter { $0.source == .detector || $0.source == .model }
                 .map { segment in
                     [
                         "start": segment.start,
                         "end": segment.end,
                         "evidence": segment.evidence,
+                        "source": segment.source == .model ? "model" : "detector",
                         "user": segment.override == .notAnAd ? "rejected" : "confirmed"
                     ] as [String: Any]
                 }

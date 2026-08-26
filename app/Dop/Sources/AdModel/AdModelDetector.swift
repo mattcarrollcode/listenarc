@@ -24,14 +24,17 @@ private final class AdModelInput: NSObject, MLFeatureProvider, @unchecked Sendab
 
 /// The loaded model is immutable; this box lets Core ML's concurrent
 /// prediction API receive it without transferring actor-isolated state.
-private final class CoreMLModelBox: @unchecked Sendable {
+/// Carries an `MLModel` across isolation boundaries. Core ML models are
+/// thread-safe for inference but not `Sendable`, so the box is the one place
+/// that unsafety is asserted, rather than at every call site.
+final class CoreMLModelBox: @unchecked Sendable {
     let value: MLModel
 
     init(_ value: MLModel) {
         self.value = value
     }
 
-    func prediction(from provider: AdModelInput) async throws -> MLFeatureProvider {
+    fileprivate func prediction(from provider: AdModelInput) async throws -> MLFeatureProvider {
         try await value.prediction(from: provider)
     }
 }
@@ -109,8 +112,8 @@ actor AdModelDetector {
     private let config: AdModelConfig
     private let logger: Logger
 
-    init(model: MLModel, tokenizer: WordPiece, config: AdModelConfig) {
-        self.model = CoreMLModelBox(model)
+    init(model: CoreMLModelBox, tokenizer: WordPiece, config: AdModelConfig) {
+        self.model = model
         self.tokenizer = tokenizer
         self.config = config
         self.logger = Logger(

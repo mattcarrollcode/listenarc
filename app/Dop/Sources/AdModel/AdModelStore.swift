@@ -55,7 +55,10 @@ actor AdModelStore {
 
     /// Loads the model and its release metadata. The model stays in this
     /// actor so repeated inference passes do not compile or reload it.
-    func load() throws -> (model: MLModel, config: AdModelConfig) {
+    ///
+    /// `MLModel` is not `Sendable`, so this stays isolated to the actor and
+    /// callers get a detector from `makeDetector()` instead.
+    private func load() throws -> (model: MLModel, config: AdModelConfig) {
         do {
             return try loadCachedOrCompile()
         } catch AdModelStoreError.absent {
@@ -64,6 +67,26 @@ actor AdModelStore {
             logger.error("Ad model unavailable: \(error.localizedDescription, privacy: .public)")
             throw error
         }
+    }
+
+    /// Builds a detector around the cached model without letting the
+    /// non-`Sendable` `MLModel` cross an isolation boundary. `AdModelDetector`
+    /// is an actor, so handing that back is safe where handing back the model
+    /// is not.
+    func makeDetector() throws -> AdModelDetector {
+        let loaded = try load()
+        let tokenizer = try WordPiece(vocabularyURL: tokenizerVocabularyURL)
+        return AdModelDetector(
+            model: CoreMLModelBox(loaded.model), tokenizer: tokenizer, config: loaded.config)
+    }
+
+    /// The config a caller needs for reporting, without the model attached.
+    func configuration() throws -> AdModelConfig {
+        try load().config
+    }
+
+    private var tokenizerVocabularyURL: URL {
+        modelsDirectory.appending(path: "tokenizer/vocab.txt")
     }
 
     func availability() -> AdModelAvailability {
