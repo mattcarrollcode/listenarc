@@ -129,33 +129,110 @@ Also report, as diagnostics that should not silently regress: per-duration-band 
 You choose, and you justify in the report:
 
 - **Architecture.** Token tagger, windowed classifier, span model, something else. Any base model. Any context length. Any labelling scheme. The only constraints are §1 and criteria 7–8.
-- **Corpus composition and size.** What data, how much, what mix, what balance, what augmentation.
+- **Corpus composition and size**, above the required floor in §6. What else, how much, what mix, what balance, what augmentation.
 - **Training regime.** Objective, schedule, class weighting, curriculum, ensembling.
 - **Whether to use the existing 99-episode Codex-labelled corpus at all**, and how much to trust it. It is one labeller's output and it has been relabelled several times (`data/manifests/labels-v2-attempt*.json`). Treating it as noisy is legitimate; so is discarding parts of it, if you say which and why.
 - **Whether the 2.9% of blocks over 3 minutes deserve special handling**, or whether the engine's decoder makes that moot.
 
-`plans/v3 Podcast Ad Dataset.md` is **one worked approach, not a specification.** Its evaluation hygiene — IGNORE buffers around boundaries, deduplicating repeated sponsor reads, hard negatives, leakage checks — is well thought through and worth stealing. Its specific window geometry, its 36-video manifest, and its partition assignment are starting points you may change or ignore. **If you follow it, say why. If you deviate, say why.**
+One thing is *not* open: §6 requires a YouTube/SponsorBlock corpus of ~100
+labelled videos. What you do with it afterwards is.
 
 ---
 
-## 6. Data acquisition — you have authority, with rules
+## 6. Required: a YouTube/SponsorBlock corpus of ~100 labelled videos
 
-**You may go and get more data.** If error analysis says the model is weak on a category, a duration band, or a show format, go find more of it. You do not need permission for each acquisition; you need to record what you did.
+This one is a **deliverable, not a judgement call.** Everything after it is open again.
 
-YouTube transcripts plus SponsorBlock `sponsor` intervals are the intended source — cheap, timestamped, and labelled by people with no stake in this model.
+### 6.1 Why it is required rather than left to you
 
-Rules:
+The existing supervision is 99 podcast episodes labelled by one Codex pass,
+relabelled several times (`data/manifests/labels-v2-attempt1/2/3`,
+`-relabel`, `-pre-adfree-recheck`). However good it is, it is **one labeller's
+judgement**, and a model trained on it can only learn to agree with that
+labeller. v2's headline recall number has exactly this problem: it was measured
+against labels produced by the same model family the detector was trained on.
 
-1. **Acquisition must be driven by a stated diagnosis.** Record the causal claim before fetching: *"dev error analysis shows sub-60 s programmatic spots are missed at 2× the rate of host-reads; adding N videos of category X to address it."* Data added without a diagnosis is how corpora become junk.
-2. **Never acquire anything that touches the frozen test set** — no episode, show, or channel that appears there, and no video whose sponsor read is a near-duplicate of one in it. Run the cross-partition similarity check and report the result even when it is clean.
+SponsorBlock intervals are labelled by thousands of people with no stake in this
+model, on a completely different corpus. Roughly doubling supervision with an
+independent label source is worth mandating, and is not something to discover
+you skipped after a training run disappoints.
+
+### 6.2 The floor
+
+**~100 YouTube videos** that survive preflight, each with:
+
+- a timestamped English transcript (manual captions preferred, auto acceptable — record which), and
+- at least one SponsorBlock `sponsor` interval with `actionType == "skip"` (except deliberate hard negatives, which must have zero).
+
+The 36 videos in `plans/v3 Podcast Ad Dataset.md` §2–5 are a **curated seed** —
+they are already partitioned and sanity-checked. Take them, minus §6.3, and
+choose the remaining ~64 yourself.
+
+"~100" means roughly 100 *accepted*, not requested. If preflight rejects a
+quarter of your candidates, go get more. Report requested vs accepted with
+reasons, per §6.5 rule 8.
+
+### 6.3 Hard rule: Waveform is excluded entirely
+
+**`Waveform` appears in the Run 0 manifest as the calibration partition and is
+also one of the four frozen podcast test episodes** (`splits-v2.json`:
+`everyday-things`, `indicator`, `p1-matt-tommy`, `waveform`). It is published as
+both a podcast and a YouTube channel, so those four "calibration" videos may be
+the same episodes as the gold test episode — and even where they are not, they
+are the same show reading the same recurring sponsors.
+
+Using it anywhere — train, calibration, or diagnostics — contaminates the test
+set that the entire §4 gate rests on. **Drop all four Waveform videos and
+replace them with a different channel.**
+
+Then generalise the check rather than trusting this one catch: **every candidate
+channel must be checked against every show in the frozen test and dev splits,
+by name and by sponsor-read similarity, before acquisition.** Podcast-on-YouTube
+double publication is common and this will not be the only instance. Report the
+check even when it comes back clean.
+
+### 6.4 What the ~100 must cover
+
+Composition is yours; these are the properties the corpus must have, because
+they are where the current one is thin:
+
+- **The full duration range**, including 2–5 minute host-reads. The podcast corpus has 20 such blocks in dev and 1 in test, and they are 17.5% of all ad time.
+- **Both read styles**: fast programmatic pods and discursive single-advertiser host-reads. §2.1 shows these fail differently.
+- **Hard negatives** — commercial-sounding content that is not an ad. The Run 0 manifest's Coffeezilla partition is a good instance of the class; it is not the only one.
+- **More than a handful of channels.** Four videos from one channel is four samples of one house style, not four independent samples.
+
+### 6.5 Acquisition rules
+
+These are about integrity, not volume, and they apply to the required ~100 and
+to anything further you fetch.
+
+1. **Acquisition beyond the floor must be driven by a stated diagnosis.** Record the causal claim before fetching: *"dev error analysis shows sub-60 s programmatic spots missed at 2× the rate of host-reads; adding N videos of that class to address it."* Data added without a diagnosis is how corpora become junk.
+2. **Never acquire anything that touches the frozen test set** — no episode, show, or channel appearing there, and no video whose sponsor read is a near-duplicate of one in it. §6.3 is the first application of this rule, not the whole of it.
 3. **Transcripts and SponsorBlock responses only.** Do not download audio or video.
 4. **Cache raw responses immutably**, refetch only behind an explicit `--force`, and be polite to SponsorBlock's API — it is a free community service.
-5. **Record provenance for every row**: source, retrieval date, label origin, and which diagnosis motivated it. A future reader must be able to ask "why is this in the corpus?" and get an answer.
-6. **Deduplicate sponsor reads.** The same script read across twenty episodes is one training example wearing twenty hats, and it will inflate every number you compute.
-7. **YouTube is training signal; podcasts are the authority.** Different read styles, different placement, crowd-sourced boundaries. The gate is scored on podcasts. If YouTube data improves YouTube performance and nothing else, it has not helped.
-8. **Report the corpus you ended up with** — size, composition, sources, what you rejected and why.
+5. **Record provenance for every row**: source, retrieval date, label origin, and the diagnosis that motivated it. A future reader must be able to ask "why is this in the corpus?" and get an answer.
+6. **Deduplicate sponsor reads.** The same script across twenty videos is one training example wearing twenty hats, and it will inflate every number you compute. `plans/v3 Podcast Ad Dataset.md` §31–35 is a sound method for this.
+7. **YouTube is training signal; podcasts are the authority.** Different read styles, different placement, crowd-sourced boundaries. The §4 gate is scored on podcasts. If YouTube data improves YouTube performance and nothing else, it has not helped — and you will only notice if you report per-source metrics.
+8. **Report the corpus you ended up with**: requested vs accepted, rejections with reasons, composition, sources, and what deduplication removed.
 
----
+### 6.6 From here it is open again
+
+The floor is ~100 videos acquired and labelled. **How you get from there to §4 is yours.**
+
+Open, and expected to be argued in the report: how to convert intervals into
+training examples; window geometry and labelling scheme; whether to mask
+boundary regions and by how much; how to mix and weight YouTube against podcast
+data; whether to use all of the ~100 or a filtered subset; whether to use the
+existing Codex-labelled corpus at all and how far to trust it; whether the
+required ~100 turns out to be enough, and how much more to go and get.
+
+`plans/v3 Podcast Ad Dataset.md` remains **one worked approach, not a
+specification.** Its evaluation hygiene — IGNORE buffers around boundaries,
+sponsor-read deduplication, hard negatives, leakage checks, deterministic row
+IDs — is well thought through and worth taking. Its window geometry (128/32/16),
+its partition assignment, and its training-example format are starting points
+you may change or discard. Its §57 checklist is a useful acceptance list for the
+acquisition half. **If you follow it, say why. If you deviate, say why.**
 
 ## 7. Method discipline
 
@@ -178,13 +255,14 @@ The freedom in §5 and §6 is paid for here.
 1. **B0**, measured, with the decoder policy stated.
 2. The frozen §3 test set: how it was built, how large, why that size, and the reasoning behind it.
 3. **The architecture you chose and why**, with the alternatives you rejected and the evidence that decided it.
-4. **The corpus you built**: composition, provenance, every acquisition with its motivating diagnosis, what you deduplicated, what you rejected.
-5. The full `adRecall` vs `contentLoss` curve, not a point.
-6. Every §4.3 criterion, pass or fail, with the number.
-7. Per-line reliability curve and ECE.
-8. Per-band, per-category, and per-show breakdowns.
-9. Everything that did not work.
-10. A recommendation: ship, do not ship, or ship shadow-only — and why.
+4. **The corpus you built**: the ~100 YouTube videos requested vs accepted with rejection reasons, the §6.3 collision check against every frozen split, composition, provenance, every acquisition beyond the floor with its motivating diagnosis, what deduplication removed, and what you rejected.
+5. **Per-source metrics** — podcast and YouTube separately, never only blended. Rule 7 is unenforceable without them.
+6. The full `adRecall` vs `contentLoss` curve, not a point.
+7. Every §4.3 criterion, pass or fail, with the number.
+8. Per-line reliability curve and ECE.
+9. Per-band, per-category, and per-show breakdowns.
+10. Everything that did not work.
+11. A recommendation: ship, do not ship, or ship shadow-only — and why.
 
 ---
 
@@ -195,4 +273,5 @@ Not requirements. If a different order serves better, take it and say so.
 1. Establish **B0** (§4.1). Nothing can be judged before it exists.
 2. Build the **frozen evaluation set** (§3) — it constrains everything downstream and is the least reversible decision here.
 3. **Error-analyse v2 on dev**, by category, duration band, and show. The 30.4% sub-60 s miss rate is a summary statistic; find out what those blocks actually are before deciding what data or architecture would fix them.
-4. Only then decide what to build.
+4. Acquire the §6 corpus. Preflight is cheap and its rejection rate tells you early whether ~100 is realistic from your candidate list.
+5. Only then decide what to build.
