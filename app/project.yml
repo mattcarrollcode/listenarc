@@ -62,3 +62,20 @@ targets:
         GENERATE_INFOPLIST_FILE: NO
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         TARGETED_DEVICE_FAMILY: "1"
+
+  # Logic tests for the ad-model integration: WordPiece parity, windowing,
+  # decode, and fusion. Hosted by the app target so `@testable import ListenArc`
+  # works without duplicating sources.
+  ListenArcTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: Tests
+    dependencies:
+      - target: ListenArc
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: app.listenarc.tests
+        CODE_SIGN_STYLE: Automatic
+        DEVELOPMENT_TEAM: DDVFBD62K8

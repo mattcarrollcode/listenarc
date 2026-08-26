@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 import shutil
 from pathlib import Path
 from typing import Any
@@ -84,11 +85,22 @@ def assemble(
     output: str = "releases/adclassifier-v2",
     benchmark: str | None = None,
     parity: str | None = None,
+    experimental: bool = False,
 ) -> Path:
     eval_path = resolve_path(root, evaluation)
     payload = json.loads(eval_path.read_text(encoding="utf-8"))
-    if not payload.get("pass"):
+    failed = sorted(name for name, passed in payload.get("criteria", {}).items() if not passed)
+    if not payload.get("pass") and not experimental:
         raise RuntimeError("W7 release blocked: reports/015-final-eval-v2.json is not a PASS")
+    if not payload.get("pass"):
+        # An ungated bundle exists so the model can be exercised by hand. It is
+        # stamped as such in config.json and carries the criteria it failed, so
+        # nothing downstream can mistake it for a release that earned its place.
+        print(
+            "WARNING: assembling an EXPERIMENTAL bundle; the W7 gate did not pass. "
+            f"Failed criteria: {', '.join(failed) or 'unknown'}",
+            file=sys.stderr,
+        )
     chosen = payload.get("chosen") or {}
     threshold = chosen.get("threshold")
     if threshold is None:
@@ -118,6 +130,9 @@ def assemble(
     config = {
         "schemaVersion": 2,
         "modelVersion": "v2",
+        "experimental": not payload.get("pass", False),
+        "gatePassed": bool(payload.get("pass", False)),
+        "failedCriteria": failed,
         "gitSha": git_sha(root),
         "base": "microsoft/MiniLM-L12-H384-uncased",
         "windowTokens": 512,
@@ -157,6 +172,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--output", default="releases/adclassifier-v2")
     parser.add_argument("--benchmark")
     parser.add_argument("--parity")
+    parser.add_argument(
+        "--experimental",
+        action="store_true",
+        help="assemble even though the W7 gate failed; stamps the bundle as ungated",
+    )
     args = parser.parse_args(argv)
     result = assemble(
         project_root(args.project_root),
@@ -166,6 +186,7 @@ def main(argv: list[str] | None = None) -> int:
         output=args.output,
         benchmark=args.benchmark,
         parity=args.parity,
+        experimental=args.experimental,
     )
     print(result)
     return 0
