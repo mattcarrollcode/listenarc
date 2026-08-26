@@ -40,10 +40,12 @@ Two of those three failures were never the model's: fusion is a union, so lexica
 3. **Two corpora, one label schema, kept separable.** The existing 99-episode podcast corpus (`data/manifests/labels-v2-*.json`) and the new SponsorBlock corpus are converted into the *same* window records. Every row keeps `source_label: "codex" | "sponsorblock"` so any result can be re-scored per source, and so a corpus can be ablated out without a rebuild.
 4. **Podcast audio remains the evaluation authority.** SponsorBlock/YouTube is *training* signal. The release gate is scored on the podcast corpus and the four audio-verified gold episodes — never on YouTube. YouTube ads are not podcast ads: different read style, different placement, and SponsorBlock labels are crowd-sourced with their own boundary sloppiness.
 5. **The output contract is per-line calibrated P(ad).** v3 windows are mapped to transcript lines by temporal overlap inside the Swift adapter. The engine never learns that v3 is windowed — see `plans/AD-DETECTION-ENGINE.md` §4.
-6. **v3 ships a calibration block or it does not ship.** `config.json` gains `calibration` (isotonic, fit on the calibration partition, never on train or test). Without it the engine treats v3's blocks as shadow-only, which defeats the point of the release.
-7. **The gate is restated to be reachable.** v2's gate was partly impossible by construction. v3's gate is stated on the **model's own contribution**, not on the fused system — see §7.
-8. **Determinism.** Seed 42 everywhere, inputs sorted before sampling, raw fetches cached immutably. A rebuild from cache must reproduce the same rows and IDs.
-9. **`releases/adclassifier-v2/` is never modified.** v3 is a new sibling directory. The app can be pointed back at v2 by importing it.
+6. **v3 does not decode.** Segment structure — where a block starts, stops, and whether it survives a quiet stretch — belongs to the engine's segmental decoder (`plans/AD-DETECTION-ENGINE.md` §W5), because it needs lexical evidence too and must apply to every model version. **v3's job is emissions that are well-calibrated line by line, nothing more.** See §2.2.
+7. **The metric v3 is optimised for is per-line calibration, not block F1.** A model whose blocks look good under one decoder and fall apart under another is overfitted to that decoder. Report per-line reliability, and report block metrics only through the engine's decoder.
+8. **v3 ships a calibration block or it does not ship.** `config.json` gains `calibration` (isotonic, fit on the calibration partition, never on train or test). Without it the engine treats v3's blocks as shadow-only, which defeats the point of the release.
+9. **The gate is restated to be reachable.** v2's gate was partly impossible by construction. v3's gate is stated on the **model's own contribution**, not on the fused system — see §7.
+10. **Determinism.** Seed 42 everywhere, inputs sorted before sampling, raw fetches cached immutably. A rebuild from cache must reproduce the same rows and IDs.
+11. **`releases/adclassifier-v2/` is never modified.** v3 is a new sibling directory. The app can be pointed back at v2 by importing it.
 
 ### 2.1 Why the architecture is not pre-decided — a retraction
 
@@ -85,6 +87,32 @@ just not a boundary argument.
 
 Hence: build the dataset so it can feed either, train both, and let the gate in
 §7 decide.
+
+### 2.2 What the app's biggest failure is, and why it is not v3's to fix
+
+Replaying v2's dev predictions against ground truth (`plans/AD-DETECTION-ENGINE.md`
+§1.3) found that **five ground-truth blocks, of 74, account for 37.8% of all
+unskipped ad time.** They are long single-advertiser host-reads that get split
+into two predicted blocks with a hole in the middle: coverage falls from 98–100%
+when a long block is predicted once, to 32–59% when it is predicted twice.
+
+That is `mergeGapLines: 3` at τ = 0.96 failing to hold a state, not a model that
+cannot see. **95% of ads fit inside a single 512-token window** (median 35 s ≈
+115 tokens; p95 115 s ≈ 375 tokens). Enlarging the context window is not the
+lever, and a v3 that chased block-level metrics under the *existing* decoder
+would be optimising against a broken measuring device.
+
+So the split of responsibility is:
+
+| Failure | Owner |
+|---|---|
+| Long blocks fragmenting mid-ad | Engine — `plans/AD-DETECTION-ENGINE.md` §W0, §W5 |
+| 30.4% of sub-60 s blocks missed entirely | **v3** — a recall problem in the emissions |
+| Boundaries 1–10 s early | Shared: line quantisation is engine-side; genuine early firing is v3's |
+
+**The sub-60 s miss rate is v3's headline target.** It is the worst miss rate of
+any duration band, it is a property of the emissions, and no decoder recovers a
+block whose lines never score above threshold at all.
 
 ---
 
@@ -171,6 +199,13 @@ New `tools/train_v3.py`, or extend the existing trainer if the shapes allow.
 
 ## 5. Part C — decode, calibrate, export
 
+### 5.0 Emissions, not blocks
+
+The reference implementation emits **one calibrated probability per line** and
+stops. It does not threshold, merge, or apply a minimum duration — those moved
+to the engine (decision 6). Keep v2's `decode` available for the parity tests as
+the pinned reference, but it is no longer the product path.
+
 ### 5.1 Window → line probabilities
 
 The reference implementation lives in Python (`src/admodel/infer.py`) and is what the Swift adapter is pinned to, exactly as v2's windowing was.
@@ -220,6 +255,15 @@ Scored on the **podcast** dev and gold sets, with the engine's policy fixed at w
 | `goldBoundariesExact` | **≥ 12 of 13** (v2: 10) |
 | `podcastECE` — expected calibration error on the podcast test partition | **≤ 0.05** |
 | `hardNegativeFalsePositiveRate` — Coffeezilla + the 5 known lexical false alarms | **≤ 0.02** |
+| `shortBlockMissRate` — sub-60 s ground-truth blocks missed entirely | **≤ 0.15** (v2: **0.304**) |
+| Coverage, 1–2 min band | **≥ 82.9%** (do not regress) |
+| Coverage, 2–5 min band | **≥ 74.8%** (do not regress) |
+
+Every block-level row is scored **through the engine's decoder with its policy
+frozen**, so v3 and v2 are compared under identical decoding. Changing the model
+and the decoder in the same measurement tells you nothing about either.
+
+`shortBlockMissRate` is the criterion v3 most has to move — see §2.2.
 
 Fused CPR and total fused false alarms are **reported, not gated** — they are dominated by lexical and no model choice can move them.
 
@@ -228,6 +272,8 @@ Fused CPR and total fused false alarms are **reported, not gated** — they are 
 ---
 
 ## 8. Order of work
+
+0. **Prerequisite, in the app repo:** `plans/AD-DETECTION-ENGINE.md` W0 and W6b. v3 cannot be scored fairly until the committed replay harness exists and the decoder question is settled, because otherwise every block-level number here is measured through the fragmenting decoder §2.2 describes. Emissions work (§3–§5) may proceed in parallel; the **gate in §7 may not be evaluated** until this lands.
 
 1. §3.1 — the SponsorBlock corpus, through `make run0-data`. Report §58 statistics. **Stop and review** — the size and quality of that dataset decides whether Part B is worth running, and the source document says so.
 2. §3.3 — convert the podcast corpus to the same window records; merge; validate leakage.
@@ -245,4 +291,7 @@ Per `plans/v3 Podcast Ad Dataset.md` §58, plus:
 - Reliability curve and ECE on the podcast test partition.
 - Hard-negative confusion, including the 5 known lexical false alarms individually.
 - Both bake-off candidates' full results, including the loser's.
+- Per-line reliability curves, which are what v3 is actually optimised for (decision 7).
+- Per-duration-band coverage and miss rate, from the engine's replay harness, with the decoder policy stated and frozen.
+- `shortBlockMissRate` against v2's 0.304 — the criterion §2.2 identifies as v3's own.
 - An explicit statement of whether `goldContentWronglySkipped` improved on v2's 24.4 s. **That single number is the reason this plan exists** — and if neither candidate moves it, that is the finding: the boundary error was decode-side all along, and the fix belongs in `plans/AD-DETECTION-ENGINE.md`, not here.

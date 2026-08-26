@@ -57,6 +57,45 @@ if endSec - startSec < minSec && !(edge && strong) { continue }
 
 **Neither is fixed by tuning a number.** "Would be sponsored by" is a *counterfactual* — grammatically and semantically not an ad read. No probability threshold distinguishes it from "this episode is sponsored by", because lexically they are nearly identical. It needs a rule layer that understands the framing, plus a duration/evidence gate that is applied to the *fused* output rather than three times independently.
 
+### 1.3 Long ads fragment, and that is where most of the leaked ad time is
+
+Measured by replaying `reports/015-final-eval-v2.json`'s dev predictions against
+`data/manifests/labels-v2.json` — 18 episodes, 74 ground-truth blocks:
+
+| Ground-truth duration | n | avg # predicted blocks | % covered | % missed entirely |
+|---|---:|---:|---:|---:|
+| < 60 s | 23 | 0.70 | 64.1% | **30.4%** |
+| 1–2 min | 30 | 0.97 | 82.9% | 3.3% |
+| 2–5 min | 20 | 1.10 | 74.8% | 10.0% |
+
+**Coverage collapses precisely when a block fragments.** Every long block that
+got *one* predicted block is 98–100% covered. Every one that got *two* is
+32–59% covered — the model leaves the AD state mid-block, `mergeGapLines: 3`
+(about 10–15 s) cannot bridge the dip, and a hole opens in the middle of the ad.
+
+The loss is extremely concentrated:
+
+```text
+dev ground-truth ad time      7139 s
+unskipped                     1829 s  (25.6%)
+
+blocks split into >= 2 predictions:  5  of 74
+  their ground-truth time     1260 s, only 45.1% covered
+  ad the user actually hears   692 s  = 37.8% of ALL unskipped ad time
+```
+
+**Five blocks account for 38% of every ad-second that gets through.** They are
+not stitched multi-advertiser pods — advertiser count does not correlate with
+duration at all (1 advertiser: median 35.2 s; 6 advertisers: 37.4 s). They are
+single-advertiser host-reads and self-promo, talked around discursively for
+minutes, which locally reads like content.
+
+**This is a decoding failure, not an encoding one.** Median ad 35 s is ~115
+tokens; p95 of 115 s is ~375 tokens. **95% of ads already fit inside one
+512-token window.** The encoder can see them; the decoder cannot hold on to
+them. The entire long-range mechanism today is `mergeGapLines: 3` at τ = 0.96,
+which cannot represent "stay in AD across a low-confidence dip."
+
 ---
 
 ## 2. Decisions (already made)
@@ -65,12 +104,13 @@ if endSec - startSec < minSec && !(edge && strong) { continue }
 2. **The model contract is a calibrated per-line probability, nothing else.** Any model — v2's 512-token tagger, v3's 128/32 window classifier, anything later — is adapted to `[Double]`, one calibrated P(ad) per transcript line. **This is the whole answer to "slot in a future model without an adjustment period":** the engine never sees tokens, windows, strides, or architecture. See §4.
 3. **Probabilities are calibrated by the model release, not by the engine.** Each release ships a calibration mapping (isotonic or Platt) so that "0.8 from v2" and "0.8 from v3" mean the same thing: an 80% chance this line is ad. Without this, every new model forces a τ re-tune, which is precisely the adjustment period to be avoided. A release with no calibration block is treated as uncalibrated and its blocks are shadow-only.
 4. **Fusion is union-never-veto, and it is `AdFusion.union`.** The existing, tested algorithm becomes the real one. Precision asymmetry stands: the model may extend or add, never shrink or delete a lexical block.
-5. **Gates apply once, to the fused block.** Minimum duration, minimum evidence density, and single-line handling are properties of the *final* block. No stage applies its own private floor to output that another stage will merge with.
-6. **The position prior is a prior, not a rule.** Ads cluster at the head and tail of an episode. That shifts the decision threshold in log-odds; it never hard-accepts or hard-rejects. Notably it moves the threshold in the *opposite* direction to today's edge exception: near an edge we should require *less* corroborating evidence to accept a well-formed block, but never waive the duration floor for a one-line fragment.
-7. **Rules are vetoes and confirmations with named reasons, and every one is recorded on the segment.** A block that survives says why; a block that was vetoed says which rule killed it. This is what makes the engine debuggable in the field instead of a black box.
-8. **Nothing ships without scoring.** Every change to the policy is scored against `benchmarks/golden/` and the 99-episode corpus before it is committed. A change that improves recall while dropping content-preservation below the current 0.9959 is a regression.
-9. **The policy is data, versioned, and shipped in the bundle**, overridable by the same Settings → Developer importer that already replaces the model. Tuning must not require a rebuild.
-10. **No new stored SwiftData properties.** `AdSegment` already has `confidence`, `evidence: [String]`, `source`, and `detectorVersion`. Reasons go in `evidence`; the engine version goes in `detectorVersion`.
+5. **Segment structure is decoded, not filtered.** A semi-Markov (segmental) CRF over per-line emissions owns where blocks start and stop (§W5). Duration, position, and evidence density become **potentials inside that decode**, not post-hoc gates — because a hard 8 s floor cannot express "8 s is unlikely here but not impossible", and a fixed merge gap cannot express "stay in AD through a quiet stretch of a long host-read". This replaces both the merge-gap decode and the standalone gate stage.
+6. **The duration model is non-parametric.** Fit log-spaced bins on the 651 labelled blocks. The distribution is bimodal — programmatic spots around 35 s, host-reads around 250 s — so a single parametric duration would buy long blocks at the expense of short ones. Binned mass in both regimes is what lets a 5-minute ad be recovered *without* making a 40-second ad less likely.
+7. **The position prior is a prior, not a rule.** Ads cluster at the head and tail of an episode. That shifts the decision in log-odds; it never hard-accepts or hard-rejects. Notably it moves the threshold in the *opposite* direction to today's edge exception: near an edge we should require *less* corroborating evidence to accept a well-formed block, but never waive the duration floor for a one-line fragment.
+8. **Rules are vetoes and confirmations with named reasons, and every one is recorded on the segment.** A block that survives says why; a block that was vetoed says which rule killed it. This is what makes the engine debuggable in the field instead of a black box.
+9. **Nothing ships without scoring.** Every change to the policy is scored against `benchmarks/golden/` and the 99-episode corpus before it is committed. A change that improves recall while dropping content-preservation below the current 0.9959 is a regression.
+10. **The policy is data, versioned, and shipped in the bundle**, overridable by the same Settings → Developer importer that already replaces the model. Tuning must not require a rebuild.
+11. **No new stored SwiftData properties.** `AdSegment` already has `confidence`, `evidence: [String]`, `source`, and `detectorVersion`. Reasons go in `evidence`; the engine version goes in `detectorVersion`.
 
 ---
 
@@ -83,16 +123,16 @@ transcript lines ─┬─→ Lexical stage    ─→ candidate spans + evidence
                                           CTA density, entity repetition, position)
                               │
                               ▼
-                      Candidate assembly        union-never-veto (AdFusion.union)
-                              │
+                      Per-line evidence         model log-odds + lexical hits
+                              │                  + position + long-range features
                               ▼
-                      Scoring                   log-odds: model + lexical + priors
-                              │
+                      Segmental decode          semi-Markov CRF: emissions +
+                              │                  duration model + transitions
+                              ▼
+                      Lexical reconciliation    union-never-veto (AdFusion.union):
+                              │                  a lexical block is never shrunk
                               ▼
                       Rule layer                vetoes / confirmations, named
-                              │
-                              ▼
-                      Gates                     duration · evidence density · single-line
                               │
                               ▼
                       AdEngineResult            blocks + per-block reasons + trace
@@ -145,6 +185,16 @@ New bundled resource `Resources/AdModel/engine-policy.json`, decoded into `AdEng
   },
   "evidence": { "minPhrasesPerMinute": 0.75, "openerLogOdds": 1.6,
                 "ctaLogOdds": 0.7, "commercialLogOdds": 0.4 },
+  "decode": {
+    "mode": "semiCRF",
+    "enterThreshold": 0.96,
+    "stayThreshold": 0.50,
+    "maxSegmentLines": 250,
+    "enterAdCost": 2.5,
+    "leaveAdCost": 2.5,
+    "durationBinsSeconds": [4, 8, 15, 25, 40, 60, 90, 150, 250, 400, 700, 1300],
+    "durationLogMass": []
+  },
   "rules": {
     "counterfactualVeto": true,
     "interrogativeVeto": true,
@@ -158,6 +208,30 @@ Every constant the engine uses appears here. **A Swift literal that affects a de
 ---
 
 ## 6. Work items
+
+### W0. Hysteresis first — the experiment that sizes W5
+
+**Do this before building anything.** A two-threshold decode is ~10 lines and
+may capture most of the 692 s that §1.3 measured. If it does, W5's CRF is a
+refinement rather than a necessity, and that is worth knowing before paying for
+it.
+
+- In `AdModelDetector.decode`, replace the single τ with **enter** and **stay**
+  thresholds: begin a run at `p >= enterThreshold` (0.96, unchanged), continue it
+  while `p >= stayThreshold` (start at 0.5), end it below that. Keep
+  `mergeGapLines` for now.
+- Re-run the §1.3 replay: per-duration-band coverage, blocks split into ≥2
+  predictions, and ad-seconds recovered. **Also re-run content preservation** —
+  hysteresis can only ever *extend* blocks, so it can only ever eat content.
+- Record both numbers in §8 before deciding.
+
+**Acceptance:** a decision, written down. Either "hysteresis recovers N of the
+692 s at a cost of M s of content, so W5 proceeds/does not proceed", or evidence
+that the dips are deeper than 0.5 and only a real duration model will hold the
+block together.
+
+**Do not skip to W5 because the CRF is more interesting.** A cheap experiment
+that can retire an expensive one comes first.
 
 ### W1. Extract per-line probabilities; stop decoding in the model layer
 
@@ -195,19 +269,21 @@ enum AdEngine {
 
 Stages in order:
 
-1. **Candidates.** Lexical blocks as intervals; model runs of lines with `p >= 0.5` (a permissive floor — the real decision is §3, not a threshold) as intervals. `AdFusion.union` merges them with `policy.mergeGapSeconds`, preserving `includesLexical`.
-2. **Score.** Per block, log-odds = mean calibrated model log-odds over its lines + `openerLogOdds × min(openerHits,1)` + `ctaLogOdds × min(ctaHits,3)` + `commercialLogOdds × min(commercialHits,3)` + the position prior (§W3).
-3. **Rules** (§W4) — vetoes and confirmations.
-4. **Gates** (§W5) — duration and evidence density.
+1. **Per-line evidence.** For every line: calibrated model log-odds (W1) + `openerLogOdds × min(openerHits,1)` + `ctaLogOdds × min(ctaHits,3)` + `commercialLogOdds × min(commercialHits,3)` + position and long-range features (W3).
+2. **Segmental decode** (W5) — the line sequence becomes AD/CONTENT segments, with duration modelled rather than filtered. Behind `policy.decode.mode`, so `"hysteresis"` from W0 and `"semiCRF"` are both selectable without a rebuild.
+3. **Lexical reconciliation.** `AdFusion.union` with `policy.mergeGapSeconds`, preserving `includesLexical`. Union-never-veto: the decode may extend a lexical block, never shrink or drop one.
+4. **Rules** (§W4) — vetoes and confirmations.
 5. **Emit**, recording every contribution in `evidence` and every rejection in `rejected`.
 
-**A lexical block with an opener always survives**, whatever the model says — decision 4. It may be *extended* by the model, never dropped.
+**A lexical block with an opener always survives**, whatever the model or the decoder says — decision 4. It may be *extended*, never dropped. The decoder proposes; reconciliation guarantees the lexical floor.
 
 **Acceptance:** pure-logic tests. No SwiftData, no simulator.
 
-### W3. Position prior
+### W3. Position and long-range features
 
-`normalizedPosition = block.start / max(episodeDuration, 1)`.
+These are **per-line features feeding the decode in W5**, not a separate scoring pass.
+
+Position, from `normalizedPosition = line.start / max(episodeDuration, 1)`:
 
 - `start <= preRollSeconds` → `+preRollLogOdds`
 - `normalizedPosition >= postRollFraction` → `+postRollLogOdds`
@@ -215,9 +291,19 @@ Stages in order:
 
 Use the **measured** duration (`Episode.duration` after transcription writes the decoded value — `Pipeline.swift` already does this), never the feed's claim, which dynamic ad insertion makes wrong by construction (`plans/previous/FIXES.md` §1).
 
-**Delete the lexical edge exception's duration waiver.** The prior replaces it, and does so in the right direction: near an edge a block needs *less corroboration*, but still has to clear `minBlockSecondsAtEdge`. The one-line pre-roll fragment now fails on duration, which is the reported bug.
+Long-range features, which is how a local encoder gets long-range behaviour
+without a longer context window:
 
-**Acceptance:** a test asserting an identical block scores higher at 0:30 than at 25:00, and that a 2-second edge fragment is rejected where today it ships.
+- **seconds since the last opener match** — decays; a host-read stays "recently opened" for minutes.
+- **brand-entity persistence** — a capitalised or repeated non-dictionary token that recurs within a rolling window. A 358 s Ploopy read keeps saying *Ploopy*; that is the signal that minute 4 is still an ad.
+- **seconds to the nearest CTA match**, forward and backward.
+
+These three are what let the decoder hold a long block together through a
+stretch that locally reads like content — §1.3's actual failure.
+
+**Delete the lexical edge exception's duration waiver.** The prior replaces it, and does so in the right direction: near an edge a block needs *less corroboration*, but still has to clear the duration model. The one-line pre-roll fragment now fails, which is the reported bug.
+
+**Acceptance:** a test asserting an identical line scores higher at 0:30 than at 25:00; and that entity persistence stays high across a 300 s single-advertiser read built from a real `hostReadSponsor` block in the corpus.
 
 ### W4. The rule layer
 
@@ -232,15 +318,45 @@ Every rule returns a reason string that lands in `evidence` (`"rule:counterfactu
 
 **Acceptance:** a fixture test per rule, built from the real phrasing in `benchmarks/golden/`, including the exact reported case.
 
-### W5. Gates
+### W5. The segmental decoder
 
-Applied to the fused block, once:
+Only if W0 says it is needed. This is the item that fixes §1.3.
 
-- `duration >= minBlockSeconds`, or `>= minBlockSecondsAtEdge` when the prior says edge. Never below `absoluteMinBlockSeconds` under any rule or prior.
-- **Single-line blocks** (one transcript line, whatever its duration) need `singleLine.minSeconds` *and*, when `requireOpenerAndCTA`, both an opener and a CTA. This closes mechanism **B** from §1.2 — a long line is no longer sufficient on its own.
-- **Evidence density**: `phraseCount / durationMinutes >= minPhrasesPerMinute`. A 4-minute "ad" carrying one phrase is a false positive; this is the guard against the model over-extending into content, which is v2's known failure (`ad-detection-model/reports/016-final-report-v2.md`).
+A **semi-Markov CRF** over the line sequence, states `{AD, CONTENT}`. Unlike a
+per-line threshold it scores whole *segments*, so segment length is a modelled
+quantity rather than a filter applied afterwards.
 
-**Acceptance:** the reported case is rejected with `reason == "gate:singleLine"` or `"rule:counterfactualVeto"`, and the four gold episodes keep all 13 of their true blocks.
+Score of a segmentation = for each segment, the sum of its per-line emission
+log-odds (W1 + W3) + `log P(duration | state)` + a transition cost. Solve by the
+standard O(N·L) dynamic program, `L` capped at the 99.5th percentile of labelled
+block length in lines. For N ≈ 1,300 lines and L ≈ 250 that is a few hundred
+thousand operations — negligible next to inference.
+
+**The duration model is a non-parametric histogram**, log-spaced bins fit on the
+651 labelled blocks with Laplace smoothing and a non-zero floor, shipped in the
+policy file. Decision 6: the distribution is bimodal, and a single log-normal
+would recover long blocks by making short ones less likely. Binned mass in both
+regimes is the whole reason this does not compromise the 10 s–2 min case.
+
+This subsumes the old gate stage:
+
+| Old gate | Becomes |
+|---|---|
+| `minBlockSeconds` floor | low duration-bin mass — unlikely, not impossible |
+| `minBlockSecondsAtEdge` | duration mass × position prior on the segment's lines |
+| `mergeGapLines` | transition cost: leaving and re-entering AD is paid for twice |
+| evidence density | emission log-odds averaged over the segment |
+
+Two hard floors survive as sanity limits, not policy: `absoluteMinBlockSeconds`,
+and the **single-line rule** — one transcript line, whatever its duration, needs
+both an opener and a CTA. That closes mechanism **B** from §1.2, which no
+duration model can catch because the line is genuinely long.
+
+**Acceptance:**
+- On the §1.3 replay, blocks split into ≥2 predictions drops from 5, and recovered ad time is reported against the 692 s baseline.
+- Content preservation does not fall below the lexical floor of 0.9959. **A decoder that recovers long ads by eating content has failed**, and the split is visible because both numbers are reported.
+- The four gold episodes keep all 13 true blocks.
+- Short-band behaviour is reported separately: the 10 s–2 min bands must not lose coverage. Decision 6 exists to prevent it; W5 is where it is verified.
 
 ### W6. Wire into `Pipeline`, delete the inline fusion
 
@@ -251,6 +367,16 @@ Applied to the fused block, once:
 - **`activeAdSegments` keeps only the user override filter.** The `skipModelBlocks` switch moves into the engine as a policy input (a model-only block is emitted or not), because that decision now needs the fused context. Uncalibrated model ⇒ model-only blocks are never skipped, whatever the switch says (decision 3).
 
 **Acceptance:** `AdFusionTests` now exercises the production path. An episode processed before and after this change on the same transcript produces blocks that differ only where a gate or rule fired, and every difference is explained by a recorded reason.
+
+### W6b. Fold the §1.3 replay into the scoring harness
+
+The measurement in §1.3 was a one-off script. Make it a committed tool, because
+every item below is judged by it.
+
+- `benchmarks/` gains a replay that takes predicted blocks + ground truth and emits: per-duration-band coverage and miss rate, count of blocks split into ≥2 predictions, and ad-seconds lost to fragmentation.
+- Run it for lexical-only, v2-as-shipped, W0, and W5 so §8's columns are all produced the same way.
+
+**Acceptance:** re-running it against `reports/015-final-eval-v2.json` reproduces §1.3's numbers exactly. If it does not, §1.3 is wrong and must be corrected before anything is built on it.
 
 ### W7. Score before shipping
 
@@ -265,18 +391,42 @@ Not optional, and not "run the unit tests".
 
 ## 7. Order of work
 
-W1 → W2 → W3 → W4 → W5 → W6 → W7.
+**W0 → W6b → W1 → W2 → W3 → W4 → (W5 if W0 says so) → W6 → W7.**
 
-W1 is a prerequisite for everything (the engine cannot score what it cannot see). W2–W5 are pure and land with tests before anything touches `Pipeline`. W6 is the only behaviour-visible commit. W7 gates the release.
+W0 comes first because it is cheap and can retire W5. W6b comes second because
+W0's result is meaningless without a committed way to measure it — do not judge
+W0 by the throwaway script that produced §1.3.
+
+W1 is then a prerequisite for everything (the engine cannot score what it cannot
+see). W2–W5 are pure and land with tests before anything touches `Pipeline`. W6
+is the only behaviour-visible commit. W7 gates the release.
 
 ## 8. Scoring results
 
 Fill in on completion of W7. Leave "not run" rather than an estimate.
 
-| Metric | Lexical only (floor) | v2 union (today) | Engine v1 |
-|---|---:|---:|---:|
-| False-alarm blocks, dev | 5 | 5 | |
-| Content preservation, dev | 0.9959 | 0.9959 | |
-| Novel-block recall | 0 | 0.62 | |
-| Gold blocks found (of 13) | — | 13 | |
-| Gold content wrongly skipped | — | 24.4 s | |
+| Metric | Lexical only (floor) | v2 union (today) | + W0 hysteresis | Engine v1 |
+|---|---:|---:|---:|---:|
+| False-alarm blocks, dev | 5 | 5 | | |
+| Content preservation, dev | 0.9959 | 0.9959 | | |
+| Novel-block recall | 0 | 0.62 | | |
+| Gold blocks found (of 13) | — | 13 | | |
+| Gold content wrongly skipped | — | 24.4 s | | |
+| **Unskipped dev ad time** | — | **1829 s (25.6%)** | | |
+| **Blocks split into ≥2 predictions** | — | **5 of 74** | | |
+| **Ad time lost to fragmentation** | — | **692 s (37.8% of unskipped)** | | |
+| Coverage, < 60 s band | — | 64.1% | | |
+| Coverage, 1–2 min band | — | 82.9% | | |
+| Coverage, 2–5 min band | — | 74.8% | | |
+
+The three per-band coverage rows are the guard on decision 6. **A change that
+lifts the 2–5 min row while dropping the 1–2 min row has not worked**, however
+good the headline looks.
+
+### The other half of §1.3
+
+30.4% of sub-60 s blocks are missed **entirely** — a worse miss rate than any
+longer band. That is a recall problem at τ = 0.96, not a structure problem, and
+this plan does not fix it; W5 helps blocks it already finds. It is the largest
+remaining hole in *block count* once fragmentation is closed, and belongs to the
+v3 work order.
