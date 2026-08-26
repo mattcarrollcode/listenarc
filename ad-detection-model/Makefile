@@ -6,7 +6,9 @@ PY := $(UV) run --offline python
 .PHONY: sync corpus label-calibrate label train eval export bench release \
 	w0-v2 label-status-v2 label-codex-v2 label-codex-assemble-v2 novelty-v2 \
 	tranche1-v2 splits-v2 corpus-v2 \
-	calibration-v2 consistency-v2 train-v2 eval-v2 final-report-v2 release-v2 test clean
+	calibration-v2 consistency-v2 train-v2 eval-v2 final-report-v2 release-v2 \
+	v3-corpus v3-corpus-validate v3-manifest v3-engine-prepare v3-b0 \
+	train-v3 calibrate-v3 eval-v3 final-report-v3 release-v3 test clean
 
 sync:
 	$(UV) sync
@@ -93,6 +95,78 @@ final-report-v2:
 
 release-v2:
 	$(PY) -m admodel.release_v2 --project-root $(ROOT) --artifact "$${ADM_ARTIFACT:?Set ADM_ARTIFACT to a v2 .mlpackage}" --checkpoint "$${ADM_CHECKPOINT:?Set ADM_CHECKPOINT to a v2 checkpoint}"
+
+# V3 is intentionally ordered: freeze data -> measure B0 -> train -> fit
+# calibration on calibration only -> one-shot final.  The production decoder
+# is read from ../app but every generated bridge artifact remains in this tree.
+v3-corpus:
+	$(PY) -m admodel.v3_corpus build --project-root $(ROOT) --offline
+
+v3-corpus-validate:
+	$(PY) -m admodel.v3_corpus validate --project-root $(ROOT) --offline
+
+v3-manifest:
+	$(PY) -m admodel.v3_manifest --project-root $(ROOT)
+	$(PY) -m admodel.v3_evaluate verify-manifest --manifest $(ROOT)/data/manifests/splits-v3.json
+
+v3-engine-prepare:
+	$(PY) -m admodel.v3_engine_bridge prepare --project-root $(ROOT) --partitions test,hard_negative
+
+v3-b0:
+	$(PY) -m admodel.v3_engine_bridge all --project-root $(ROOT) \
+		--checkpoint models/minilm-aug-v2 --model-version v2 \
+		--device "$${ADM_DEVICE:-mps}" --partitions test,hard_negative
+	$(PY) -m admodel.v3_evaluate b0 \
+		--manifest data/manifests/splits-v3.json \
+		--predictions data/generated/v3/v2-prediction-artifact.json \
+		--gold data/manifests/v3-gold.json \
+		--policy-sha256 "$$(shasum -a 256 ../app/Dop/Resources/AdModel/engine-policy.json | awk '{print $$1}')" \
+		--output reports/017-b0-v3.json --receipt data/manifests/v3-b0-receipt.json \
+		--curve-thresholds 0.50,0.60,0.70,0.80,0.88,0.92,0.96,0.98,0.99
+
+train-v3:
+	$(PY) -m admodel.v3_train --project-root $(ROOT) --config configs/minilm-v3.yaml \
+		--device "$${ADM_DEVICE:-mps}" --output "$${ADM_CHECKPOINT:-models/minilm-v3}"
+
+calibrate-v3:
+	$(PY) -m admodel.v3_engine_bridge infer --project-root $(ROOT) \
+		--checkpoint "$${ADM_CHECKPOINT:-models/minilm-v3}" --model-version v3-raw \
+		--device "$${ADM_DEVICE:-mps}" --partitions calibration
+	$(PY) -m admodel.v3_engine_bridge calibration-rows --project-root $(ROOT) \
+		--model-version v3-raw --partitions calibration
+	$(PY) -m admodel.v3_calibration \
+		--rows data/generated/v3/v3-raw-calibration-rows.json \
+		--output models/minilm-v3/calibration.json
+
+eval-v3:
+	$(PY) -m admodel.v3_engine_bridge all --project-root $(ROOT) \
+		--checkpoint "$${ADM_CHECKPOINT:-models/minilm-v3}" --model-version v3 \
+		--calibration "$${ADM_CALIBRATION:-models/minilm-v3/calibration.json}" \
+		--device "$${ADM_DEVICE:-mps}" --partitions test,hard_negative
+	$(PY) -m admodel.v3_evaluate final \
+		--manifest data/manifests/splits-v3.json \
+		--predictions data/generated/v3/v3-prediction-artifact.json \
+		--gold data/manifests/v3-gold.json --b0 reports/017-b0-v3.json \
+		--policy-sha256 "$$(shasum -a 256 ../app/Dop/Resources/AdModel/engine-policy.json | awk '{print $$1}')" \
+		--calibration-sha256 "$$(shasum -a 256 "$${ADM_CALIBRATION:-models/minilm-v3/calibration.json}" | awk '{print $$1}')" \
+		--output reports/018-final-eval-v3.json --receipt data/manifests/v3-final-receipt.json \
+		--curve-thresholds 0.50,0.60,0.70,0.80,0.88,0.92,0.96,0.98,0.99 \
+		--latency-seconds "$${ADM_LATENCY_SECONDS:?Set ADM_LATENCY_SECONDS to the measured 60-minute latency}" \
+		--bundle-bytes "$${ADM_BUNDLE_BYTES:?Set ADM_BUNDLE_BYTES to the measured release bundle size}"
+
+final-report-v3:
+	$(PY) -m admodel.v3_final_report --project-root $(ROOT)
+
+release-v3:
+	$(PY) -m admodel.v3_release --project-root $(ROOT) \
+		--artifact "$${ADM_ARTIFACT:?Set ADM_ARTIFACT to the v3 .mlpackage}" \
+		--checkpoint "$${ADM_CHECKPOINT:-models/minilm-v3}" \
+		--calibration "$${ADM_CALIBRATION:-models/minilm-v3/calibration.json}" \
+		--calibration-ece "$${ADM_CALIBRATION_ECE:?Set ADM_CALIBRATION_ECE to untouched-test ECE}" \
+		--parity "$${ADM_PARITY:?Set ADM_PARITY to the measured parity report}" \
+		--benchmark "$${ADM_BENCHMARK:?Set ADM_BENCHMARK to the measured device benchmark}" \
+		--sample "$${ADM_SAMPLE:?Set ADM_SAMPLE to the calibrated line-probability sample}" \
+		--evaluation reports/018-final-eval-v3.json --output releases/adclassifier-v3
 
 test:
 	$(PY) -m pytest

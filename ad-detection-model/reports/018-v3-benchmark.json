@@ -1,0 +1,14 @@
+{
+  "artifact": "models/minilm-v3/AdClassifier.mlpackage",
+  "artifactBytes": 33867043,
+  "computeUnits": "<MLCPUComputeDevice>=17,<MLNeuralEngineComputeDevice>=291",
+  "durationSec": 3600,
+  "episode": "r034-the-shawn-ryan-show-1492492083",
+  "latencySecPer60Min": 0.862,
+  "modelVersion": "v3",
+  "schemaVersion": 3,
+  "status": "benchmarked",
+  "weightsSha256": "73ae6970989c6b924be876f63dd42b4df8aa32c4698a53cc26c81fda6a944258",
+  "windowTokens": 512,
+  "windows": 47
+}

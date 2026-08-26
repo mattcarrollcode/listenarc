@@ -1,0 +1,681 @@
+{
+  "artifact": "ad-detection-model/models/minilm-v3/AdClassifier.mlpackage",
+  "artifactSha256": "8d04fb4c738d965804ecd5a9da7044806c69c21d73bcd04c95ae5b2b0d666f11",
+  "checkpoint": "ad-detection-model/models/minilm-v3",
+  "checkpointSha256": "eb3e5e8397be145aed3b2b04b0e00b3c16a8ae254ec8d86790fc229256713a3b",
+  "episodes": [
+    {
+      "attendedTokens": 12578,
+      "coremlBlocks": [
+        [
+          8,
+          14,
+          18.57,
+          34.16
+        ],
+        [
+          26,
+          55,
+          53.31,
+          116.45
+        ],
+        [
+          652,
+          658,
+          1195.74,
+          1207.05
+        ]
+      ],
+      "decodedStructuralParity": true,
+      "maxAbsDiff": 0.1120441654597073,
+      "meanAbsDiff": 0.0016290682405552136,
+      "partition": "calibration",
+      "slug": "-lGj0zkLkz8",
+      "torchBlocks": [
+        [
+          8,
+          14,
+          18.57,
+          34.16
+        ],
+        [
+          26,
+          55,
+          53.31,
+          116.45
+        ],
+        [
+          652,
+          658,
+          1195.74,
+          1207.05
+        ]
+      ],
+      "windows": 25
+    },
+    {
+      "attendedTokens": 17424,
+      "coremlBlocks": [
+        [
+          11,
+          19,
+          26.56,
+          50.62
+        ],
+        [
+          312,
+          337,
+          755.69,
+          818.38
+        ],
+        [
+          650,
+          676,
+          1581.25,
+          1637.64
+        ],
+        [
+          783,
+          788,
+          1879.64,
+          1894.49
+        ]
+      ],
+      "decodedStructuralParity": true,
+      "maxAbsDiff": 0.09443985384076559,
+      "meanAbsDiff": 0.0007477127015596597,
+      "partition": "calibration",
+      "slug": "8-siKZ2SEsY",
+      "torchBlocks": [
+        [
+          11,
+          19,
+          26.56,
+          50.62
+        ],
+        [
+          312,
+          337,
+          755.69,
+          818.38
+        ],
+        [
+          650,
+          676,
+          1581.25,
+          1637.64
+        ],
+        [
+          783,
+          788,
+          1879.64,
+          1894.49
+        ]
+      ],
+      "windows": 35
+    },
+    {
+      "attendedTokens": 9534,
+      "coremlBlocks": [
+        [
+          124,
+          160,
+          261.55,
+          338.58
+        ],
+        [
+          343,
+          349,
+          699.36,
+          716.07
+        ]
+      ],
+      "decodedStructuralParity": true,
+      "maxAbsDiff": 0.0916807121692843,
+      "meanAbsDiff": 0.001946430889998614,
+      "partition": "calibration",
+      "slug": "8dEnWAHjifs",
+      "torchBlocks": [
+        [
+          124,
+          160,
+          261.55,
+          338.58
+        ],
+        [
+          343,
+          349,
+          699.36,
+          716.07
+        ]
+      ],
+      "windows": 19
+    },
+    {
+      "attendedTokens": 14585,
+      "coremlBlocks": [
+        [
+          287,
+          333,
+          710.68,
+          819.15
+        ]
+      ],
+      "decodedStructuralParity": true,
+      "maxAbsDiff": 0.11739643989081844,
+      "meanAbsDiff": 0.0018370833408324276,
+      "partition": "calibration",
+      "slug": "AjTZjhHpBq0",
+      "torchBlocks": [
+        [
+          287,
+          333,
+          710.68,
+          819.15
+        ]
+      ],
+      "windows": 29
+    },
+    {
+      "attendedTokens": 12047,
+      "coremlBlocks": [
+        [
+          157,
+          161,
+          303.18,
+          313.68
+        ],
+        [
+          171,
+          196,
+          337.41,
+          387.54
+        ],
+        [
+          647,
+          657,
+          1343.25,
+          1369.65
+        ]
+      ],
+      "decodedStructuralParity": true,
+      "maxAbsDiff": 0.21265352810479043,
+      "meanAbsDiff": 0.0019424101023677069,
+      "partition": "calibration",
+      "slug": "GwuBlFBGKf4",
+      "torchBlocks": [
+        [
+          157,
+          161,
+          303.18,
+          313.68
+        ],
+        [
+          171,
+          196,
+          337.41,
+          387.54
+        ],
+        [
+          647,
+          657,
+          1343.25,
+          1369.65
+        ]
+      ],
+      "windows": 24
+    },
+    {
+      "attendedTokens": 10527,
+      "coremlBlocks": [
+        [
+          185,
+          226,
+          471.54,
+          560.56
+        ],
+        [
+          482,
+          490,
+          1166.16,
+          1184.52
+        ]
+      ],
+      "decodedStructuralParity": true,
+      "maxAbsDiff": 0.0560296052042748,
+      "meanAbsDiff": 0.00028662172437832727,
+      "partition": "calibration",
+      "slug": "LyTpZ327ixY",
+      "torchBlocks": [
+        [
+          185,
+          226,
+          471.54,
+          560.56
+        ],
+        [
+          482,
+          490,
+          1166.16,
+          1184.52
+        ]
+      ],
+      "windows": 21
+    },
+    {
+      "attendedTokens": 15628,
+      "coremlBlocks": [
+        [
+          294,
+          325,
+          670.04,
+          749.12
+        ],
+        [
+          571,
+          599,
+          1360.83,
+          1423.02
+        ]
+      ],
+      "decodedStructuralParity": true,
+      "maxAbsDiff": 0.11096743746926019,
+      "meanAbsDiff": 0.0027369495520646113,
+      "partition": "calibration",
+      "slug": "SDlk0jOjqiE",
+      "torchBlocks": [
+        [
+          294,
+          325,
+          670.04,
+          749.12
+        ],
+        [
+          571,
+          599,
+          1360.83,
+          1423.02
+        ]
+      ],
+      "windows": 31
+    },
+    {
+      "attendedTokens": 12915,
+      "coremlBlocks": [
+        [
+          16,
+          29,
+          28.96,
+          62.46
+        ],
+        [
+          225,
+          258,
+          501.27,
+          583.82
+        ],
+        [
+          586,
+          589,
+          1380.44,
+          1389.62
+        ]
+      ],
+      "decodedStructuralParity": true,
+      "maxAbsDiff": 0.07578670939000887,
+      "meanAbsDiff": 0.0007610544876999894,
+      "partition": "calibration",
+      "slug": "ZVT05AYT0fA",
+      "torchBlocks": [
+        [
+          16,
+          29,
+          28.96,
+          62.46
+        ],
+        [
+          225,
+          258,
+          501.27,
+          583.82
+        ],
+        [
+          586,
+          589,
+          1380.44,
+          1389.62
+        ]
+      ],
+      "windows": 26
+    },
+    {
+      "attendedTokens": 11031,
+      "coremlBlocks": [
+        [
+          5,
+          57,
+          18.72,
+          136.96
+        ],
+        [
+          344,
+          348,
+          796.56,
+          807.52
+        ]
+      ],
+      "decodedStructuralParity": true,
+      "maxAbsDiff": 0.20718427243370574,
+      "meanAbsDiff": 0.0007119610275778984,
+      "partition": "calibration",
+      "slug": "cTJG2t3fbKY",
+      "torchBlocks": [
+        [
+          5,
+          57,
+          18.72,
+          136.96
+        ],
+        [
+          344,
+          348,
+          796.56,
+          807.52
+        ]
+      ],
+      "windows": 22
+    },
+    {
+      "attendedTokens": 15104,
+      "coremlBlocks": [
+        [
+          274,
+          313,
+          689.49,
+          793.86
+        ],
+        [
+          571,
+          598,
+          1379.81,
+          1453.35
+        ]
+      ],
+      "decodedStructuralParity": true,
+      "maxAbsDiff": 0.0813473742883638,
+      "meanAbsDiff": 0.0007945773313449606,
+      "partition": "calibration",
+      "slug": "eQMKX46HFL0",
+      "torchBlocks": [
+        [
+          274,
+          313,
+          689.49,
+          793.86
+        ],
+        [
+          571,
+          598,
+          1379.81,
+          1453.35
+        ]
+      ],
+      "windows": 30
+    },
+    {
+      "attendedTokens": 13924,
+      "coremlBlocks": [
+        [
+          224,
+          263,
+          509.68,
+          601.23
+        ],
+        [
+          613,
+          616,
+          1419.62,
+          1427.93
+        ]
+      ],
+      "decodedStructuralParity": true,
+      "maxAbsDiff": 0.21604045712905004,
+      "meanAbsDiff": 0.0006124112317538667,
+      "partition": "calibration",
+      "slug": "gxY4lIfwoYo",
+      "torchBlocks": [
+        [
+          224,
+          263,
+          509.68,
+          601.23
+        ],
+        [
+          613,
+          616,
+          1419.62,
+          1427.93
+        ]
+      ],
+      "windows": 28
+    },
+    {
+      "attendedTokens": 15568,
+      "coremlBlocks": [
+        [
+          349,
+          371,
+          868.5,
+          935.93
+        ],
+        [
+          592,
+          614,
+          1445.58,
+          1492.62
+        ],
+        [
+          711,
+          718,
+          1695.83,
+          1712.54
+        ]
+      ],
+      "decodedStructuralParity": false,
+      "maxAbsDiff": 0.11920801938871639,
+      "meanAbsDiff": 0.0006721570887589809,
+      "partition": "calibration",
+      "slug": "heacPnqC4jU",
+      "torchBlocks": [
+        [
+          349,
+          371,
+          868.5,
+          935.93
+        ],
+        [
+          583,
+          614,
+          1426.06,
+          1492.62
+        ],
+        [
+          712,
+          718,
+          1696.43,
+          1712.54
+        ]
+      ],
+      "windows": 31
+    },
+    {
+      "attendedTokens": 14643,
+      "coremlBlocks": [],
+      "decodedStructuralParity": true,
+      "maxAbsDiff": 0.025495425000305105,
+      "meanAbsDiff": 0.00016400410531218073,
+      "partition": "hard_negative",
+      "slug": "04FRAsU0za0",
+      "torchBlocks": [],
+      "windows": 29
+    },
+    {
+      "attendedTokens": 8954,
+      "coremlBlocks": [],
+      "decodedStructuralParity": true,
+      "maxAbsDiff": 0.0020695295025200816,
+      "meanAbsDiff": 4.277504281474107e-05,
+      "partition": "hard_negative",
+      "slug": "13eiDhuvM6Y",
+      "torchBlocks": [],
+      "windows": 18
+    },
+    {
+      "attendedTokens": 6008,
+      "coremlBlocks": [
+        [
+          105,
+          113,
+          239.2,
+          258.88
+        ]
+      ],
+      "decodedStructuralParity": true,
+      "maxAbsDiff": 0.056083123418126934,
+      "meanAbsDiff": 0.0005342638607157893,
+      "partition": "hard_negative",
+      "slug": "619oKirSiCM",
+      "torchBlocks": [
+        [
+          105,
+          113,
+          239.2,
+          258.88
+        ]
+      ],
+      "windows": 12
+    },
+    {
+      "attendedTokens": 15717,
+      "coremlBlocks": [],
+      "decodedStructuralParity": true,
+      "maxAbsDiff": 0.08495524023039847,
+      "meanAbsDiff": 0.0010393123378395859,
+      "partition": "hard_negative",
+      "slug": "9Ii1ROzeSwU",
+      "torchBlocks": [],
+      "windows": 31
+    },
+    {
+      "attendedTokens": 10931,
+      "coremlBlocks": [],
+      "decodedStructuralParity": true,
+      "maxAbsDiff": 0.007792329163899547,
+      "meanAbsDiff": 0.00010055427011718669,
+      "partition": "hard_negative",
+      "slug": "ACijyfS3ya4",
+      "torchBlocks": [],
+      "windows": 22
+    },
+    {
+      "attendedTokens": 7924,
+      "coremlBlocks": [],
+      "decodedStructuralParity": true,
+      "maxAbsDiff": 0.008227764571705296,
+      "meanAbsDiff": 6.770495865649055e-05,
+      "partition": "hard_negative",
+      "slug": "Ud6GuH7gSDw",
+      "torchBlocks": [],
+      "windows": 16
+    },
+    {
+      "attendedTokens": 26164,
+      "coremlBlocks": [],
+      "decodedStructuralParity": true,
+      "maxAbsDiff": 0.03358610762918385,
+      "meanAbsDiff": 0.00014793519619509047,
+      "partition": "hard_negative",
+      "slug": "VKfQkRbd15k",
+      "torchBlocks": [],
+      "windows": 52
+    },
+    {
+      "attendedTokens": 12010,
+      "coremlBlocks": [],
+      "decodedStructuralParity": true,
+      "maxAbsDiff": 0.009451774757980189,
+      "meanAbsDiff": 9.307365163496157e-05,
+      "partition": "hard_negative",
+      "slug": "WCBA5ej4UBY",
+      "torchBlocks": [],
+      "windows": 24
+    },
+    {
+      "attendedTokens": 15186,
+      "coremlBlocks": [],
+      "decodedStructuralParity": true,
+      "maxAbsDiff": 0.06752625101216836,
+      "meanAbsDiff": 0.0001909906392034076,
+      "partition": "hard_negative",
+      "slug": "d_oLziAyN_o",
+      "torchBlocks": [],
+      "windows": 30
+    },
+    {
+      "attendedTokens": 8563,
+      "coremlBlocks": [],
+      "decodedStructuralParity": true,
+      "maxAbsDiff": 0.02300475198508692,
+      "meanAbsDiff": 0.000280268129707617,
+      "partition": "hard_negative",
+      "slug": "hBNWInRS6hM",
+      "torchBlocks": [],
+      "windows": 17
+    },
+    {
+      "attendedTokens": 16142,
+      "coremlBlocks": [],
+      "decodedStructuralParity": true,
+      "maxAbsDiff": 0.052703830442273086,
+      "meanAbsDiff": 0.0003111872333631079,
+      "partition": "hard_negative",
+      "slug": "srr0rRgF2Fw",
+      "torchBlocks": [],
+      "windows": 32
+    },
+    {
+      "attendedTokens": 6903,
+      "coremlBlocks": [],
+      "decodedStructuralParity": true,
+      "maxAbsDiff": 0.027820446861079595,
+      "meanAbsDiff": 0.0007065003071837303,
+      "partition": "hard_negative",
+      "slug": "znl1WhLCnhE",
+      "torchBlocks": [],
+      "windows": 14
+    }
+  ],
+  "frozenManifest": "ad-detection-model/data/manifests/splits-v3.json",
+  "frozenManifestSha256": "31a7dba01b613a2209bd296531aac92b07bc79d3018a9f3190e8ff79c759b8f7",
+  "maxAllowedAbsDiff": 0.25,
+  "method": "same fixed 512-token/256-stride windows; Torch and Core ML softmax(ad) per attended token; line-run structural comparison",
+  "modelVersion": "v3",
+  "partitions": [
+    "calibration",
+    "hard_negative"
+  ],
+  "pass": false,
+  "schemaVersion": 1,
+  "status": "red",
+  "summary": {
+    "attendedTokens": 310010,
+    "elapsedSec": 43.159033874981105,
+    "episodes": 24,
+    "maxAbsDiff": 0.21604045712905004,
+    "meanAbsDiff": 0.0007770372220301565,
+    "structuralMismatches": 1,
+    "windows": 618
+  },
+  "testExcluded": true,
+  "threshold": 0.96
+}

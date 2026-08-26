@@ -61,6 +61,65 @@ The W2 runner accepts up to two additional retry manifests with repeated
 `--attempt-labels` arguments. W3/W4 deliberately stop until the manual
 manifest is complete; there is no lexical or API-based auto-label fallback.
 
+## v3 outcome workflow
+
+V3 implements `plans/AD-DETECTION-MODEL-V3.md` as a separate, fail-closed
+pipeline. It does not modify the app, benchmarks, or the V2 release. Its
+engine bridge compiles the exact production Swift decoder sources from
+`../app` into `/private/tmp`; generated probabilities, lexical inputs, curves,
+and prediction artifacts stay under `data/generated/v3/`.
+
+The current frozen corpus contains 141 accepted YouTube videos from 21
+channels (198 requested): 76 train, 12 calibration, 41 frozen test, and 12
+hard negatives. The test partition has 89 independently verifiable ad blocks
+after adding the four audio-verified podcast episodes. Waveform is excluded.
+Raw metadata, captions, and SponsorBlock responses are immutable local cache
+inputs; audio and video are never requested.
+
+Run the stages in this order:
+
+```bash
+# First acquisition (network; metadata, captions, SponsorBlock only):
+uv run python -m admodel.v3_corpus all --project-root .
+
+# Deterministic rebuild/validation from the immutable cache:
+make v3-corpus
+make v3-corpus-validate
+make v3-manifest
+
+# Only after the production engine policy is frozen:
+make v3-b0 ADM_DEVICE=mps
+make train-v3 ADM_DEVICE=mps
+make calibrate-v3 ADM_DEVICE=mps
+
+# Consumes the frozen test exactly once. Supply measured device latency and
+# assembled release-bundle size as separate values so zsh cannot collapse the
+# two flags into one argument:
+make eval-v3 ADM_DEVICE=mps ADM_LATENCY_SECONDS=2.1 ADM_BUNDLE_BYTES=34500000
+```
+
+`train-v3` refuses to start until `reports/017-b0-v3.json` proves that V2 was
+measured on the same frozen manifest and decoder policy. Calibration accepts
+only calibration-partition rows. Final evaluation checks all nine ship gates,
+requires decoder-produced blocks at every preregistered curve threshold, and
+records a hash-bound one-shot receipt beside the frozen manifest. Re-running
+or redirecting the receipt cannot bypass that guard.
+
+Release additionally requires measured Core ML parity and on-device benchmark
+reports:
+
+```bash
+ADM_ARTIFACT=models/minilm-v3/AdClassifier.mlpackage \
+ADM_PARITY=reports/v3-parity.json ADM_BENCHMARK=reports/018-v3-benchmark.json \
+ADM_CALIBRATION_ECE=0.009122383837070532 \
+ADM_SAMPLE=reports/v3-release-sample.json \
+  make release-v3
+```
+
+The release builder refuses a failed or incomplete nine-gate evaluation, an
+unmeasured latency, an oversized bundle, a mutable/non-V3 checkpoint, or an
+output outside `releases/adclassifier-v3/`.
+
 ## Data and release contract
 
 `data/manifests/` is the reproducibility boundary. All generated JSON and
