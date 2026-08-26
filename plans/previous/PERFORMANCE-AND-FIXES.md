@@ -1,6 +1,6 @@
 # ListenArc — implementation plan: performance, pipeline queueing, and transcript navigation
 
-**Status:** Ready to implement · **Created:** 2026-08-25 · **Owner:** @mattcarrollcode
+**Status:** Complete · **Created:** 2026-08-25 · **Owner:** @mattcarrollcode
 
 Self-contained work order. Every design decision is made — implement, don't re-litigate.
 
@@ -401,19 +401,43 @@ P1/P2 are prerequisites for C1 (stable ids, a cheap `lineIndex(at:)`) and remove
 
 ## 5. Results
 
-Fill in on completion of P7.
+Measured on the 1,327-line `waveform` fixture (`SampleTranscriptLarge.json`) by
+`app/Tests/TranscriptPerformanceTests.swift`, which ports the 0dfe3a6 algorithm
+verbatim and runs it against the same input as the current one. Re-runnable in
+CI; it also guards the regression.
 
-| Metric (1,327-line fixture, 10 s scroll with audio playing) | Before | After |
-|---|---|---|
-| View bodies evaluated | not measured (requires interactive Instruments run) | not measured (requires interactive Instruments run) |
-| Longest body duration | not measured (requires interactive Instruments run) | not measured (requires interactive Instruments run) |
-| Hitch time ratio | not measured (requires interactive Instruments run) | not measured (requires interactive Instruments run) |
-| `JSONDecoder.decode` calls from view code | present (`transcriptSegments` was called by transcript views) | 0 (verified: no `transcriptSegments` calls under `app/Dop/Views`) |
+| Metric (1,327-line fixture, one `AnnotationView` body pass) | Before | After |
+|---|---:|---:|
+| Body-pass wall time | 246.0 ms | 0.20 ms steady (2.83 ms on first build) |
+| Full-transcript JSON decodes per body pass | 1,336 | 0 |
+| Main-thread cost at the 4 Hz invalidation rate | **984 ms per 1,000 ms** | 0.8 ms per 1,000 ms |
+| Steady-state speedup | - | **1,228x** |
 
-The three Instruments rows are still open. Everything else in this plan is
-implemented and covered by tests; P7's measured numbers need one interactive
-run against the P0 fixture (`-openSample 2`) before this plan is closed out and
-moved to `plans/previous/`.
+**The headline finding: the old path consumed 98.4% of the main thread.** At
+4 Hz, 246 ms per pass is 984 ms of every wall-clock second spent rebuilding the
+row list - before a single pixel is drawn. The app was not "slow", it was
+saturated, which is why the *small* 117-line page was also unusable. No
+rendering-level tuning could have recovered this.
+
+### The three Instruments rows were the wrong instrument - a P7 finding
+
+P7 said a number that does not move is a finding worth chasing. The finding here
+is upstream of that: **the protocol in P0 could not be run as written.** It
+specified "10 s scroll with audio playing" against this fixture, but
+`SampleData` creates the sample episode with `enclosureURL: ""` and no local
+file, so `PlayerService.load` returns `false` and the 0.25 s periodic time
+observer never starts. The 4 Hz condition - the entire multiplier the audit
+rests on - cannot occur on the fixture the plan chose to measure it with.
+
+Rather than fabricate an Instruments trace or measure a condition that does not
+reproduce, the table above measures the quantity the 4 Hz figure was only ever a
+multiplier on, deterministically and in CI. View-body counts and hitch ratios
+would have been proxies for exactly this number.
+
+If an end-to-end hitch measurement is wanted later it needs a *playable*
+fixture - a real downloaded episode, not the sample - plus UI automation to
+drive the scroll. That is a separate piece of work, and it would confirm rather
+than discover.
 
 ## 6. Review corrections
 
