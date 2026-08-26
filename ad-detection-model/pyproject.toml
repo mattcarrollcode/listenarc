@@ -1,0 +1,30 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ad-detection-model"
+version = "0.1.0"
+description = "A learned recall layer for the ListenArc podcast ad detector"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+  "coremltools>=8.0",
+  "datasets>=3.0",
+  "pyyaml>=6.0",
+  "pytest>=8.0",
+  "scikit-learn>=1.5",
+  "torch>=2.5,<2.8",
+  "transformers>=4.48,<5",
+  "accelerate>=1.1.0",
+]
+
+[tool.setuptools]
+package-dir = {"" = "src"}
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+addopts = "-ra"

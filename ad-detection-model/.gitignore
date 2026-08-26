@@ -1,0 +1,25 @@
+.venv/
+.uv-cache/
+.hf-cache/
+.python-version
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.build/
+coreml-bench/.build/
+
+# Corpus files are intentionally not copied into this project. The checked-in
+# manifests are the only data files; local bulk data may be symlinked here.
+data/*
+!data/manifests/
+!data/manifests/**
+!data/README.md
+
+# Model checkpoints and generated Core ML bundles are local build products.
+models/*
+!models/.gitkeep
+releases/*
+!releases/.gitkeep
+!releases/**/
+!releases/**/*

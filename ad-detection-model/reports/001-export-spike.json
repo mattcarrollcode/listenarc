@@ -1,0 +1,19 @@
+{
+  "models": {
+    "minilm": {
+      "base": "microsoft/MiniLM-L12-H384-uncased",
+      "error": "trace conversion failed: only 0-dimensional arrays can be converted to Python scalars; torch.export conversion failed: Conversion for models with only ATEN or EDGE dialect is supported/tested. Provided Dialect: TRAINING. Run '.run_decompositions({})' on your exported PyTorch Model prior to conversion.",
+      "status": "failed",
+      "windowTokens": 512
+    },
+    "modernbert": {
+      "base": "answerdotai/ModernBERT-base",
+      "error": "trace conversion failed: PyTorch convert function for op 'new_ones' not implemented.; torch.export conversion failed: Conversion for models with only ATEN or EDGE dialect is supported/tested. Provided Dialect: TRAINING. Run '.run_decompositions({})' on your exported PyTorch Model prior to conversion.",
+      "status": "failed",
+      "windowTokens": 1024
+    }
+  },
+  "stage": "W3 export spike",
+  "verdict": "minilm-primary-modernbert-distillation-teacher",
+  "verdictRule": "ModernBERT requires conversion success and <=45s per 60-minute episode; otherwise MiniLM is primary."
+}

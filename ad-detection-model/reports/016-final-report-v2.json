@@ -1,0 +1,51 @@
+{
+  "corpus": {
+    "status": "missing"
+  },
+  "evaluation": {
+    "blockedStage": "W3/W4 manual corpus labeling",
+    "chosen": null,
+    "criteria": {},
+    "curve": [],
+    "missedNovelBlockExcerpts": [],
+    "reason": "The held-out evaluation is intentionally unavailable until the lexical-blind silver corpus passes its corpus gate.",
+    "safetyRegression": {
+      "status": "not-run"
+    },
+    "selection": null,
+    "status": "not-run"
+  },
+  "failedCriteria": [
+    "w3W4CorpusGateNotRun",
+    "w5TrainingNotRun",
+    "w6EvaluationNotRun",
+    "w7ReleaseNotPermitted"
+  ],
+  "labelingStatus": {
+    "labeledSilverEpisodes": 3,
+    "remainingSilverEpisodes": 96,
+    "silverEpisodes": 99,
+    "silverLabelStats": {
+      "adFreeEpisodes": 0,
+      "adFreeRate": 0.0,
+      "announced": {
+        "false": 0,
+        "true": 15
+      },
+      "blocks": 15,
+      "episodes": 3,
+      "foundInPass": {
+        "A": 15,
+        "B": 0
+      },
+      "passBFindings": 0
+    }
+  },
+  "reason": "The held-out evaluation is intentionally unavailable until the lexical-blind silver corpus passes its corpus gate.",
+  "schemaVersion": 2,
+  "stage": "W7 final report v2",
+  "training": {
+    "status": "missing"
+  },
+  "verdict": "FAIL"
+}

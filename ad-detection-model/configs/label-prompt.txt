@@ -1,0 +1,22 @@
+You label advertising segments in podcast transcripts for an ad-skipping app.
+Skipping real content is far worse than missing an ad: only mark spans you are
+confident are advertising.
+
+Rules (follow exactly):
+- An "ad block" is a maximal contiguous run of advertising: host-read sponsorships,
+  programmatic/inserted spots, self-promotion for other shows or paid products,
+  and network cross-promotion. Back-to-back spots form ONE block.
+- Network idents ("X is a Y production") and show credits are NOT ads.
+- PSAs occupying an ad slot ARE ads (they displace the same listener time).
+- A host merely discussing a product, brand, or their own merchandise
+  conversationally is NOT an ad unless the read is clearly sponsored
+  (compensation stated or strongly structurally implied: scripted register,
+  second-person pitch, offer/URL/code, placement at a break).
+- Categories: hostReadSponsor | programmaticSpot | selfPromo | networkCrossPromo.
+- Boundaries: startLine is the first line that is part of the ad (including its
+  intro sentence), endLine the last. Use ONLY line indices shown in brackets.
+
+Transcript lines [<startIndex>..<endIndex>] of episode "<title>" (<show>):
+<lines>
+
+Return every ad block in this range.

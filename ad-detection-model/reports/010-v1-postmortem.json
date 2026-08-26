@@ -1,0 +1,110 @@
+{
+  "adFreeLexicalOverlap": {
+    "emptyLabelEpisodes": 29,
+    "emptyLabelsNotEmptyLexical": [
+      "r019-real-af-with-andy-frisella-1012570406",
+      "r025-the-vault-unlocked-1837193185",
+      "r037-we-re-out-of-time-1768651631",
+      "r063-the-code-to-winning-1743122445",
+      "r066-finding-peak-with-ryan-hanley-1480262657",
+      "r070-the-money-mondays-1664983297",
+      "r075-the-home-service-expert-podcast-1341478446",
+      "r080-full-trial-audio-lindsay-clancy-triple-murder-1870652464"
+    ],
+    "emptyLexicalEpisodes": 21,
+    "emptyLexicalNotEmptyLabels": [],
+    "interpretation": "The stored v1 labels have 29 empty episodes; 21 are empty in the frozen lexical aggregate and 8 contain only candidates rejected by the v1 review policy.",
+    "overlapEpisodes": 21,
+    "overlapRateOfEmptyLabels": 0.7241379310344828
+  },
+  "modelOnlyCurve": [
+    {
+      "byEpisode": {
+        "r001-the-daily-1200361736": 4,
+        "r002-crime-junkie-1322200189": 3,
+        "r010-morbid-1379959217": 3,
+        "r012-pod-save-america-1192761536": 6,
+        "r013-this-american-life-201671138": 3,
+        "r014-the-dylan-gemelli-podcast-1780873400": 1,
+        "r021-what-happened-to-the-mcstays-6791300569": 2,
+        "r022-young-and-profiting-yap-with-hala-taha-entrepren-1368888880": 7,
+        "r029-stuff-you-should-know-278981407": 4,
+        "r032-the-bible-in-a-year-with-fr-mike-schmitz-1539568321": 0,
+        "r034-the-shawn-ryan-show-1492492083": 7,
+        "r040-the-learning-leader-show-with-ryan-hawk-985396258": 2,
+        "r046-tony-mantor-why-not-me-1688757384": 1,
+        "r048-the-ramsey-show-77001367": 10,
+        "r054-love-trapped-1878220033": 1,
+        "r063-the-code-to-winning-1743122445": 0,
+        "r078-the-tim-dillon-show-1135137367": 6,
+        "r099-miss-understood-with-rachel-uchitel-1676849476": 1
+      },
+      "episodes": 18,
+      "modelOnlyBlocks": 61,
+      "threshold": 0.5
+    },
+    {
+      "byEpisode": {
+        "r001-the-daily-1200361736": 4,
+        "r002-crime-junkie-1322200189": 1,
+        "r010-morbid-1379959217": 3,
+        "r012-pod-save-america-1192761536": 6,
+        "r013-this-american-life-201671138": 2,
+        "r014-the-dylan-gemelli-podcast-1780873400": 0,
+        "r021-what-happened-to-the-mcstays-6791300569": 2,
+        "r022-young-and-profiting-yap-with-hala-taha-entrepren-1368888880": 7,
+        "r029-stuff-you-should-know-278981407": 2,
+        "r032-the-bible-in-a-year-with-fr-mike-schmitz-1539568321": 0,
+        "r034-the-shawn-ryan-show-1492492083": 5,
+        "r040-the-learning-leader-show-with-ryan-hawk-985396258": 1,
+        "r046-tony-mantor-why-not-me-1688757384": 2,
+        "r048-the-ramsey-show-77001367": 7,
+        "r054-love-trapped-1878220033": 1,
+        "r063-the-code-to-winning-1743122445": 0,
+        "r078-the-tim-dillon-show-1135137367": 4,
+        "r099-miss-understood-with-rachel-uchitel-1676849476": 1
+      },
+      "episodes": 18,
+      "modelOnlyBlocks": 48,
+      "threshold": 0.9
+    },
+    {
+      "byEpisode": {
+        "r001-the-daily-1200361736": 0,
+        "r002-crime-junkie-1322200189": 0,
+        "r010-morbid-1379959217": 0,
+        "r012-pod-save-america-1192761536": 0,
+        "r013-this-american-life-201671138": 0,
+        "r014-the-dylan-gemelli-podcast-1780873400": 0,
+        "r021-what-happened-to-the-mcstays-6791300569": 0,
+        "r022-young-and-profiting-yap-with-hala-taha-entrepren-1368888880": 0,
+        "r029-stuff-you-should-know-278981407": 0,
+        "r032-the-bible-in-a-year-with-fr-mike-schmitz-1539568321": 0,
+        "r034-the-shawn-ryan-show-1492492083": 0,
+        "r040-the-learning-leader-show-with-ryan-hawk-985396258": 0,
+        "r046-tony-mantor-why-not-me-1688757384": 0,
+        "r048-the-ramsey-show-77001367": 0,
+        "r054-love-trapped-1878220033": 0,
+        "r063-the-code-to-winning-1743122445": 0,
+        "r078-the-tim-dillon-show-1135137367": 0,
+        "r099-miss-understood-with-rachel-uchitel-1676849476": 0
+      },
+      "episodes": 18,
+      "modelOnlyBlocks": 0,
+      "threshold": 0.99
+    }
+  ],
+  "modelOnlyDefinition": "decoded model blocks before lexical fusion, minBlockSec=12, mergeGapLines=3",
+  "positiveTokenStats": {
+    "negativeTokens": 2176151,
+    "positiveTokenRate": 0.023737328195748617,
+    "positiveTokens": 52912,
+    "projectionBugSuspected": false,
+    "projectionCheck": "line-index and midpoint projection produced positive labels; rate is above the 2% diagnostic threshold",
+    "tokens": 2229063,
+    "trainEpisodes": 81,
+    "windows": 4498
+  },
+  "schemaVersion": 2,
+  "stage": "W0 v1 postmortem"
+}

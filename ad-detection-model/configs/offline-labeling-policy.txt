@@ -1,0 +1,16 @@
+Codex Offline Labeling Policy v1
+
+This is a local, agent-authored transcript evidence pass. It does not call a
+remote model or transmit transcript text. Frozen lexical candidate spans are
+the high-recall review queue; each candidate is accepted only when the
+surrounding transcript has advertising structure, such as a sponsor opener,
+commercial pitch, offer/URL/code, product benefits, a sponsor-slot PSA, or
+explicit show/product self-promotion. Ordinary conversation containing a URL,
+brand name, or words such as "presents" is rejected.
+
+The reviewed exceptions and boundary corrections are stored in
+offline-label-review.json. Accepted labels retain the transcript line range,
+derive seconds from those lines, carry a required rationale, and preserve
+empty episodes in the manifest. Confidence expresses this pass's evidence
+strength; verified means accepted by this deterministic review policy, not an
+independent human or remote-model audit.

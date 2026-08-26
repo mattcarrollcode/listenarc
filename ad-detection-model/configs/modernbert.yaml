@@ -1,0 +1,12 @@
+name: modernbert
+base: answerdotai/ModernBERT-base
+windowTokens: 1024
+strideTokens: 512
+learningRate: 0.00005
+perDeviceBatch: 8
+gradientAccumulation: 4
+epochs: 3
+warmupRatio: 0.06
+weightDecay: 0.01
+seed: 42
+device: mps

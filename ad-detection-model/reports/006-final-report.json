@@ -1,0 +1,37 @@
+{
+  "stage": "final implementation report",
+  "date": "2026-08-25",
+  "labeling": {
+    "backend": "codex-offline-v1",
+    "remoteCalls": 0,
+    "costUsd": 0.0,
+    "episodes": 99,
+    "structuredBlocks": 191
+  },
+  "selectedModel": "minilm-aug",
+  "blockedRuns": ["modernbert"],
+  "w5CorpusExpansion": "not_run",
+  "goldMetrics": {
+    "contentPreservationRate": 1.0,
+    "falseAlarmBlocks": 0,
+    "adRemovalRate": 1.0,
+    "blockMissRate": 0.0,
+    "blockMisses": 0,
+    "boundaryP50StartSec": 0.0,
+    "boundaryP50EndSec": 0.0
+  },
+  "coreml": {
+    "parity": "green",
+    "latencySecPer60Min": 0.853,
+    "artifactBytes": 33867043,
+    "artifactSizeMB": 32.298
+  },
+  "optionalHumanFollowUps": [
+    "15-episode stratified audio hand-audit",
+    "physical iPhone benchmark"
+  ],
+  "caveats": [
+    "The four-episode gold set is already perfectly covered by the lexical floor; the learned model alone missed all 13 gold blocks at the frozen precision threshold, so this run does not demonstrate learned recall lift.",
+    "W5 expansion to approximately 400 episodes / 450 hours was not run because the required additional fetch set is not present in the read-only benchmark checkout."
+  ]
+}

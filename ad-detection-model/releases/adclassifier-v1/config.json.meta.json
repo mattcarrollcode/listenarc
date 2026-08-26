@@ -1,0 +1,12 @@
+{
+  "artifact": {
+    "artifactBytes": 33867043,
+    "artifactPath": "ad-detection-model/releases/adclassifier-v1/AdClassifier.mlpackage",
+    "artifactSha256": "69fa25ad70c86e117256c5d974c54e9788c658ce281ecd5ccf5730c1c7fc759c",
+    "committed": true
+  },
+  "configHash": "2cc3280d261dc2c187b80cecf4ceea4b5ea26e42d617ad935f625b9213cfa7cf",
+  "gitSha": "0234a3c3c3f36561bb4a1c2ce5401f13a06a7045",
+  "manifestSha": "249a2aeff7ea374fde73b80bd7d97a593e364efd757140679aa3ec9fe46ae7e9",
+  "timestamp": "2026-08-25T23:27:55.915383+00:00"
+}

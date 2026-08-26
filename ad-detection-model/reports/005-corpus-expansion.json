@@ -1,0 +1,13 @@
+{
+  "stage": "W5 corpus expansion",
+  "status": "not_run",
+  "currentEpisodes": 103,
+  "currentSilverEpisodes": 99,
+  "currentSilverHours": 108.3759,
+  "targetEpisodesApprox": 400,
+  "targetHoursApprox": 450,
+  "spendUsd": 0.0,
+  "driftCheck": "not_run",
+  "reason": "The read-only benchmark checkout contains the 99-episode top100 corpus but no rank-100-to-250, genre-chart, or back-catalog fetch set. Running W5 would require downloading and transcribing the additional corpus before local labeling.",
+  "tooling": "src/admodel/corpus_expand.py"
+}

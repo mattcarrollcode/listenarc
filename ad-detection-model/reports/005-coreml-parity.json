@@ -1,0 +1,37 @@
+{
+  "artifact": "models/minilm-aug/AdClassifier.mlpackage",
+  "checkpoint": "models/minilm-aug",
+  "episodes": [
+    {
+      "coremlBlocks": [],
+      "parity": "green",
+      "slug": "indicator",
+      "torchBlocks": [],
+      "windows": 8
+    },
+    {
+      "coremlBlocks": [],
+      "parity": "green",
+      "slug": "everyday-things",
+      "torchBlocks": [],
+      "windows": 17
+    },
+    {
+      "coremlBlocks": [],
+      "parity": "green",
+      "slug": "p1-matt-tommy",
+      "torchBlocks": [],
+      "windows": 71
+    },
+    {
+      "coremlBlocks": [],
+      "parity": "green",
+      "slug": "waveform",
+      "torchBlocks": [],
+      "windows": 74
+    }
+  ],
+  "stage": "W8 decoded block parity",
+  "status": "green",
+  "threshold": 0.99
+}

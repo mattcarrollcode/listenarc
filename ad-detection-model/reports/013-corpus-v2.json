@@ -1,0 +1,248 @@
+{
+  "consistency": {
+    "bar": 0.85,
+    "episodes": [
+      {
+        "f1": 1.0,
+        "leftBlocks": 4,
+        "matches": [
+          {
+            "iou": 1.0,
+            "leftIndex": 0,
+            "rightIndex": 0
+          },
+          {
+            "iou": 1.0,
+            "leftIndex": 1,
+            "rightIndex": 1
+          },
+          {
+            "iou": 1.0,
+            "leftIndex": 2,
+            "rightIndex": 2
+          },
+          {
+            "iou": 1.0,
+            "leftIndex": 3,
+            "rightIndex": 3
+          }
+        ],
+        "precision": 1.0,
+        "recall": 1.0,
+        "rightBlocks": 4,
+        "slug": "r010-morbid-1379959217"
+      },
+      {
+        "f1": 0.9333333333333333,
+        "leftBlocks": 7,
+        "matches": [
+          {
+            "iou": 1.0,
+            "leftIndex": 0,
+            "rightIndex": 0
+          },
+          {
+            "iou": 1.0,
+            "leftIndex": 1,
+            "rightIndex": 1
+          },
+          {
+            "iou": 1.0,
+            "leftIndex": 2,
+            "rightIndex": 3
+          },
+          {
+            "iou": 1.0,
+            "leftIndex": 3,
+            "rightIndex": 4
+          },
+          {
+            "iou": 1.0,
+            "leftIndex": 4,
+            "rightIndex": 5
+          },
+          {
+            "iou": 1.0,
+            "leftIndex": 5,
+            "rightIndex": 6
+          },
+          {
+            "iou": 1.0,
+            "leftIndex": 6,
+            "rightIndex": 7
+          }
+        ],
+        "precision": 1.0,
+        "recall": 0.875,
+        "rightBlocks": 8,
+        "slug": "r034-the-shawn-ryan-show-1492492083"
+      },
+      {
+        "f1": 0.7692307692307692,
+        "leftBlocks": 6,
+        "matches": [
+          {
+            "iou": 1.0,
+            "leftIndex": 0,
+            "rightIndex": 0
+          },
+          {
+            "iou": 0.531529,
+            "leftIndex": 1,
+            "rightIndex": 1
+          },
+          {
+            "iou": 1.0,
+            "leftIndex": 2,
+            "rightIndex": 2
+          },
+          {
+            "iou": 1.0,
+            "leftIndex": 3,
+            "rightIndex": 3
+          },
+          {
+            "iou": 1.0,
+            "leftIndex": 5,
+            "rightIndex": 6
+          }
+        ],
+        "precision": 0.8333333333333334,
+        "recall": 0.7142857142857143,
+        "rightBlocks": 7,
+        "slug": "r062-fantasy-footballers-fantasy-football-podcast-917453719"
+      },
+      {
+        "f1": 1.0,
+        "leftBlocks": 4,
+        "matches": [
+          {
+            "iou": 1.0,
+            "leftIndex": 0,
+            "rightIndex": 0
+          },
+          {
+            "iou": 1.0,
+            "leftIndex": 1,
+            "rightIndex": 1
+          },
+          {
+            "iou": 1.0,
+            "leftIndex": 2,
+            "rightIndex": 2
+          },
+          {
+            "iou": 0.942185,
+            "leftIndex": 3,
+            "rightIndex": 3
+          }
+        ],
+        "precision": 1.0,
+        "recall": 1.0,
+        "rightBlocks": 4,
+        "slug": "r074-morning-wire-1576594336"
+      },
+      {
+        "f1": 0.888888888888889,
+        "leftBlocks": 4,
+        "matches": [
+          {
+            "iou": 1.0,
+            "leftIndex": 0,
+            "rightIndex": 0
+          },
+          {
+            "iou": 1.0,
+            "leftIndex": 1,
+            "rightIndex": 1
+          },
+          {
+            "iou": 1.0,
+            "leftIndex": 2,
+            "rightIndex": 2
+          },
+          {
+            "iou": 0.686117,
+            "leftIndex": 3,
+            "rightIndex": 3
+          }
+        ],
+        "precision": 1.0,
+        "recall": 0.8,
+        "rightBlocks": 5,
+        "slug": "r092-double-coverage-podcast-1837044678"
+      }
+    ],
+    "f1": 0.9056603773584904,
+    "firstLabels": "ad-detection-model/data/manifests/labels-v2.json",
+    "pass": true,
+    "precision": 0.96,
+    "recall": 0.8571428571428571,
+    "relabelLabels": "ad-detection-model/data/manifests/labels-v2-relabel.json",
+    "sampleCount": 5,
+    "sampleSlugs": [
+      "r010-morbid-1379959217",
+      "r034-the-shawn-ryan-show-1492492083",
+      "r062-fantasy-footballers-fantasy-football-podcast-917453719",
+      "r074-morning-wire-1576594336",
+      "r092-double-coverage-podcast-1837044678"
+    ],
+    "schemaVersion": 2,
+    "seed": 42
+  },
+  "gate": {
+    "adFreeEpisodes": 9,
+    "adFreeRate": 0.09090909090909091,
+    "blocks": 320,
+    "boundaryDisagreementBlocks": 86,
+    "checks": {
+      "adFreeRate": true,
+      "episodeCount": true,
+      "novelPerEpisode": true,
+      "novelShare": true,
+      "unannouncedShare": true
+    },
+    "episodes": 99,
+    "novelBlocks": 215,
+    "novelPerEpisode": 2.1717171717171717,
+    "novelShare": 0.671875,
+    "pass": true,
+    "passBBlocks": 20,
+    "strictNovelBlocks": 129,
+    "strictNovelShare": 0.403125,
+    "thresholds": {
+      "adFreeRate": 0.1,
+      "episodes": 30,
+      "novelPerEpisode": 0.5,
+      "novelShare": 0.3,
+      "unannouncedShare": 0.05
+    },
+    "unannouncedBlocks": 30,
+    "unannouncedShare": 0.09375
+  },
+  "labelStats": {
+    "adFreeEpisodes": 9,
+    "adFreeRate": 0.09090909090909091,
+    "announced": {
+      "false": 30,
+      "true": 290
+    },
+    "blocks": 320,
+    "episodes": 99,
+    "foundInPass": {
+      "A": 300,
+      "B": 20
+    },
+    "passBFindings": 20
+  },
+  "labelsCover99Silver": true,
+  "noveltyCovers99Silver": true,
+  "pass": true,
+  "schemaVersion": 2,
+  "splits": {
+    "devShows": 18,
+    "testEpisodes": 4,
+    "trainShows": 81
+  },
+  "stage": "W4 corpus-v2"
+}

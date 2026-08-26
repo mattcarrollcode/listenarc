@@ -1,0 +1,1146 @@
+{
+  "boundaryPercentiles": {
+    "p50EndSec": 0.0,
+    "p50StartSec": 0.0,
+    "p95EndSec": 0.0,
+    "p95StartSec": 0.0
+  },
+  "devSelection": {
+    "curve": [
+      {
+        "blockMisses": 1,
+        "falseAlarmBlocks": 34,
+        "threshold": 0.5
+      },
+      {
+        "blockMisses": 1,
+        "falseAlarmBlocks": 34,
+        "threshold": 0.51
+      },
+      {
+        "blockMisses": 1,
+        "falseAlarmBlocks": 32,
+        "threshold": 0.52
+      },
+      {
+        "blockMisses": 1,
+        "falseAlarmBlocks": 32,
+        "threshold": 0.53
+      },
+      {
+        "blockMisses": 1,
+        "falseAlarmBlocks": 32,
+        "threshold": 0.54
+      },
+      {
+        "blockMisses": 1,
+        "falseAlarmBlocks": 31,
+        "threshold": 0.55
+      },
+      {
+        "blockMisses": 1,
+        "falseAlarmBlocks": 31,
+        "threshold": 0.56
+      },
+      {
+        "blockMisses": 1,
+        "falseAlarmBlocks": 31,
+        "threshold": 0.57
+      },
+      {
+        "blockMisses": 1,
+        "falseAlarmBlocks": 30,
+        "threshold": 0.58
+      },
+      {
+        "blockMisses": 1,
+        "falseAlarmBlocks": 30,
+        "threshold": 0.59
+      },
+      {
+        "blockMisses": 1,
+        "falseAlarmBlocks": 30,
+        "threshold": 0.6
+      },
+      {
+        "blockMisses": 1,
+        "falseAlarmBlocks": 30,
+        "threshold": 0.61
+      },
+      {
+        "blockMisses": 1,
+        "falseAlarmBlocks": 30,
+        "threshold": 0.62
+      },
+      {
+        "blockMisses": 1,
+        "falseAlarmBlocks": 30,
+        "threshold": 0.63
+      },
+      {
+        "blockMisses": 1,
+        "falseAlarmBlocks": 30,
+        "threshold": 0.64
+      },
+      {
+        "blockMisses": 1,
+        "falseAlarmBlocks": 30,
+        "threshold": 0.65
+      },
+      {
+        "blockMisses": 1,
+        "falseAlarmBlocks": 29,
+        "threshold": 0.66
+      },
+      {
+        "blockMisses": 1,
+        "falseAlarmBlocks": 28,
+        "threshold": 0.67
+      },
+      {
+        "blockMisses": 1,
+        "falseAlarmBlocks": 28,
+        "threshold": 0.68
+      },
+      {
+        "blockMisses": 1,
+        "falseAlarmBlocks": 28,
+        "threshold": 0.69
+      },
+      {
+        "blockMisses": 1,
+        "falseAlarmBlocks": 27,
+        "threshold": 0.7
+      },
+      {
+        "blockMisses": 1,
+        "falseAlarmBlocks": 27,
+        "threshold": 0.71
+      },
+      {
+        "blockMisses": 1,
+        "falseAlarmBlocks": 27,
+        "threshold": 0.72
+      },
+      {
+        "blockMisses": 1,
+        "falseAlarmBlocks": 26,
+        "threshold": 0.73
+      },
+      {
+        "blockMisses": 1,
+        "falseAlarmBlocks": 25,
+        "threshold": 0.74
+      },
+      {
+        "blockMisses": 1,
+        "falseAlarmBlocks": 25,
+        "threshold": 0.75
+      },
+      {
+        "blockMisses": 1,
+        "falseAlarmBlocks": 24,
+        "threshold": 0.76
+      },
+      {
+        "blockMisses": 1,
+        "falseAlarmBlocks": 23,
+        "threshold": 0.77
+      },
+      {
+        "blockMisses": 1,
+        "falseAlarmBlocks": 23,
+        "threshold": 0.78
+      },
+      {
+        "blockMisses": 1,
+        "falseAlarmBlocks": 23,
+        "threshold": 0.79
+      },
+      {
+        "blockMisses": 1,
+        "falseAlarmBlocks": 23,
+        "threshold": 0.8
+      },
+      {
+        "blockMisses": 1,
+        "falseAlarmBlocks": 22,
+        "threshold": 0.81
+      },
+      {
+        "blockMisses": 1,
+        "falseAlarmBlocks": 22,
+        "threshold": 0.82
+      },
+      {
+        "blockMisses": 1,
+        "falseAlarmBlocks": 20,
+        "threshold": 0.83
+      },
+      {
+        "blockMisses": 1,
+        "falseAlarmBlocks": 20,
+        "threshold": 0.84
+      },
+      {
+        "blockMisses": 1,
+        "falseAlarmBlocks": 20,
+        "threshold": 0.85
+      },
+      {
+        "blockMisses": 1,
+        "falseAlarmBlocks": 20,
+        "threshold": 0.86
+      },
+      {
+        "blockMisses": 1,
+        "falseAlarmBlocks": 19,
+        "threshold": 0.87
+      },
+      {
+        "blockMisses": 1,
+        "falseAlarmBlocks": 19,
+        "threshold": 0.88
+      },
+      {
+        "blockMisses": 1,
+        "falseAlarmBlocks": 18,
+        "threshold": 0.89
+      },
+      {
+        "blockMisses": 1,
+        "falseAlarmBlocks": 17,
+        "threshold": 0.9
+      },
+      {
+        "blockMisses": 1,
+        "falseAlarmBlocks": 16,
+        "threshold": 0.91
+      },
+      {
+        "blockMisses": 1,
+        "falseAlarmBlocks": 16,
+        "threshold": 0.92
+      },
+      {
+        "blockMisses": 1,
+        "falseAlarmBlocks": 15,
+        "threshold": 0.93
+      },
+      {
+        "blockMisses": 1,
+        "falseAlarmBlocks": 13,
+        "threshold": 0.94
+      },
+      {
+        "blockMisses": 1,
+        "falseAlarmBlocks": 10,
+        "threshold": 0.95
+      },
+      {
+        "blockMisses": 1,
+        "falseAlarmBlocks": 9,
+        "threshold": 0.96
+      },
+      {
+        "blockMisses": 1,
+        "falseAlarmBlocks": 5,
+        "threshold": 0.97
+      },
+      {
+        "blockMisses": 1,
+        "falseAlarmBlocks": 4,
+        "threshold": 0.98
+      },
+      {
+        "blockMisses": 1,
+        "falseAlarmBlocks": 3,
+        "threshold": 0.99
+      }
+    ],
+    "flaggedNoZero": true,
+    "threshold": 0.99
+  },
+  "metrics": {
+    "fused": {
+      "adRemovalRate": 1.0,
+      "blockMissRate": 0.0,
+      "blockMisses": 0,
+      "blocksDetected": 13,
+      "contentPreservationRate": 1.0,
+      "contentWronglySkippedSec": 0.0,
+      "detector": "fused",
+      "episodesScored": [
+        "everyday-things",
+        "indicator",
+        "p1-matt-tommy",
+        "waveform"
+      ],
+      "falseAlarmBlocks": 0,
+      "gtBlocks": 13,
+      "meanAbsEndErrSec": 0.0,
+      "meanAbsStartErrSec": 0.0,
+      "medianEndErrSec": 0.0,
+      "medianStartErrSec": 0.0,
+      "perEpisode": [
+        {
+          "adRemovalRate": 1.0003,
+          "blockMissRate": 0.0,
+          "blockMisses": 0,
+          "blocksDetected": 2,
+          "boundaryEndErrs": [
+            0.0,
+            0.0
+          ],
+          "boundaryStartErrs": [
+            0.0,
+            0.0
+          ],
+          "contentPreservationRate": 1.0,
+          "contentWronglySkippedSec": 0.0,
+          "falseAlarmBlocks": 0,
+          "fnSec": 0.0,
+          "fpSec": 0.0,
+          "gtBlocks": 2,
+          "precisionSec": 1.0,
+          "predBlocks": 2,
+          "recallSec": 1.0,
+          "slug": "indicator",
+          "tpSec": 115.6
+        },
+        {
+          "adRemovalRate": 0.9999,
+          "blockMissRate": 0.0,
+          "blockMisses": 0,
+          "blocksDetected": 3,
+          "boundaryEndErrs": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "boundaryStartErrs": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "contentPreservationRate": 1.0,
+          "contentWronglySkippedSec": 0.0,
+          "falseAlarmBlocks": 0,
+          "fnSec": 0.0,
+          "fpSec": 0.0,
+          "gtBlocks": 3,
+          "precisionSec": 1.0,
+          "predBlocks": 3,
+          "recallSec": 1.0,
+          "slug": "everyday-things",
+          "tpSec": 317.3
+        },
+        {
+          "adRemovalRate": 0.9996,
+          "blockMissRate": 0.0,
+          "blockMisses": 0,
+          "blocksDetected": 4,
+          "boundaryEndErrs": [
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "boundaryStartErrs": [
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "contentPreservationRate": 1.0,
+          "contentWronglySkippedSec": 0.0,
+          "falseAlarmBlocks": 0,
+          "fnSec": 0.0,
+          "fpSec": 0.0,
+          "gtBlocks": 4,
+          "precisionSec": 1.0,
+          "predBlocks": 4,
+          "recallSec": 1.0,
+          "slug": "p1-matt-tommy",
+          "tpSec": 502.8
+        },
+        {
+          "adRemovalRate": 1.0005,
+          "blockMissRate": 0.0,
+          "blockMisses": 0,
+          "blocksDetected": 4,
+          "boundaryEndErrs": [
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "boundaryStartErrs": [
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "contentPreservationRate": 1.0,
+          "contentWronglySkippedSec": 0.0,
+          "falseAlarmBlocks": 0,
+          "fnSec": 0.0,
+          "fpSec": 0.0,
+          "gtBlocks": 4,
+          "precisionSec": 1.0,
+          "predBlocks": 4,
+          "recallSec": 1.0,
+          "slug": "waveform",
+          "tpSec": 320.8
+        }
+      ],
+      "precisionSec": 1.0,
+      "predBlocks": 13,
+      "recallSec": 1.0
+    },
+    "lexical": {
+      "adRemovalRate": 1.0,
+      "blockMissRate": 0.0,
+      "blockMisses": 0,
+      "blocksDetected": 13,
+      "contentPreservationRate": 1.0,
+      "contentWronglySkippedSec": 0.0,
+      "detector": "lexical",
+      "episodesScored": [
+        "everyday-things",
+        "indicator",
+        "p1-matt-tommy",
+        "waveform"
+      ],
+      "falseAlarmBlocks": 0,
+      "gtBlocks": 13,
+      "meanAbsEndErrSec": 0.0,
+      "meanAbsStartErrSec": 0.0,
+      "medianEndErrSec": 0.0,
+      "medianStartErrSec": 0.0,
+      "perEpisode": [
+        {
+          "adRemovalRate": 1.0003,
+          "blockMissRate": 0.0,
+          "blockMisses": 0,
+          "blocksDetected": 2,
+          "boundaryEndErrs": [
+            0.0,
+            0.0
+          ],
+          "boundaryStartErrs": [
+            0.0,
+            0.0
+          ],
+          "contentPreservationRate": 1.0,
+          "contentWronglySkippedSec": 0.0,
+          "falseAlarmBlocks": 0,
+          "fnSec": 0.0,
+          "fpSec": 0.0,
+          "gtBlocks": 2,
+          "precisionSec": 1.0,
+          "predBlocks": 2,
+          "recallSec": 1.0,
+          "slug": "indicator",
+          "tpSec": 115.6
+        },
+        {
+          "adRemovalRate": 0.9999,
+          "blockMissRate": 0.0,
+          "blockMisses": 0,
+          "blocksDetected": 3,
+          "boundaryEndErrs": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "boundaryStartErrs": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "contentPreservationRate": 1.0,
+          "contentWronglySkippedSec": 0.0,
+          "falseAlarmBlocks": 0,
+          "fnSec": 0.0,
+          "fpSec": 0.0,
+          "gtBlocks": 3,
+          "precisionSec": 1.0,
+          "predBlocks": 3,
+          "recallSec": 1.0,
+          "slug": "everyday-things",
+          "tpSec": 317.3
+        },
+        {
+          "adRemovalRate": 0.9996,
+          "blockMissRate": 0.0,
+          "blockMisses": 0,
+          "blocksDetected": 4,
+          "boundaryEndErrs": [
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "boundaryStartErrs": [
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "contentPreservationRate": 1.0,
+          "contentWronglySkippedSec": 0.0,
+          "falseAlarmBlocks": 0,
+          "fnSec": 0.0,
+          "fpSec": 0.0,
+          "gtBlocks": 4,
+          "precisionSec": 1.0,
+          "predBlocks": 4,
+          "recallSec": 1.0,
+          "slug": "p1-matt-tommy",
+          "tpSec": 502.8
+        },
+        {
+          "adRemovalRate": 1.0005,
+          "blockMissRate": 0.0,
+          "blockMisses": 0,
+          "blocksDetected": 4,
+          "boundaryEndErrs": [
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "boundaryStartErrs": [
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "contentPreservationRate": 1.0,
+          "contentWronglySkippedSec": 0.0,
+          "falseAlarmBlocks": 0,
+          "fnSec": 0.0,
+          "fpSec": 0.0,
+          "gtBlocks": 4,
+          "precisionSec": 1.0,
+          "predBlocks": 4,
+          "recallSec": 1.0,
+          "slug": "waveform",
+          "tpSec": 320.8
+        }
+      ],
+      "precisionSec": 1.0,
+      "predBlocks": 13,
+      "recallSec": 1.0
+    },
+    "model": {
+      "adRemovalRate": 0.0,
+      "blockMissRate": 1.0,
+      "blockMisses": 13,
+      "blocksDetected": 0,
+      "contentPreservationRate": 1.0,
+      "contentWronglySkippedSec": 0.0,
+      "detector": "model",
+      "episodesScored": [
+        "everyday-things",
+        "indicator",
+        "p1-matt-tommy",
+        "waveform"
+      ],
+      "falseAlarmBlocks": 0,
+      "gtBlocks": 13,
+      "meanAbsEndErrSec": null,
+      "meanAbsStartErrSec": null,
+      "medianEndErrSec": null,
+      "medianStartErrSec": null,
+      "perEpisode": [
+        {
+          "adRemovalRate": 0.0,
+          "blockMissRate": 1.0,
+          "blockMisses": 2,
+          "blocksDetected": 0,
+          "boundaryEndErrs": [],
+          "boundaryStartErrs": [],
+          "contentPreservationRate": 1.0,
+          "contentWronglySkippedSec": 0.0,
+          "falseAlarmBlocks": 0,
+          "fnSec": 115.6,
+          "fpSec": 0.0,
+          "gtBlocks": 2,
+          "precisionSec": null,
+          "predBlocks": 0,
+          "recallSec": 0.0,
+          "slug": "indicator",
+          "tpSec": 0.0
+        },
+        {
+          "adRemovalRate": 0.0,
+          "blockMissRate": 1.0,
+          "blockMisses": 3,
+          "blocksDetected": 0,
+          "boundaryEndErrs": [],
+          "boundaryStartErrs": [],
+          "contentPreservationRate": 1.0,
+          "contentWronglySkippedSec": 0.0,
+          "falseAlarmBlocks": 0,
+          "fnSec": 317.3,
+          "fpSec": 0.0,
+          "gtBlocks": 3,
+          "precisionSec": null,
+          "predBlocks": 0,
+          "recallSec": 0.0,
+          "slug": "everyday-things",
+          "tpSec": 0.0
+        },
+        {
+          "adRemovalRate": 0.0,
+          "blockMissRate": 1.0,
+          "blockMisses": 4,
+          "blocksDetected": 0,
+          "boundaryEndErrs": [],
+          "boundaryStartErrs": [],
+          "contentPreservationRate": 1.0,
+          "contentWronglySkippedSec": 0.0,
+          "falseAlarmBlocks": 0,
+          "fnSec": 502.8,
+          "fpSec": 0.0,
+          "gtBlocks": 4,
+          "precisionSec": null,
+          "predBlocks": 0,
+          "recallSec": 0.0,
+          "slug": "p1-matt-tommy",
+          "tpSec": 0.0
+        },
+        {
+          "adRemovalRate": 0.0,
+          "blockMissRate": 1.0,
+          "blockMisses": 4,
+          "blocksDetected": 0,
+          "boundaryEndErrs": [],
+          "boundaryStartErrs": [],
+          "contentPreservationRate": 1.0,
+          "contentWronglySkippedSec": 0.0,
+          "falseAlarmBlocks": 0,
+          "fnSec": 320.8,
+          "fpSec": 0.0,
+          "gtBlocks": 4,
+          "precisionSec": null,
+          "predBlocks": 0,
+          "recallSec": 0.0,
+          "slug": "waveform",
+          "tpSec": 0.0
+        }
+      ],
+      "precisionSec": null,
+      "predBlocks": 0,
+      "recallSec": 0.0
+    }
+  },
+  "minBlockSec": 12.0,
+  "missExcerpts": [],
+  "predictionBlocks": {
+    "fused": {
+      "everyday-things": [
+        {
+          "category": "lexical",
+          "confidence": 100.0,
+          "endLine": 22,
+          "endSec": 60.12,
+          "startLine": 0,
+          "startSec": 0.0
+        },
+        {
+          "category": "lexical",
+          "confidence": 100.0,
+          "endLine": 172,
+          "endSec": 901.8,
+          "startLine": 135,
+          "startSec": 734.82
+        },
+        {
+          "category": "lexical",
+          "confidence": 100.0,
+          "endLine": 259,
+          "endSec": 1420.62,
+          "startLine": 238,
+          "startSec": 1330.38
+        }
+      ],
+      "indicator": [
+        {
+          "category": "lexical",
+          "confidence": 100.0,
+          "endLine": 29,
+          "endSec": 152.22,
+          "startLine": 15,
+          "startSec": 86.28
+        },
+        {
+          "category": "lexical",
+          "confidence": 100.0,
+          "endLine": 116,
+          "endSec": 619.68,
+          "startLine": 107,
+          "startSec": 570.06
+        }
+      ],
+      "p1-matt-tommy": [
+        {
+          "category": "lexical",
+          "confidence": 100.0,
+          "endLine": 35,
+          "endSec": 176.88,
+          "startLine": 0,
+          "startSec": 0.0
+        },
+        {
+          "category": "lexical",
+          "confidence": 100.0,
+          "endLine": 413,
+          "endSec": 2322.48,
+          "startLine": 365,
+          "startSec": 2081.04
+        },
+        {
+          "category": "lexical",
+          "confidence": 100.0,
+          "endLine": 671,
+          "endSec": 3716.04,
+          "startLine": 649,
+          "startSec": 3666.3
+        },
+        {
+          "category": "lexical",
+          "confidence": 100.0,
+          "endLine": 1028,
+          "endSec": 4973.28,
+          "startLine": 1018,
+          "startSec": 4938.36
+        }
+      ],
+      "waveform": [
+        {
+          "category": "lexical",
+          "confidence": 100.0,
+          "endLine": 11,
+          "endSec": 50.7,
+          "startLine": 0,
+          "startSec": 0.0
+        },
+        {
+          "category": "lexical",
+          "confidence": 100.0,
+          "endLine": 544,
+          "endSec": 2110.62,
+          "startLine": 516,
+          "startSec": 1981.08
+        },
+        {
+          "category": "lexical",
+          "confidence": 100.0,
+          "endLine": 931,
+          "endSec": 3564.6,
+          "startLine": 908,
+          "startSec": 3471.78
+        },
+        {
+          "category": "lexical",
+          "confidence": 100.0,
+          "endLine": 1326,
+          "endSec": 4917.36,
+          "startLine": 1318,
+          "startSec": 4869.78
+        }
+      ]
+    },
+    "lexical": {
+      "everyday-things": [
+        {
+          "category": "lexical",
+          "confidence": 100.0,
+          "endLine": 22,
+          "endSec": 60.12,
+          "startLine": 0,
+          "startSec": 0.0
+        },
+        {
+          "category": "lexical",
+          "confidence": 100.0,
+          "endLine": 172,
+          "endSec": 901.8,
+          "startLine": 135,
+          "startSec": 734.82
+        },
+        {
+          "category": "lexical",
+          "confidence": 100.0,
+          "endLine": 259,
+          "endSec": 1420.62,
+          "startLine": 238,
+          "startSec": 1330.38
+        }
+      ],
+      "indicator": [
+        {
+          "category": "lexical",
+          "confidence": 100.0,
+          "endLine": 29,
+          "endSec": 152.22,
+          "startLine": 15,
+          "startSec": 86.28
+        },
+        {
+          "category": "lexical",
+          "confidence": 100.0,
+          "endLine": 116,
+          "endSec": 619.68,
+          "startLine": 107,
+          "startSec": 570.06
+        }
+      ],
+      "p1-matt-tommy": [
+        {
+          "category": "lexical",
+          "confidence": 100.0,
+          "endLine": 35,
+          "endSec": 176.88,
+          "startLine": 0,
+          "startSec": 0.0
+        },
+        {
+          "category": "lexical",
+          "confidence": 100.0,
+          "endLine": 413,
+          "endSec": 2322.48,
+          "startLine": 365,
+          "startSec": 2081.04
+        },
+        {
+          "category": "lexical",
+          "confidence": 100.0,
+          "endLine": 671,
+          "endSec": 3716.04,
+          "startLine": 649,
+          "startSec": 3666.3
+        },
+        {
+          "category": "lexical",
+          "confidence": 100.0,
+          "endLine": 1028,
+          "endSec": 4973.28,
+          "startLine": 1018,
+          "startSec": 4938.36
+        }
+      ],
+      "waveform": [
+        {
+          "category": "lexical",
+          "confidence": 100.0,
+          "endLine": 11,
+          "endSec": 50.7,
+          "startLine": 0,
+          "startSec": 0.0
+        },
+        {
+          "category": "lexical",
+          "confidence": 100.0,
+          "endLine": 544,
+          "endSec": 2110.62,
+          "startLine": 516,
+          "startSec": 1981.08
+        },
+        {
+          "category": "lexical",
+          "confidence": 100.0,
+          "endLine": 931,
+          "endSec": 3564.6,
+          "startLine": 908,
+          "startSec": 3471.78
+        },
+        {
+          "category": "lexical",
+          "confidence": 100.0,
+          "endLine": 1326,
+          "endSec": 4917.36,
+          "startLine": 1318,
+          "startSec": 4869.78
+        }
+      ]
+    },
+    "model": {
+      "everyday-things": [],
+      "indicator": [],
+      "p1-matt-tommy": [],
+      "waveform": []
+    }
+  },
+  "remediation": {
+    "attempted": true,
+    "rule": "precision constraint unreachable at \u03c4; minBlockSec 8\u219212",
+    "selection": {
+      "curve": [
+        {
+          "blockMisses": 1,
+          "falseAlarmBlocks": 34,
+          "threshold": 0.5
+        },
+        {
+          "blockMisses": 1,
+          "falseAlarmBlocks": 34,
+          "threshold": 0.51
+        },
+        {
+          "blockMisses": 1,
+          "falseAlarmBlocks": 32,
+          "threshold": 0.52
+        },
+        {
+          "blockMisses": 1,
+          "falseAlarmBlocks": 32,
+          "threshold": 0.53
+        },
+        {
+          "blockMisses": 1,
+          "falseAlarmBlocks": 32,
+          "threshold": 0.54
+        },
+        {
+          "blockMisses": 1,
+          "falseAlarmBlocks": 31,
+          "threshold": 0.55
+        },
+        {
+          "blockMisses": 1,
+          "falseAlarmBlocks": 31,
+          "threshold": 0.56
+        },
+        {
+          "blockMisses": 1,
+          "falseAlarmBlocks": 31,
+          "threshold": 0.57
+        },
+        {
+          "blockMisses": 1,
+          "falseAlarmBlocks": 30,
+          "threshold": 0.58
+        },
+        {
+          "blockMisses": 1,
+          "falseAlarmBlocks": 30,
+          "threshold": 0.59
+        },
+        {
+          "blockMisses": 1,
+          "falseAlarmBlocks": 30,
+          "threshold": 0.6
+        },
+        {
+          "blockMisses": 1,
+          "falseAlarmBlocks": 30,
+          "threshold": 0.61
+        },
+        {
+          "blockMisses": 1,
+          "falseAlarmBlocks": 30,
+          "threshold": 0.62
+        },
+        {
+          "blockMisses": 1,
+          "falseAlarmBlocks": 30,
+          "threshold": 0.63
+        },
+        {
+          "blockMisses": 1,
+          "falseAlarmBlocks": 30,
+          "threshold": 0.64
+        },
+        {
+          "blockMisses": 1,
+          "falseAlarmBlocks": 30,
+          "threshold": 0.65
+        },
+        {
+          "blockMisses": 1,
+          "falseAlarmBlocks": 29,
+          "threshold": 0.66
+        },
+        {
+          "blockMisses": 1,
+          "falseAlarmBlocks": 28,
+          "threshold": 0.67
+        },
+        {
+          "blockMisses": 1,
+          "falseAlarmBlocks": 28,
+          "threshold": 0.68
+        },
+        {
+          "blockMisses": 1,
+          "falseAlarmBlocks": 28,
+          "threshold": 0.69
+        },
+        {
+          "blockMisses": 1,
+          "falseAlarmBlocks": 27,
+          "threshold": 0.7
+        },
+        {
+          "blockMisses": 1,
+          "falseAlarmBlocks": 27,
+          "threshold": 0.71
+        },
+        {
+          "blockMisses": 1,
+          "falseAlarmBlocks": 27,
+          "threshold": 0.72
+        },
+        {
+          "blockMisses": 1,
+          "falseAlarmBlocks": 26,
+          "threshold": 0.73
+        },
+        {
+          "blockMisses": 1,
+          "falseAlarmBlocks": 25,
+          "threshold": 0.74
+        },
+        {
+          "blockMisses": 1,
+          "falseAlarmBlocks": 25,
+          "threshold": 0.75
+        },
+        {
+          "blockMisses": 1,
+          "falseAlarmBlocks": 24,
+          "threshold": 0.76
+        },
+        {
+          "blockMisses": 1,
+          "falseAlarmBlocks": 23,
+          "threshold": 0.77
+        },
+        {
+          "blockMisses": 1,
+          "falseAlarmBlocks": 23,
+          "threshold": 0.78
+        },
+        {
+          "blockMisses": 1,
+          "falseAlarmBlocks": 23,
+          "threshold": 0.79
+        },
+        {
+          "blockMisses": 1,
+          "falseAlarmBlocks": 23,
+          "threshold": 0.8
+        },
+        {
+          "blockMisses": 1,
+          "falseAlarmBlocks": 22,
+          "threshold": 0.81
+        },
+        {
+          "blockMisses": 1,
+          "falseAlarmBlocks": 22,
+          "threshold": 0.82
+        },
+        {
+          "blockMisses": 1,
+          "falseAlarmBlocks": 20,
+          "threshold": 0.83
+        },
+        {
+          "blockMisses": 1,
+          "falseAlarmBlocks": 20,
+          "threshold": 0.84
+        },
+        {
+          "blockMisses": 1,
+          "falseAlarmBlocks": 20,
+          "threshold": 0.85
+        },
+        {
+          "blockMisses": 1,
+          "falseAlarmBlocks": 20,
+          "threshold": 0.86
+        },
+        {
+          "blockMisses": 1,
+          "falseAlarmBlocks": 19,
+          "threshold": 0.87
+        },
+        {
+          "blockMisses": 1,
+          "falseAlarmBlocks": 19,
+          "threshold": 0.88
+        },
+        {
+          "blockMisses": 1,
+          "falseAlarmBlocks": 18,
+          "threshold": 0.89
+        },
+        {
+          "blockMisses": 1,
+          "falseAlarmBlocks": 17,
+          "threshold": 0.9
+        },
+        {
+          "blockMisses": 1,
+          "falseAlarmBlocks": 16,
+          "threshold": 0.91
+        },
+        {
+          "blockMisses": 1,
+          "falseAlarmBlocks": 16,
+          "threshold": 0.92
+        },
+        {
+          "blockMisses": 1,
+          "falseAlarmBlocks": 15,
+          "threshold": 0.93
+        },
+        {
+          "blockMisses": 1,
+          "falseAlarmBlocks": 13,
+          "threshold": 0.94
+        },
+        {
+          "blockMisses": 1,
+          "falseAlarmBlocks": 10,
+          "threshold": 0.95
+        },
+        {
+          "blockMisses": 1,
+          "falseAlarmBlocks": 9,
+          "threshold": 0.96
+        },
+        {
+          "blockMisses": 1,
+          "falseAlarmBlocks": 5,
+          "threshold": 0.97
+        },
+        {
+          "blockMisses": 1,
+          "falseAlarmBlocks": 4,
+          "threshold": 0.98
+        },
+        {
+          "blockMisses": 1,
+          "falseAlarmBlocks": 3,
+          "threshold": 0.99
+        }
+      ],
+      "flaggedNoZero": true,
+      "threshold": 0.99
+    }
+  },
+  "targets": {
+    "adTimeRemoval": true,
+    "blockMissRate": true,
+    "boundaryP50": true,
+    "boundaryP95": true,
+    "contentPreservationAndFalseAlarms": true
+  },
+  "threshold": 0.99
+}
