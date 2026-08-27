@@ -1,0 +1,76 @@
+{
+  "artifactSha256": "dc471966b3d9b5923af0bb1080c420d51fbd0dcc5d3a2971a99ba6a05e3585b2",
+  "checkpointSha256": "33e9ea47b7b027992cd52af812803087fae028b4f5b6860c076a4e91d8728e15",
+  "episodes": [
+    {
+      "attendedTokens": 54546,
+      "channel": "Doug DeMuro",
+      "decodedStructuralParity": true,
+      "maxAbsDiff": 0.13964597370491894,
+      "meanAbsDiff": 7.180955925479094e-05,
+      "slug": "zezKwD0Qqs0",
+      "windows": 108
+    },
+    {
+      "attendedTokens": 38357,
+      "channel": "Good Hang with Amy Poehler",
+      "decodedStructuralParity": true,
+      "maxAbsDiff": 0.22252276568893714,
+      "meanAbsDiff": 0.00013850811447375965,
+      "slug": "cSPhuUailtc",
+      "windows": 76
+    },
+    {
+      "attendedTokens": 24807,
+      "channel": "Mythfits Podcast",
+      "decodedStructuralParity": true,
+      "maxAbsDiff": 0.1162103019970826,
+      "meanAbsDiff": 0.0002373175474631059,
+      "slug": "5ioJMlasyxE",
+      "windows": 49
+    },
+    {
+      "attendedTokens": 73830,
+      "channel": "PowerfulJRE",
+      "decodedStructuralParity": true,
+      "maxAbsDiff": 0.18125546774556578,
+      "meanAbsDiff": 3.5536256219521145e-05,
+      "slug": "rnt0wEc9YmI",
+      "windows": 146
+    },
+    {
+      "attendedTokens": 47123,
+      "channel": "The Iced Coffee Hour",
+      "decodedStructuralParity": true,
+      "maxAbsDiff": 0.30547203160706027,
+      "meanAbsDiff": 0.00015127344973953343,
+      "slug": "KJ_dtGyqNP8",
+      "windows": 93
+    },
+    {
+      "attendedTokens": 40090,
+      "channel": "WVFRM Podcast",
+      "decodedStructuralParity": true,
+      "maxAbsDiff": 0.0940665841437186,
+      "meanAbsDiff": 9.627197466626931e-05,
+      "slug": "vWQ4T6rSI8I",
+      "windows": 79
+    }
+  ],
+  "maxAllowedAbsDiff": 0.35,
+  "maxAllowedMeanAbsDiff": 0.001,
+  "modelVersion": "v4",
+  "pass": true,
+  "qualityEvaluation": false,
+  "schemaVersion": 4,
+  "scope": "conversion consistency; one training episode per curated channel",
+  "status": "green",
+  "summary": {
+    "attendedTokens": 278753,
+    "elapsedSec": 32.96352120791562,
+    "episodes": 6,
+    "maxAbsDiff": 0.30547203160706027,
+    "meanAbsDiff": 0.00010306063216909992,
+    "structuralMismatches": 0
+  }
+}

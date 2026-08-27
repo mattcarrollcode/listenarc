@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 4,
+  "calibration": {
+    "method": "isotonic",
+    "knots": [
+      [
+        0.0,
+        0.0
+      ],
+      [
+        1.0,
+        1.0
+      ]
+    ]
+  },
+  "reason": "no untouched calibration partition",
+  "ece": null,
+  "qualityValidated": false
+}

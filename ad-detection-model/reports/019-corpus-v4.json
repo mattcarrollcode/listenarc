@@ -1,0 +1,16 @@
+{
+  "acceptedVideos": 66,
+  "channels": 6,
+  "corpusSha256": "eca01188a9532a716286e25c97868dcb0e8c8b6d41f51a7067fe86164b62bd34",
+  "datasetVersion": "v4-youtube-sponsorblock-1",
+  "duplicateIds": [
+    "jHpXVA7d1C0"
+  ],
+  "previousCorpusRowsUsed": 0,
+  "requestedLines": 67,
+  "schemaVersion": 4,
+  "sponsorBlocks": 146,
+  "sponsorSeconds": 11584.155000000004,
+  "transcriptLines": 210136,
+  "uniqueVideos": 66
+}

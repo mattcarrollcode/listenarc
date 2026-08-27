@@ -1549,6 +1549,7 @@ def build_episode_artifacts(
                 ignore_seconds=float(config.get("ignore_boundary_seconds", DEFAULT_IGNORE_SECONDS)),
             )
             video_id = candidate.youtube_id
+            actual_channel = prior.metadata_channel or candidate.channel
             _write_json(normalized_root / "transcripts" / f"{video_id}.json", {
                 "youtube_id": video_id,
                 "language": prior.transcript_language,
@@ -1564,7 +1565,7 @@ def build_episode_artifacts(
             })
             _write_json(normalized_root / "episodes" / f"{video_id}.json", {
                 "youtube_id": video_id,
-                "channel": candidate.channel,
+                "channel": actual_channel,
                 "title": prior.metadata_title or candidate.title,
                 "source_channel": prior.metadata_channel,
                 "duration_seconds": prior.metadata_duration_seconds,
@@ -1744,7 +1745,7 @@ def write_accepted_manifest(
             continue
         rows.append({
             "youtube_id": result.candidate.youtube_id,
-            "channel": result.candidate.channel,
+            "channel": result.metadata_channel or result.candidate.channel,
             "partition": result.candidate.partition,
             "source": "hard_negative" if result.candidate.partition == "hard_negative" else "youtube",
             "title": result.metadata_title or result.candidate.title,

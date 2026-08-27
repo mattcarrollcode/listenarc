@@ -8,7 +8,9 @@ PY := $(UV) run --offline python
 	tranche1-v2 splits-v2 corpus-v2 \
 	calibration-v2 consistency-v2 train-v2 eval-v2 final-report-v2 release-v2 \
 	v3-corpus v3-corpus-validate v3-manifest v3-engine-prepare v3-b0 \
-	train-v3 calibrate-v3 eval-v3 final-report-v3 release-v3 test clean
+	train-v3 calibrate-v3 eval-v3 final-report-v3 release-v3 \
+	train-v4 export-v4 parity-v4 bench-v4 eval-v4-shared release-v4 validate-release-v4 \
+	benchmark-sponsorblock-models test clean
 
 sync:
 	$(UV) sync
@@ -167,6 +169,49 @@ release-v3:
 		--benchmark "$${ADM_BENCHMARK:?Set ADM_BENCHMARK to the measured device benchmark}" \
 		--sample "$${ADM_SAMPLE:?Set ADM_SAMPLE to the calibrated line-probability sample}" \
 		--evaluation reports/018-final-eval-v3.json --output releases/adclassifier-v3
+
+# V4 is clean-room training on every unique URL in the manually curated list.
+# Parity and benchmark establish runtime readiness; they are not held-out
+# quality evidence because the user intentionally assigned every video to train.
+train-v4:
+	$(PY) -m admodel.v4_train --project-root $(ROOT) --config configs/minilm-v4.yaml \
+		--device "$${ADM_DEVICE:-mps}" --output "$${ADM_CHECKPOINT:-models/minilm-v4}"
+
+export-v4:
+	$(PY) export/export_coreml.py --project-root $(ROOT) --model minilm \
+		--checkpoint "$${ADM_CHECKPOINT:-models/minilm-v4}" \
+		--output "$${ADM_ARTIFACT:-models/minilm-v4/AdClassifier.mlpackage}"
+
+parity-v4:
+	$(PY) -m admodel.v4_runtime parity --project-root $(ROOT) \
+		--checkpoint "$${ADM_CHECKPOINT:-models/minilm-v4}" \
+		--artifact "$${ADM_ARTIFACT:-models/minilm-v4/AdClassifier.mlpackage}"
+
+bench-v4:
+	$(PY) -m admodel.v4_runtime benchmark --project-root $(ROOT) \
+		--checkpoint "$${ADM_CHECKPOINT:-models/minilm-v4}" \
+		--artifact "$${ADM_ARTIFACT:-models/minilm-v4/AdClassifier.mlpackage}"
+
+eval-v4-shared:
+	$(PY) -m admodel.v3_engine_bridge all --project-root $(ROOT) \
+		--checkpoint "$${ADM_CHECKPOINT:-models/minilm-v4}" --model-version v4 \
+		--device "$${ADM_DEVICE:-mps}" --partitions test,hard_negative
+	$(PY) -m admodel.v4_evaluate --project-root $(ROOT) \
+		--latency-seconds "$${ADM_LATENCY_SECONDS:?Set the measured V4 60-minute latency}" \
+		--bundle-bytes "$${ADM_BUNDLE_BYTES:?Set the measured V4 artifact size}"
+
+release-v4:
+	$(PY) -m admodel.v4_runtime release --project-root $(ROOT) \
+		--checkpoint "$${ADM_CHECKPOINT:-models/minilm-v4}" \
+		--artifact "$${ADM_ARTIFACT:-models/minilm-v4/AdClassifier.mlpackage}" \
+		--output "$${ADM_RELEASE:-releases/adclassifier-v4}"
+
+validate-release-v4:
+	$(PY) -m admodel.v4_runtime validate-release --project-root $(ROOT) \
+		--output "$${ADM_RELEASE:-releases/adclassifier-v4}"
+
+benchmark-sponsorblock-models:
+	$(PY) -m admodel.sponsorblock_benchmark --project-root $(ROOT)
 
 test:
 	$(PY) -m pytest

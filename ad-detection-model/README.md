@@ -120,6 +120,31 @@ The release builder refuses a failed or incomplete nine-gate evaluation, an
 unmeasured latency, an oversized bundle, a mutable/non-V3 checkpoint, or an
 output outside `releases/adclassifier-v3/`.
 
+## v4 curated YouTube workflow
+
+V4 is a clean-room model line built only from the unique YouTube URLs in
+`../plans/manual-youtube-video-training-set`, their auto-captions, and their
+SponsorBlock `sponsor` ranges. The trainer requires all 66 unique videos,
+retains every constructed training window, initializes from the stock public
+Microsoft MiniLM checkpoint, and rejects V1--V3 examples and learned weights.
+
+```bash
+make train-v4 ADM_DEVICE=mps
+make export-v4
+make parity-v4
+make bench-v4
+make eval-v4-shared ADM_LATENCY_SECONDS=2.1 ADM_BUNDLE_BYTES=34000000
+make release-v4
+```
+
+Because every curated video is assigned to training, V4 has no internal
+quality partition. `eval-v4-shared` first proves zero episode overlap, then
+grades V4 on the exact frozen V2/V3 test and production decoder, giving an
+apples-to-apples comparison without using previous data for training or
+calibration. The release separately records `engineeringReady`,
+`qualityValidated`, and `qualityGatePassed`; training metrics and Core ML
+parity are never presented as quality evidence.
+
 ## Data and release contract
 
 `data/manifests/` is the reproducibility boundary. All generated JSON and

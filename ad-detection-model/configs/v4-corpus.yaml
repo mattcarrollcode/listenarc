@@ -1,0 +1,26 @@
+version: v4-youtube-sponsorblock-1
+manifest: data/manifests/v4-candidates.json
+raw_dir: data/raw/v4
+normalized_dir: data/normalized/v4
+processed_dir: data/processed/v4
+reports_dir: data/reports/v4
+accepted_manifest: data/manifests/v4-accepted.json
+frozen_manifest: data/manifests/v4-frozen.json
+discovered_manifest: data/manifests/v4-discovered.json
+
+# These V4-owned empty references deliberately prevent acquisition from
+# reading V1-V3 episodes or labels. V4 training is clean-room by request.
+splits: data/manifests/v4-empty-splits.json
+episodes: data/manifests/v4-empty-episodes.json
+labels: data/manifests/v4-empty-labels.json
+
+ignore_boundary_seconds: 10.0
+# Auto-captions on cSPhuUailtc begin at 5.12s while its verified SponsorBlock
+# interval begins at 0.0s. Six seconds admits that sub-second rounding gap.
+coverage_tolerance_seconds: 6.0
+sponsor_similarity_threshold: 0.80
+sponsor_merge_gap_seconds: 1.0
+dedup_max_per_cluster: 1000000
+min_accepted_videos: 66
+seed: 44
+request_sleep_seconds: 0.15

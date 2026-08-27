@@ -1,0 +1,34 @@
+# V4 clean-room MiniLM tagger. Every unique video in the manually curated
+# source list is used for final training; no V1/V2/V3 examples or checkpoint
+# weights are permitted by the trainer's provenance guard.
+name: minilm-v4
+base: microsoft/MiniLM-L12-H384-uncased
+localBaseSnapshot: ~/.cache/huggingface/hub/models--microsoft--MiniLM-L12-H384-uncased/snapshots/44acabbec0ef496f6dbc93adadea57f376b7c0ec
+episodesManifest: data/manifests/v4-episodes.json
+splitsManifest: data/manifests/splits-v4.json
+sourceList: ../plans/manual-youtube-video-training-set
+
+windowTokens: 512
+strideTokens: 256
+boundaryIgnoreSeconds: 10.0
+adOverlapThreshold: 0.80
+
+learningRate: 0.00003
+epochs: 3
+# Batch 16 occupied 12.3 GiB on the 16 GiB build host and spent more than 30
+# minutes in compressed-memory optimizer work before batch 100. Microbatch 4
+# keeps the identical effective batch of 32 without unified-memory thrashing.
+perDeviceBatch: 4
+gradientAccumulation: 8
+warmupRatio: 0.06
+weightDecay: 0.01
+classWeightCap: 3.0
+seed: 44
+
+# Keep every constructed window. The loss reweights rare AD tokens without
+# deleting content windows or videos from the curated set.
+sourceWeights:
+  youtube: 1.0
+shortBlockMaxSeconds: 60.0
+shortBlockWeight: 3.0
+longBlockWeight: 1.0
