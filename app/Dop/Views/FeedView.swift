@@ -130,7 +130,8 @@ private struct FeedEpisodeRow: View {
 
                 Button {
                     if isQueued {
-                        EpisodeAutomation.removeFromQueue(episode, context: context)
+                        EpisodeAutomation.removeFromQueue(
+                            episode, context: context, pipeline: pipeline)
                     } else {
                         EpisodeAutomation.queue(episode, context: context,
                                                 app: app, pipeline: pipeline)

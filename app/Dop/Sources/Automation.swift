@@ -83,7 +83,8 @@ enum EpisodeAutomation {
 
     /// Remove local artifacts for played episodes whose retention window has
     /// elapsed. Annotations intentionally remain as durable ground truth.
-    static func cleanupPlayed(context: ModelContext, keeping currentGUID: String?) {
+    static func cleanupPlayed(context: ModelContext, keeping currentGUID: String?,
+                              pipeline: Pipeline? = nil) {
         let episodes = (try? context.fetch(FetchDescriptor<Episode>())) ?? []
         let now = Date.now
         var changed = false
@@ -112,20 +113,23 @@ enum EpisodeAutomation {
             changed = true
         }
 
-        if changed { try? context.save() }
+        if changed {
+            Persistence.save(context, operation: "Clean up played episodes", pipeline: pipeline)
+        }
     }
 
     static func queue(_ episode: Episode, context: ModelContext,
                       app: AppModel, pipeline: Pipeline?) {
         guard episode.addedToQueueAt == nil else { return }
         episode.addedToQueueAt = .now
-        try? context.save()
+        Persistence.save(context, operation: "Queue episode", pipeline: pipeline)
         prepareIfNeeded(episode, app: app, pipeline: pipeline)
     }
 
-    static func removeFromQueue(_ episode: Episode, context: ModelContext) {
+    static func removeFromQueue(_ episode: Episode, context: ModelContext,
+                                pipeline: Pipeline? = nil) {
         episode.addedToQueueAt = nil
-        try? context.save()
+        Persistence.save(context, operation: "Remove episode from queue", pipeline: pipeline)
     }
 
     static func applyPodcastRules(to podcast: Podcast, newEpisodes: [Episode],
@@ -137,7 +141,7 @@ enum EpisodeAutomation {
             }
         }
 
-        try? context.save()
+        Persistence.save(context, operation: "Apply podcast automation", pipeline: pipeline)
 
         if let pipeline, podcast.preparesLatestCount > 0 {
             let latest = podcast.episodes

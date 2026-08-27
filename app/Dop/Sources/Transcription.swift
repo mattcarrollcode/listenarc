@@ -36,14 +36,12 @@ enum TranscriptionService {
             return .unavailable(
                 "On-device speech models aren't present. The iOS Simulator ships none — run on a device.")
         }
-        guard let locale = await resolveLocale() else {
+        guard await resolveLocale() != nil else {
             return .unavailable("No supported locale")
         }
-        let installed = await SpeechTranscriber.installedLocales
-        if installed.contains(where: { $0.identifier(.bcp47) == locale.identifier(.bcp47) }) {
-            return .ready
-        }
-        return .ready // assets can be requested on demand
+        // `transcribe` requests missing assets on demand, so a supported
+        // locale is ready regardless of whether its assets are installed yet.
+        return .ready
     }
 
     /// Transcribe a local audio file into timestamped segments.

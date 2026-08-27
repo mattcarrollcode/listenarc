@@ -118,7 +118,7 @@ final class AdModelAdapterTests: XCTestCase {
             windowTokens: 512,
             strideTokens: 256,
             threshold: 0.96,
-            mergeGapLines: 3,
+            mergeGapLines: 0,
             minBlockSec: 8)
 
         let blocks = AdModelDetector.decode(

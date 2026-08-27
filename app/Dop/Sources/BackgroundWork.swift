@@ -1,5 +1,6 @@
 import Foundation
 import BackgroundTasks
+import CryptoKit
 import SwiftData
 import UIKit
 
@@ -36,9 +37,21 @@ final class BackgroundDownloader: NSObject, URLSessionDownloadDelegate, @uncheck
     private let lock = NSLock()
     private var progressHandlers: [String: @Sendable (Int64, Int64) -> Void] = [:]
     private var continuations: [String: CheckedContinuation<String, Error>] = [:]
+    private var storedSystemCompletionHandler: (@Sendable () -> Void)?
 
     /// Set by the app delegate when iOS relaunches us to deliver events.
-    var systemCompletionHandler: (@Sendable () -> Void)?
+    var systemCompletionHandler: (@Sendable () -> Void)? {
+        get {
+            lock.lock()
+            defer { lock.unlock() }
+            return storedSystemCompletionHandler
+        }
+        set {
+            lock.lock()
+            storedSystemCompletionHandler = newValue
+            lock.unlock()
+        }
+    }
 
     private lazy var session: URLSession = {
         let config = URLSessionConfiguration.background(
@@ -55,15 +68,11 @@ final class BackgroundDownloader: NSObject, URLSessionDownloadDelegate, @uncheck
         return dir
     }
 
-    static func safeName(_ s: String) -> String {
-        let allowed = CharacterSet.alphanumerics
-        let scalars = s.unicodeScalars.map { allowed.contains($0) ? Character($0) : "_" }
-        return String(String(scalars).suffix(80))
-    }
-
     static func fileName(for guid: String, url: URL) -> String {
         let ext = url.pathExtension.isEmpty ? "mp3" : url.pathExtension
-        return "\(safeName(guid)).\(ext)"
+        let digest = SHA256.hash(data: Data(guid.utf8))
+        let identifier = digest.map { String(format: "%02x", $0) }.joined()
+        return "\(identifier).\(ext)"
     }
 
     /// Wake the session so downloads that finished while we were dead are
@@ -91,9 +100,10 @@ final class BackgroundDownloader: NSObject, URLSessionDownloadDelegate, @uncheck
 
         return try await withCheckedThrowingContinuation { continuation in
             lock.lock()
+            let displaced = continuations.updateValue(continuation, forKey: guid)
             progressHandlers[guid] = progress
-            continuations[guid] = continuation
             lock.unlock()
+            displaced?.resume(throwing: BackgroundDownloadError.superseded(guid))
 
             if existing == nil {
                 let task = session.downloadTask(with: url)
@@ -169,9 +179,22 @@ final class BackgroundDownloader: NSObject, URLSessionDownloadDelegate, @uncheck
     }
 
     func urlSessionDidFinishEvents(forBackgroundURLSession session: URLSession) {
-        let handler = systemCompletionHandler
-        systemCompletionHandler = nil
+        lock.lock()
+        let handler = storedSystemCompletionHandler
+        storedSystemCompletionHandler = nil
+        lock.unlock()
         DispatchQueue.main.async { handler?() }
+    }
+}
+
+enum BackgroundDownloadError: LocalizedError, Sendable {
+    case superseded(String)
+
+    var errorDescription: String? {
+        switch self {
+        case .superseded(let guid):
+            return "A newer download request replaced the request for \(guid)."
+        }
     }
 }
 
@@ -290,8 +313,9 @@ enum BackgroundWork {
                            app: app, pipeline: pipeline)
             }
 
-            EpisodeAutomation.cleanupPlayed(context: context, keeping: nil)
-            reconcileDownloads(in: context)
+            EpisodeAutomation.cleanupPlayed(context: context, keeping: nil,
+                                             pipeline: pipeline)
+            reconcileDownloads(in: context, pipeline: pipeline)
             let pending = pendingEpisodes(in: context)
             for episode in pending where !episode.isDownloaded {
                 BackgroundDownloader.shared.start(guid: episode.guid,
@@ -372,7 +396,8 @@ enum BackgroundWork {
     /// Re-attach audio that a background download delivered while the app was
     /// suspended or terminated. The filename is derived from the GUID, so the
     /// file is findable without any bookkeeping surviving the process.
-    static func reconcileDownloads(in context: ModelContext) {
+    static func reconcileDownloads(in context: ModelContext,
+                                   pipeline: Pipeline? = nil) {
         let all = (try? context.fetch(FetchDescriptor<Episode>())) ?? []
         var changed = false
         for episode in all where episode.localFileName == nil {
@@ -384,7 +409,10 @@ enum BackgroundWork {
                 changed = true
             }
         }
-        if changed { try? context.save() }
+        if changed {
+            Persistence.save(context, operation: "Reconcile background downloads",
+                             pipeline: pipeline)
+        }
     }
 }
 

@@ -94,7 +94,7 @@ enum SampleData {
             context.insert(chapter)
         }
         episode.processing = .ready
-        try? context.save()
+        Persistence.save(context, operation: "Install sample episode")
         return episode
     }
 }

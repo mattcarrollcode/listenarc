@@ -105,7 +105,8 @@ enum AdEngine {
         episodeDuration: Double,
         lexical: [AdDetector.Block],
         modelProbabilities: [Double]?,
-        policy: AdEnginePolicy
+        policy: AdEnginePolicy,
+        signals: [AdDetector.Signal]? = nil
     ) -> AdEngineResult {
         detect(transcript: transcript,
                episodeDuration: episodeDuration,
@@ -114,7 +115,8 @@ enum AdEngine {
                policy: policy,
                modelIsCalibrated: true,
                emitModelOnly: nil,
-               showTitle: nil)
+               showTitle: nil,
+               signals: signals)
     }
 
     /// Runtime knobs are kept separate from the shipped policy so Settings
@@ -129,7 +131,8 @@ enum AdEngine {
         policy: AdEnginePolicy,
         modelIsCalibrated: Bool = true,
         emitModelOnly: Bool? = nil,
-        showTitle: String? = nil
+        showTitle: String? = nil,
+        signals: [AdDetector.Signal]? = nil
     ) -> AdEngineResult {
         guard !transcript.isEmpty else { return AdEngineResult(blocks: []) }
 
@@ -142,7 +145,8 @@ enum AdEngine {
             transcript: transcript,
             modelProbabilities: modelIsCalibrated ? modelProbabilities : nil,
             episodeDuration: episodeDuration,
-            policy: policy)
+            policy: policy,
+            signals: signals)
 
         let modelIntervals = decodeModelIntervals(
             transcript: transcript,
@@ -159,7 +163,8 @@ enum AdEngine {
                 transcript: transcript,
                 modelProbabilities: modelProbabilities,
                 episodeDuration: episodeDuration,
-                policy: policy)
+                policy: policy,
+                signals: signals)
             shadowModelIntervals = decodeModelIntervals(
                 transcript: transcript,
                 modelProbabilities: suppliedModel,
@@ -395,7 +400,7 @@ private extension AdEngine {
         let totalLogOdds: Double
 
         var openerHits: Int { signal.openers.count }
-        var ctaHits: Int { signal.ctas.count }
+        var ctaHits: Int { signal.ctas.count + signal.actionCtas.count }
         var commercialHits: Int { signal.commercial.count }
 
         var publicValue: AdEngineResult.LineEvidence {
@@ -422,16 +427,23 @@ private extension AdEngine {
         transcript: [TranscriptSegment],
         modelProbabilities: [Double]?,
         episodeDuration: Double,
-        policy: AdEnginePolicy
+        policy: AdEnginePolicy,
+        signals suppliedSignals: [AdDetector.Signal]? = nil
     ) -> [LineFeature] {
         let model = modelProbabilities ?? []
-        let signals = transcript.map { AdDetector.evidence($0.text) }
+        let signals: [AdDetector.Signal]
+        if let suppliedSignals, suppliedSignals.count == transcript.count {
+            signals = suppliedSignals.map(\.withoutFollowingText)
+        } else {
+            signals = transcript.map { AdDetector.evidence($0.text) }
+        }
         var lastOpenerEnd: Double?
         var lastEntities = [String: Double]()
         let stopwords = Set(policy.brandStopwords)
 
         var ctaIndices = [Int]()
-        for index in transcript.indices where !signals[index].ctas.isEmpty {
+        for index in transcript.indices where
+            !signals[index].ctas.isEmpty || !signals[index].actionCtas.isEmpty {
             ctaIndices.append(index)
         }
 
@@ -814,6 +826,7 @@ private extension AdEngine {
             let signal = lineFeatures[index].signal
             values.append(contentsOf: signal.openers)
             values.append(contentsOf: signal.ctas)
+            values.append(contentsOf: signal.actionCtas)
             values.append(contentsOf: signal.commercial)
         }
         for block in lexicalBlocks { values.append(contentsOf: block.evidence) }

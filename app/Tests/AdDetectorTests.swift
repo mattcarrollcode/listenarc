@@ -3,6 +3,14 @@ import XCTest
 @testable import ListenArc
 
 final class AdDetectorTests: XCTestCase {
+    func testPrecomputedEvidenceProducesIdenticalBlocks() throws {
+        let payload = try XCTUnwrap(SampleData.load(size: .large))
+        let signals = AdDetector.signals(for: payload.segments)
+        XCTAssertEqual(
+            AdDetector.detect(payload.segments),
+            AdDetector.detect(payload.segments, signals: signals))
+    }
+
     func testGoToJailHasNoAdSignalOrBlock() {
         let text = "You could go to jail for that."
         let signal = AdDetector.evidence(text)

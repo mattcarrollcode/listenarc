@@ -54,7 +54,9 @@ targets:
           - app.listenarc.processing
           - app.listenarc.refresh
         NSAppTransportSecurity:
-          NSAllowsArbitraryLoads: true
+          # Some podcast enclosure URLs are still HTTP. Restrict the exception
+          # to media instead of allowing plaintext for API and feed traffic.
+          NSAllowsArbitraryLoadsForMedia: true
         NSMicrophoneUsageDescription: Not used. Required by the Speech framework.
         NSSpeechRecognitionUsageDescription: Transcribes episodes on your device to find ads.
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]

@@ -44,7 +44,7 @@
 	<string>$(LISTENARC_GIT_COMMIT)</string>
 	<key>NSAppTransportSecurity</key>
 	<dict>
-		<key>NSAllowsArbitraryLoads</key>
+		<key>NSAllowsArbitraryLoadsForMedia</key>
 		<true/>
 	</dict>
 	<key>NSMicrophoneUsageDescription</key>

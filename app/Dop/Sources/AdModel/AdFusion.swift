@@ -16,7 +16,6 @@ enum AdFusion {
         let end: Double
         let includesLexical: Bool
 
-        var hasLexical: Bool { includesLexical }
     }
 
     /// Returns the union used for scoring and display. Provenance is retained

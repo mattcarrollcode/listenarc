@@ -82,6 +82,7 @@ struct ParsedItem: Sendable {
     var duration: Double = 0
     var enclosureURL = ""
     var enclosureLength: Int64 = 0
+    var artworkURL: String?
 }
 
 /// Deliberately forgiving. Real podcast RSS is malformed in endless ways and
@@ -89,7 +90,6 @@ struct ParsedItem: Sendable {
 final class FeedParser: NSObject, XMLParserDelegate {
     private var feed = ParsedFeed()
     private var item: ParsedItem?
-    private var path: [String] = []
     private var buffer = ""
     private var inImage = false
 
@@ -104,7 +104,6 @@ final class FeedParser: NSObject, XMLParserDelegate {
 
     func parser(_ parser: XMLParser, didStartElement el: String, namespaceURI: String?,
                 qualifiedName: String?, attributes attrs: [String: String] = [:]) {
-        path.append(el)
         buffer = ""
         switch el {
         case "item": item = ParsedItem()
@@ -117,7 +116,11 @@ final class FeedParser: NSObject, XMLParserDelegate {
             }
         case "itunes:image":
             if let href = attrs["href"] {
-                if item != nil { } else if feed.artworkURL == nil { feed.artworkURL = href }
+                if item != nil {
+                    item?.artworkURL = href
+                } else if feed.artworkURL == nil {
+                    feed.artworkURL = href
+                }
             }
         default: break
         }
@@ -131,7 +134,7 @@ final class FeedParser: NSObject, XMLParserDelegate {
     func parser(_ parser: XMLParser, didEndElement el: String, namespaceURI: String?,
                 qualifiedName: String?) {
         let text = buffer.trimmingCharacters(in: .whitespacesAndNewlines)
-        defer { path.removeLast(); buffer = "" }
+        defer { buffer = "" }
 
         if var current = item {
             switch el {
@@ -144,6 +147,7 @@ final class FeedParser: NSObject, XMLParserDelegate {
             case "item":
                 if current.guid.isEmpty { current.guid = current.enclosureURL }
                 if !current.enclosureURL.isEmpty, !current.guid.isEmpty {
+                    if feed.artworkURL == nil { feed.artworkURL = current.artworkURL }
                     feed.items.append(current)
                 }
                 item = nil
@@ -213,4 +217,3 @@ enum FeedService {
 
 // Downloads now go through `BackgroundDownloader` (Sources/BackgroundWork.swift)
 // so they survive app suspension and termination.
-

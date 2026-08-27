@@ -52,6 +52,7 @@ enum AdModelAvailability: Sendable {
 
 actor AdModelStore {
     static let shared = AdModelStore()
+    nonisolated static let supportedSchemaVersions: Set<Int> = [2, 3]
 
     private struct CachedModel {
         let model: MLModel
@@ -108,7 +109,12 @@ actor AdModelStore {
     }
 
     private var source: Source {
-        fileManager.fileExists(atPath: packageURL.path) ? .installed : .bundled
+        let installedReleaseIsComplete = [
+            packageURL,
+            configURL,
+            tokenizerVocabularyURL,
+        ].allSatisfy { fileManager.fileExists(atPath: $0.path) }
+        return installedReleaseIsComplete ? .installed : .bundled
     }
 
     /// Loads the model and its release metadata. The model stays in this
@@ -133,7 +139,7 @@ actor AdModelStore {
     /// is not.
     func makeDetector() throws -> AdModelDetector {
         let loaded = try load()
-        guard loaded.config.schemaVersion == 2 else {
+        guard Self.supportedSchemaVersions.contains(loaded.config.schemaVersion) else {
             throw AdModelStoreError.unsupportedSchema(loaded.config.schemaVersion)
         }
         return try makeDetector(model: loaded.model, config: loaded.config)
@@ -146,6 +152,9 @@ actor AdModelStore {
         let loaded = try load()
         switch loaded.config.schemaVersion {
         case 2:
+            let detector = try makeDetector(model: loaded.model, config: loaded.config)
+            return AdModelV2Adapter(detector: detector, config: loaded.config)
+        case 3:
             let detector = try makeDetector(model: loaded.model, config: loaded.config)
             return AdModelV2Adapter(detector: detector, config: loaded.config)
         default:
@@ -190,37 +199,72 @@ actor AdModelStore {
         let requiredNames = ["AdClassifier.mlpackage", "config.json", "tokenizer"]
         let optionalNames = ["engine-policy.json"]
         let sources = requiredNames.map { sourceDirectory.appending(path: $0) }
-        guard sources.allSatisfy({ fileManager.fileExists(atPath: $0.path) }) else {
+        let sourceVocabulary = sourceDirectory.appending(path: "tokenizer/vocab.txt")
+        guard sources.allSatisfy({ fileManager.fileExists(atPath: $0.path) }),
+              fileManager.fileExists(atPath: sourceVocabulary.path) else {
             throw AdModelStoreError.invalidBundle
         }
 
-        try fileManager.createDirectory(
-            at: modelsDirectory, withIntermediateDirectories: true)
+        // Validate all runtime metadata before touching the working release.
+        let incomingConfig: AdModelConfig
+        do {
+            incomingConfig = try JSONDecoder().decode(
+                AdModelConfig.self,
+                from: Data(contentsOf: sourceDirectory.appending(path: "config.json")))
+        } catch {
+            throw AdModelStoreError.invalidBundle
+        }
+        guard Self.supportedSchemaVersions.contains(incomingConfig.schemaVersion) else {
+            throw AdModelStoreError.unsupportedSchema(incomingConfig.schemaVersion)
+        }
 
-        cached = nil
-        if fileManager.fileExists(atPath: compiledURL.path) {
-            try fileManager.removeItem(at: compiledURL)
+        let parent = modelsDirectory.deletingLastPathComponent()
+        try fileManager.createDirectory(at: parent, withIntermediateDirectories: true)
+        let identifier = UUID().uuidString
+        let staging = parent.appending(path: ".models-staging-\(identifier)")
+        let backupName = ".models-backup-\(identifier)"
+        let backup = parent.appending(path: backupName)
+        try fileManager.createDirectory(at: staging, withIntermediateDirectories: false)
+        defer {
+            if fileManager.fileExists(atPath: staging.path) {
+                try? fileManager.removeItem(at: staging)
+            }
+            if fileManager.fileExists(atPath: backup.path) {
+                try? fileManager.removeItem(at: backup)
+            }
         }
 
         for name in requiredNames {
             let source = sourceDirectory.appending(path: name)
-            let destination = modelsDirectory.appending(path: name)
-            if fileManager.fileExists(atPath: destination.path) {
-                try fileManager.removeItem(at: destination)
-            }
+            let destination = staging.appending(path: name)
             try fileManager.copyItem(at: source, to: destination)
         }
 
         for name in optionalNames {
             let source = sourceDirectory.appending(path: name)
-            let destination = modelsDirectory.appending(path: name)
-            if fileManager.fileExists(atPath: destination.path) {
-                try fileManager.removeItem(at: destination)
-            }
             if fileManager.fileExists(atPath: source.path) {
-                try fileManager.copyItem(at: source, to: destination)
+                try fileManager.copyItem(
+                    at: source, to: staging.appending(path: name))
             }
         }
+
+        // Compile the staged package before the atomic swap. This verifies the
+        // package and keeps a failed import from displacing a working release.
+        let compiled = try MLModel.compileModel(
+            at: staging.appending(path: "AdClassifier.mlpackage"))
+        try fileManager.moveItem(at: compiled,
+                                 to: staging.appending(path: "AdClassifier.mlmodelc"))
+
+        if fileManager.fileExists(atPath: modelsDirectory.path) {
+            _ = try fileManager.replaceItemAt(
+                modelsDirectory,
+                withItemAt: staging,
+                backupItemName: backupName,
+                options: [])
+        } else {
+            try fileManager.moveItem(at: staging, to: modelsDirectory)
+        }
+        cached = nil
     }
 
     private func loadCachedOrCompile() throws -> (model: MLModel, config: AdModelConfig) {
@@ -235,7 +279,6 @@ actor AdModelStore {
     /// A release imported through Settings → Developer. Compiled on first use
     /// and cached next to the package.
     private func loadInstalled() throws -> (model: MLModel, config: AdModelConfig) {
-        let config = try decodeConfig(at: configURL)
         let packageDate = try modificationDate(of: packageURL)
         let configDate = try modificationDate(of: configURL)
 
@@ -244,6 +287,7 @@ actor AdModelStore {
            cached.configDate == configDate {
             return (cached.model, cached.config)
         }
+        let config = try decodeConfig(at: configURL)
 
         try fileManager.createDirectory(
             at: modelsDirectory, withIntermediateDirectories: true)
@@ -276,7 +320,6 @@ actor AdModelStore {
         guard let bundledConfigURL else {
             throw AdModelStoreError.absent
         }
-        let config = try decodeConfig(at: bundledConfigURL)
         let configDate = try modificationDate(of: bundledConfigURL)
 
         let compiled: URL
@@ -302,6 +345,8 @@ actor AdModelStore {
             return (cached.model, cached.config)
         }
 
+        let config = try decodeConfig(at: bundledConfigURL)
+
         return try finishLoading(
             compiledAt: compiled, config: config,
             packageDate: packageDate, configDate: configDate)
@@ -312,7 +357,15 @@ actor AdModelStore {
         packageDate: Date, configDate: Date
     ) throws -> (model: MLModel, config: AdModelConfig) {
         let configuration = MLModelConfiguration()
+#if targetEnvironment(simulator)
+        // The simulator has no Neural Engine, and selecting its GPU path for
+        // this v3 MIL program returns an all-zero output tensor. CPU-only at
+        // least keeps local development deterministic; the release-parity
+        // test runs under macOS Core ML (and on physical iOS devices).
+        configuration.computeUnits = .cpuOnly
+#else
         configuration.computeUnits = .all
+#endif
         let model = try MLModel(contentsOf: url, configuration: configuration)
         cached = CachedModel(
             model: model,
@@ -328,6 +381,9 @@ actor AdModelStore {
         }
         let config = try JSONDecoder().decode(
             AdModelConfig.self, from: Data(contentsOf: url))
+        guard Self.supportedSchemaVersions.contains(config.schemaVersion) else {
+            throw AdModelStoreError.unsupportedSchema(config.schemaVersion)
+        }
         return config
     }
 
@@ -358,7 +414,9 @@ private enum AdModelStoreError: LocalizedError {
         case .missingModificationDate(let name):
             return "Could not read the modification date for \(name)."
         case .unsupportedSchema(let version):
-            return "Unsupported ad model schema version \(version); expected 2."
+            let supported = AdModelStore.supportedSchemaVersions.sorted()
+                .map(String.init).joined(separator: ", ")
+            return "Unsupported ad model schema version \(version); expected one of \(supported)."
         }
     }
 }

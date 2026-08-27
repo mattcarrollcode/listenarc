@@ -5,7 +5,6 @@ import SwiftData
 @Observable
 final class AppModel {
     var showingPlayer = false
-    var searchSeeded = false
 
     var autoPrepareQueuedEpisodes = UserDefaults.standard.bool(
         forKey: "autoPrepareQueuedEpisodes") {
@@ -74,11 +73,14 @@ struct RootView: View {
         .environment(pipeline)
         .task {
             player.attach(modelContext: context)
-            await seedIfEmpty()
+            #if DEBUG
             seedQueueIfRequested()
             autoPlayIfRequested()
+            #endif
             catchUpForegroundWork()
+            #if DEBUG
             await autoProcessIfRequested()
+            #endif
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .background { player.persistPositionNow() }
@@ -107,40 +109,16 @@ struct RootView: View {
         }
     }
 
-    /// First-run convenience so the app is useful immediately instead of
-    /// showing an empty library. Remove once onboarding exists.
-    @MainActor
-    private func seedIfEmpty() async {
-        guard podcasts.isEmpty, !app.searchSeeded else { return }
-        app.searchSeeded = true
-        let names = [
-            "The Indicator from Planet Money",
-            "The Economics of Everyday Things",
-            "Waveform: The MKBHD Podcast",
-            "Search Engine"
-        ]
-        for name in names {
-            guard let hit = try? await PodcastSearch.search(name).first,
-                  let parsed = try? await FeedService.fetch(hit.feedURL),
-                  !parsed.items.isEmpty else { continue }
-            var feed = parsed
-            if feed.title.isEmpty { feed.title = hit.title }
-            if feed.author.isEmpty { feed.author = hit.author }
-            let resolved = feed
-            addPodcast(feed: hit.feedURL, parsed: resolved, context: context,
-                       artworkFallback: hit.artworkURL, app: app, pipeline: pipeline)
-        }
-    }
-
     @MainActor
     private func catchUpForegroundWork() {
         // No context reset here. Foreground and background work share the one
         // main context (see `ListenArcApp.init`), so there is no stale view to
         // discard — and a `rollback()` would throw away an in-flight episode's
         // unsaved transcript rather than adopting anything.
-        BackgroundWork.reconcileDownloads(in: context)
+        BackgroundWork.reconcileDownloads(in: context, pipeline: pipeline)
         EpisodeAutomation.cleanupPlayed(context: context,
-                                        keeping: player.current?.guid)
+                                        keeping: player.current?.guid,
+                                        pipeline: pipeline)
         let allEpisodes = podcasts.flatMap(\.episodes)
         EpisodeAutomation.prepareQueuedEpisodes(allEpisodes, app: app, pipeline: pipeline)
         for episode in BackgroundWork.pendingEpisodes(in: context) {
@@ -149,6 +127,7 @@ struct RootView: View {
     }
 }
 
+#if DEBUG
 extension RootView {
     /// Debug hook: `-autoPlay 1` starts playback immediately so the crash
     /// path can be reproduced without tapping.
@@ -173,7 +152,7 @@ extension RootView {
             .filter { $0.addedToQueueAt == nil && $0.duration > 60 }
             .sorted { $0.pubDate > $1.pubDate }
         for episode in candidates.prefix(4) { episode.addedToQueueAt = .now }
-        try? context.save()
+        Persistence.save(context, operation: "Seed debug queue", pipeline: pipeline)
         EpisodeAutomation.prepareQueuedEpisodes(
             candidates.prefix(4).map { $0 }, app: app, pipeline: pipeline)
     }
@@ -209,6 +188,7 @@ extension RootView {
         pipeline.process(episode)
     }
 }
+#endif
 
 @MainActor
 @discardableResult
@@ -234,7 +214,7 @@ func addPodcast(feed: String, parsed: ParsedFeed, context: ModelContext,
 
     let known = Set(podcast.episodes.map(\.guid))
     var newEpisodes: [Episode] = []
-    for item in parsed.items.prefix(50) where !known.contains(item.guid) {
+    for item in parsed.items where !known.contains(item.guid) {
         let episode = Episode(guid: item.guid, title: item.title, subtitle: item.subtitle,
                               pubDate: item.pubDate, duration: item.duration,
                               enclosureURL: item.enclosureURL,
@@ -243,7 +223,7 @@ func addPodcast(feed: String, parsed: ParsedFeed, context: ModelContext,
         context.insert(episode)
         newEpisodes.append(episode)
     }
-    try? context.save()
+    Persistence.save(context, operation: "Save podcast feed", pipeline: pipeline)
     EpisodeAutomation.applyPodcastRules(to: podcast, newEpisodes: newEpisodes,
                                         context: context, app: app, pipeline: pipeline)
     return podcast

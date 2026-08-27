@@ -19,8 +19,7 @@ benchmarks/data/transcripts/*.segments.jsonl
 benchmarks/data/analysis/*.chunks.jsonl
 benchmarks/devicebench/build/
 benchmarks/tools/*.dSYM
-app/.build/
+app/.build*/
+app/.uv-cache/
 app/*.xcodeproj/
 benchmarks/goldentest/.build/
-app/.build-release/
-app/.build-agents/

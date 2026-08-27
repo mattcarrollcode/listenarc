@@ -1,71 +1,40 @@
 {
-  "blocks": [
-    {
-      "category": "lexical",
-      "confidence": 100.0,
-      "endLine": 7,
-      "endSec": 29.7,
-      "startLine": 0,
-      "startSec": 0.0
-    },
-    {
-      "category": "model",
-      "confidence": 100.0,
-      "endLine": 139,
-      "endSec": 828.66,
-      "startLine": 123,
-      "startSec": 766.56
-    },
-    {
-      "category": "model",
-      "confidence": 100.0,
-      "endLine": 248,
-      "endSec": 1443.3,
-      "startLine": 225,
-      "startSec": 1341.48
-    },
-    {
-      "category": "model",
-      "confidence": 100.0,
-      "endLine": 281,
-      "endSec": 1621.02,
-      "startLine": 272,
-      "startSec": 1584.66
-    }
+  "lineCount": 32,
+  "lineProbabilities": [
+    0.17073170731707318,
+    0.17073170731707318,
+    0.1592920353982301,
+    0.1592920353982301,
+    0.1592920353982301,
+    0.1592920353982301,
+    0.1592920353982301,
+    0.17073170731707318,
+    0.4367816091954023,
+    0.9166666666666666,
+    0.9576923076923077,
+    0.75,
+    0.3287671232876712,
+    0.3287671232876712,
+    0.4367816091954023,
+    0.3287671232876712,
+    0.3287671232876712,
+    0.17073170731707318,
+    0.17073170731707318,
+    0.17073170731707318,
+    0.17073170731707318,
+    0.1592920353982301,
+    0.3287671232876712,
+    0.3287671232876712,
+    0.3287671232876712,
+    0.42857142857142855,
+    0.4367816091954023,
+    0.7192982456140351,
+    0.9576923076923077,
+    0.9576923076923077,
+    0.9576923076923077,
+    0.9576923076923077
   ],
-  "modelBlocks": [
-    {
-      "category": "model",
-      "confidence": 0.9912120991933082,
-      "endLine": 7,
-      "endSec": 29.7,
-      "startLine": 0,
-      "startSec": 0.0
-    },
-    {
-      "category": "model",
-      "confidence": 0.9895367633242121,
-      "endLine": 139,
-      "endSec": 828.66,
-      "startLine": 123,
-      "startSec": 766.56
-    },
-    {
-      "category": "model",
-      "confidence": 0.9892679028086854,
-      "endLine": 248,
-      "endSec": 1443.3,
-      "startLine": 225,
-      "startSec": 1341.48
-    },
-    {
-      "category": "model",
-      "confidence": 0.9882237569368633,
-      "endLine": 281,
-      "endSec": 1621.02,
-      "startLine": 272,
-      "startSec": 1584.66
-    }
-  ],
-  "slug": "r001-the-daily-1200361736"
+  "lineProbabilityStatus": "available",
+  "partition": "calibration",
+  "slug": "-lGj0zkLkz8"
 }

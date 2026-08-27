@@ -282,16 +282,18 @@ actor AdModelDetector {
             windows.append(window)
 
             guard endLineIndex < lines.count else { break }
-            let nextThreshold = lineStartTokens[startLineIndex] + config.strideTokens
-            var nextStart = ((startLineIndex + 1)..<lines.count).first {
-                lineStartTokens[$0] > nextThreshold
-            } ?? endLineIndex
-            if nextStart > endLineIndex,
-               (endLineIndex..<nextStart).contains(where: { encodedLines[$0].isEmpty }) {
-                // Empty lines have no token start of their own. Keep them in
-                // the next window rather than letting a token-based snap skip
-                // their temporal span.
-                nextStart = endLineIndex
+            // Match the release builder exactly: snap the token stride to the
+            // earliest non-empty selected line at or beyond the stride. If a
+            // short final overlap never reaches it, retain the last line.
+            var offset = 0
+            var nextStart = max(startLineIndex + 1, endLineIndex - 1)
+            for candidate in selectedLines {
+                if offset >= config.strideTokens,
+                   !encodedLines[candidate].isEmpty {
+                    nextStart = candidate
+                    break
+                }
+                offset += encodedLines[candidate].count
             }
             startLineIndex = max(startLineIndex + 1, nextStart)
         }

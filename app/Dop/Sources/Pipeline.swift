@@ -95,6 +95,10 @@ final class Pipeline {
 
     init(context: ModelContext) { self.context = context }
 
+    func reportPersistenceFailure(_ message: String) {
+        lastError = message
+    }
+
     func progress(for guid: String) -> EpisodeProgress? { progressObjects[guid] }
     func isRunning(_ guid: String) -> Bool {
         admission.isPending(guid) || redetecting.contains(guid)
@@ -184,7 +188,7 @@ final class Pipeline {
                 $0.queuePosition = position
             }
             episode.processing = .queued
-            try? context.save()
+            Persistence.save(context, operation: "Queue pipeline job", pipeline: self)
             renumberWaiting()
             return
         case .started:
@@ -232,7 +236,7 @@ final class Pipeline {
                         }
                     }
                     episode.localFileName = fileName
-                    try? self.context.save()
+                    Persistence.save(self.context, operation: "Save downloaded episode", pipeline: self)
                 }
                 self.mutate(guid) {
                     $0.download.phase = .done
@@ -275,7 +279,7 @@ final class Pipeline {
                     // metadata can omit dynamically inserted audio, so save
                     // this measured value before detection starts.
                     episode.duration = transcription.duration
-                    try? self.context.save()
+                    Persistence.save(self.context, operation: "Save measured episode duration", pipeline: self)
                 }
                 episode.transcriptJSON = try? JSONEncoder().encode(segments)
                 self.mutate(guid, immediate: true) {
@@ -302,7 +306,7 @@ final class Pipeline {
                 }
             } catch {
                 episode.processing = .failed
-                try? self.context.save()
+                Persistence.save(self.context, operation: "Mark pipeline failure", pipeline: self)
                 self.lastError = error.localizedDescription
                 self.mutate(guid, immediate: true) {
                     $0.failure = error.localizedDescription
@@ -314,8 +318,12 @@ final class Pipeline {
         }
     }
 
-    /// Re-run detection on a stored transcript. 31 ms measured, so it's fine to
-    /// call this after any detector change.
+    /// Re-run detection on a stored transcript. After signal reuse, the
+    /// 1,327-line/82-minute audit fixture measures 639 ms in a Debug iPhone 17
+    /// Pro simulator run (down from 833 ms), entirely off the main actor. The
+    /// v3 Core ML actor pass is measured separately by the release-parity test
+    /// (7.21 s for its 783-line fixture under macOS Core ML; the physical-device
+    /// release benchmark remains 0.862 s per 60 minutes of audio).
     func redetect(_ episode: Episode) {
         guard let data = episode.transcriptJSON,
               let segments = try? JSONDecoder().decode([TranscriptSegment].self, from: data)
@@ -336,7 +344,7 @@ final class Pipeline {
         redetectProgress.analyze.fraction = 0
         redetectProgress.analyze.eta = Estimates.analysisSeconds
         setProgress(episode.guid, value: redetectProgress)
-        try? context.save()
+        Persistence.save(context, operation: "Start ad redetection", pipeline: self)
         // Redetection intentionally clears the old derived rows before the
         // async pass starts. Notify playback and transcript views now so they
         // cannot keep skipping a stale block while the replacement is being
@@ -350,6 +358,7 @@ final class Pipeline {
             if episode.chapters.isEmpty {
                 await self.generateChaptersIfNeeded(episode)
             }
+            self.discardSuccessfulProgress(episode.guid)
         }
     }
 
@@ -378,7 +387,7 @@ final class Pipeline {
                 episode.localFileName = nil
             }
 
-            try? context.save()
+            Persistence.save(context, operation: "Reset episode processing", pipeline: self)
             NotificationCenter.default.post(
                 name: .listenArcEpisodeSegmentsDidChange, object: guid)
             NotificationCenter.default.post(
@@ -411,7 +420,7 @@ final class Pipeline {
             chapter.episode = episode
             context.insert(chapter)
         }
-        try? context.save()
+        Persistence.save(context, operation: "Save generated chapters", pipeline: self)
         NotificationCenter.default.post(
             name: .listenArcEpisodeChaptersDidChange, object: episode.guid)
     }
@@ -523,11 +532,17 @@ final class Pipeline {
         // Drop the finished job's bookkeeping. `episodesByGUID` holds a strong
         // reference to a SwiftData model, so leaving entries here would retain
         // every episode ever prepared for the lifetime of the process.
-        // `progressObjects` deliberately survives: the UI still reads a
-        // finished episode's failure text from it.
         episodesByGUID.removeValue(forKey: guid)
-        lastProgressWrite.removeValue(forKey: guid)
+        discardSuccessfulProgress(guid)
         renumberWaiting()
+    }
+
+    private func discardSuccessfulProgress(_ guid: String) {
+        guard progressObjects[guid]?.value.failure == nil else { return }
+        progressObjects.removeValue(forKey: guid)
+        pendingProgress.removeValue(forKey: guid)
+        progressFlushTasks.removeValue(forKey: guid)?.cancel()
+        lastProgressWrite.removeValue(forKey: guid)
     }
 
     private func deleteDetectorSegments(from episode: Episode) {
@@ -571,18 +586,13 @@ final class Pipeline {
         var modelIsCalibrated = false
         var modelVersion = "model-none"
         if let adapter {
-            let rawVersion = adapter.version.trimmingCharacters(in: .whitespacesAndNewlines)
-            if rawVersion.isEmpty {
-                modelVersion = "model-unknown"
-            } else {
-                modelVersion = rawVersion.hasPrefix("model-")
-                    ? rawVersion
-                    : "model-\(rawVersion)"
-            }
             modelIsCalibrated = adapter.isCalibrated
             if modelIsCalibrated {
                 do {
                     modelProbabilities = try await adapter.lineProbabilities(for: transcript)
+                    modelVersion = Self.modelProvenanceVersion(
+                        rawVersion: adapter.version,
+                        probabilitiesConsumed: true)
                 } catch {
                     // A malformed output (including a wrong line count) is not a
                     // reason to drop lexical results. Ignore just this model pass.
@@ -602,18 +612,18 @@ final class Pipeline {
             modelProbabilities = nil
         }
 
-        let lexical = AdDetector.detect(transcript)
         let duration = max(episode.duration, transcript.last?.end ?? 0)
         let emitModelOnly = modelIsCalibrated && AdModelSettings.skipModelBlocks
-        let result = AdEngine.detect(
+        let showTitle = episode.podcast?.title
+        let detection = await Self.runDetection(
             transcript: transcript,
             episodeDuration: duration,
-            lexical: lexical,
             modelProbabilities: modelProbabilities,
             policy: policy,
             modelIsCalibrated: modelIsCalibrated,
             emitModelOnly: emitModelOnly,
-            showTitle: episode.podcast?.title)
+            showTitle: showTitle)
+        let result = detection.result
 
         // Imported policies are versioned, so the persisted provenance tells
         // the audit/export path exactly which engine policy, lexical detector,
@@ -643,6 +653,56 @@ final class Pipeline {
         finishDetection(for: episode)
     }
 
+    struct DetectionExecution: Sendable {
+        let result: AdEngineResult
+        let ranOnMainThread: Bool
+    }
+
+    nonisolated static func modelProvenanceVersion(
+        rawVersion: String?, probabilitiesConsumed: Bool
+    ) -> String {
+        guard probabilitiesConsumed else { return "model-none" }
+        let version = rawVersion?.trimmingCharacters(
+            in: .whitespacesAndNewlines) ?? ""
+        guard !version.isEmpty else { return "model-unknown" }
+        return version.hasPrefix("model-") ? version : "model-\(version)"
+    }
+
+    /// Pure, Sendable detection boundary used by production and performance
+    /// tests. Core ML inference has already run on its actor before this call.
+    nonisolated static func runDetection(
+        transcript: [TranscriptSegment],
+        episodeDuration: Double,
+        modelProbabilities: [Double]?,
+        policy: AdEnginePolicy,
+        modelIsCalibrated: Bool,
+        emitModelOnly: Bool,
+        showTitle: String?
+    ) async -> DetectionExecution {
+        await Task.detached(priority: .userInitiated) {
+            let ranOnMainThread = currentThreadIsMain()
+            let signals = AdDetector.signals(for: transcript)
+            let lexical = AdDetector.detect(transcript, signals: signals)
+            let result = AdEngine.detect(
+                transcript: transcript,
+                episodeDuration: episodeDuration,
+                lexical: lexical,
+                modelProbabilities: modelProbabilities,
+                policy: policy,
+                modelIsCalibrated: modelIsCalibrated,
+                emitModelOnly: emitModelOnly,
+                showTitle: showTitle,
+                signals: signals)
+            return DetectionExecution(result: result, ranOnMainThread: ranOnMainThread)
+        }.value
+    }
+
+    /// Synchronous shim because Foundation marks `Thread.isMainThread`
+    /// unavailable directly from async contexts.
+    private nonisolated static func currentThreadIsMain() -> Bool {
+        Thread.isMainThread
+    }
+
     /// Imported policy files are user-provided runtime data and can be stale,
     /// truncated, or otherwise invalid. Keep the store's normal precedence,
     /// but recover to the shipped policy for this production path so a bad
@@ -667,7 +727,7 @@ final class Pipeline {
 
     private func finishDetection(for episode: Episode) {
         episode.processing = .ready
-        try? context.save()
+        Persistence.save(context, operation: "Save detected ad segments", pipeline: self)
         // Initial processing updates this stage immediately after the shared
         // helper returns; redetection has no outer stage wrapper, so complete
         // the progress object here as well. The assignment is idempotent for

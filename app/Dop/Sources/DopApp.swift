@@ -57,14 +57,16 @@ struct ListenArcApp: App {
                             pipeline: { pipeline },
                             context: { sharedContext })
                         BackgroundDownloader.shared.activate()
-                        BackgroundWork.reconcileDownloads(in: sharedContext)
+                        BackgroundWork.reconcileDownloads(
+                            in: sharedContext, pipeline: pipeline)
                     }
                     .onChange(of: scenePhase) { _, phase in
                         switch phase {
                         case .background:
                             BackgroundWork.scheduleAll()
                         case .active:
-                            BackgroundWork.reconcileDownloads(in: sharedContext)
+                            BackgroundWork.reconcileDownloads(
+                                in: sharedContext, pipeline: pipeline)
                         default:
                             break
                         }

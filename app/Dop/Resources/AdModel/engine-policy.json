@@ -22,7 +22,7 @@
   },
   "decode": {
     "mode": "semiCRF",
-    "enterThreshold": 0.96,
+    "enterThreshold": 0.88,
     "stayThreshold": 0.50,
     "mergeGapLines": 3,
     "maxSegmentLines": 250,

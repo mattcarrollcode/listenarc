@@ -59,7 +59,7 @@ struct ShowDetailView: View {
             Menu {
                 Button(role: .destructive) {
                     context.delete(podcast)
-                    try? context.save()
+                    Persistence.save(context, operation: "Unsubscribe podcast", pipeline: pipeline)
                 } label: { Label("Unsubscribe", systemImage: "trash") }
             } label: { Image(systemName: "ellipsis.circle") }
         }
@@ -195,7 +195,8 @@ private struct EpisodeRow: View {
 
     private func toggleQueue() {
         if isQueued {
-            EpisodeAutomation.removeFromQueue(episode, context: context)
+            EpisodeAutomation.removeFromQueue(
+                episode, context: context, pipeline: pipeline)
         } else {
             EpisodeAutomation.queue(episode, context: context, app: app, pipeline: pipeline)
         }

@@ -374,6 +374,26 @@ final class AdEngineTests: XCTestCase {
         XCTAssertEqual(loaded.policyVersion, "imported-test")
     }
 
+    func testPolicyStoreInvalidatesCacheWhenImportedFileChanges() async throws {
+        let url = FileManager.default.temporaryDirectory
+            .appending(path: "listenarc-engine-policy-cache-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: url) }
+
+        try JSONEncoder().encode(policy(version: "cache-one"))
+            .write(to: url, options: .atomic)
+        let store = AdEnginePolicyStore(importedURL: url, bundle: Bundle(for: Self.self))
+        let first = try await store.load()
+        XCTAssertEqual(first.policyVersion, "cache-one")
+
+        try JSONEncoder().encode(policy(version: "cache-two"))
+            .write(to: url, options: .atomic)
+        try FileManager.default.setAttributes(
+            [.modificationDate: Date.now.addingTimeInterval(2)],
+            ofItemAtPath: url.path)
+        let second = try await store.load()
+        XCTAssertEqual(second.policyVersion, "cache-two")
+    }
+
     func testPolicyStoreRejectsAnInvalidImportedPolicyInsteadOfFallingBack() async throws {
         let url = FileManager.default.temporaryDirectory
             .appending(path: "listenarc-engine-invalid-policy-\(UUID().uuidString).json")

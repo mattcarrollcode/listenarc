@@ -80,11 +80,6 @@ struct AdEnginePolicy: Codable, Equatable, Sendable {
         enum Mode: String, Codable, Equatable, Sendable {
             case hysteresis
             case semiCRF
-
-            init(from decoder: Decoder) throws {
-                let value = try decoder.singleValueContainer().decode(String.self)
-                self = Mode(rawValue: value) ?? .hysteresis
-            }
         }
 
         let mode: Mode
@@ -317,7 +312,7 @@ struct AdEnginePolicy: Codable, Equatable, Sendable {
          modelCandidateProbabilityFloor: Double = 0.5,
          modelOnly: ModelOnly = ModelOnly(),
          longRange: LongRange = LongRange(),
-         brandStopwords: [String] = []) {
+         brandStopwords: [String]) {
         self.policyVersion = policyVersion
         self.minBlockSeconds = minBlockSeconds
         self.minBlockSecondsAtEdge = minBlockSecondsAtEdge
@@ -353,7 +348,7 @@ struct AdEnginePolicy: Codable, Equatable, Sendable {
             Double.self, forKey: .modelCandidateProbabilityFloor) ?? 0.5
         self.modelOnly = try c.decodeIfPresent(ModelOnly.self, forKey: .modelOnly) ?? ModelOnly()
         self.longRange = try c.decodeIfPresent(LongRange.self, forKey: .longRange) ?? LongRange()
-        self.brandStopwords = try c.decodeIfPresent([String].self, forKey: .brandStopwords) ?? []
+        self.brandStopwords = try c.decode([String].self, forKey: .brandStopwords)
         try validate()
     }
 
@@ -462,15 +457,22 @@ enum AdEnginePolicyError: Error, Equatable, LocalizedError, Sendable {
     }
 }
 
-/// Runtime policy store. Imported policy wins over the bundle and is read on
-/// every load so a Developer import takes effect without restarting or
-/// recompiling the app. The actor also provides a single seam for the
-/// importer and for future policy caching with file-date invalidation.
+/// Runtime policy store. Imported policy wins over the bundle. Decoded policy
+/// is cached until the selected file's modification date changes, so a
+/// Developer import takes effect without paying JSON decode cost per episode.
 actor AdEnginePolicyStore {
     static let shared = AdEnginePolicyStore()
 
     private let importedURL: URL
     private let bundle: Bundle
+    private struct Cached: Sendable {
+        let url: URL
+        let modificationDate: Date
+        let fileIdentifier: UInt64
+        let fileSize: UInt64
+        let policy: AdEnginePolicy
+    }
+    private var cached: Cached?
 
     init(importedURL: URL = URL.documentsDirectory
         .appending(path: "models/engine-policy.json"),
@@ -481,16 +483,68 @@ actor AdEnginePolicyStore {
 
     func load() throws -> AdEnginePolicy {
         let manager = FileManager.default
-        if manager.fileExists(atPath: importedURL.path) {
-            do { return try AdEnginePolicy.load(from: importedURL) }
-            catch AdEnginePolicyError.invalidValues { throw AdEnginePolicyError.invalidValues }
-            catch { throw AdEnginePolicyError.unreadable(importedURL) }
+        let selectedURL: URL
+        let imported = manager.fileExists(atPath: importedURL.path)
+        if imported {
+            selectedURL = importedURL
+        } else {
+            selectedURL = bundle.url(forResource: "engine-policy", withExtension: "json",
+                                     subdirectory: "AdModel")
+                ?? bundle.url(forResource: "engine-policy", withExtension: "json")
+                ?? importedURL
+            guard manager.fileExists(atPath: selectedURL.path) else {
+                throw AdEnginePolicyError.missingBundledPolicy
+            }
         }
-        return try AdEnginePolicy.loadBundled(in: bundle)
+
+        let date: Date
+        let fileIdentifier: UInt64
+        let fileSize: UInt64
+        do {
+            let attributes = try manager.attributesOfItem(atPath: selectedURL.path)
+            date = attributes[.modificationDate] as? Date ?? .distantPast
+            fileIdentifier = (attributes[.systemFileNumber] as? NSNumber)?.uint64Value ?? 0
+            fileSize = (attributes[.size] as? NSNumber)?.uint64Value ?? 0
+        } catch {
+            if imported { throw AdEnginePolicyError.unreadable(selectedURL) }
+            throw AdEnginePolicyError.missingBundledPolicy
+        }
+        if let cached, cached.url == selectedURL,
+           cached.modificationDate == date,
+           cached.fileIdentifier == fileIdentifier,
+           cached.fileSize == fileSize {
+            return cached.policy
+        }
+
+        do {
+            let policy = try AdEnginePolicy.load(from: selectedURL)
+            cached = Cached(
+                url: selectedURL,
+                modificationDate: date,
+                fileIdentifier: fileIdentifier,
+                fileSize: fileSize,
+                policy: policy)
+            return policy
+        } catch {
+            cached = nil
+            if imported {
+                if case AdEnginePolicyError.invalidValues = error {
+                    throw AdEnginePolicyError.invalidValues
+                }
+                throw AdEnginePolicyError.unreadable(importedURL)
+            }
+            if case AdEnginePolicyError.invalidValues = error {
+                throw AdEnginePolicyError.invalidValues
+            }
+            throw AdEnginePolicyError.missingBundledPolicy
+        }
     }
 
     /// Alias used by settings/import flows to make the intent explicit.
-    func reload() throws -> AdEnginePolicy { try load() }
+    func reload() throws -> AdEnginePolicy {
+        cached = nil
+        return try load()
+    }
 }
 
 typealias EnginePolicy = AdEnginePolicy

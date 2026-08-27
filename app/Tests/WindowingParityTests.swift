@@ -31,12 +31,12 @@ final class WindowingParityTests: XCTestCase {
             Fixture.self, from: Data(contentsOf: try XCTUnwrap(resourceURL("windowing-parity", "json"))))
         let tokenizer = try WordPiece(vocabularyURL: try XCTUnwrap(resourceURL("vocab", "txt")))
         let lines = try sampleLines()
-        XCTAssertEqual(lines.count, 282)
+        XCTAssertEqual(lines.count, 783)
 
         let config = AdModelConfig(
-            schemaVersion: 2, modelVersion: "v2", experimental: true, gatePassed: false,
+            schemaVersion: 3, modelVersion: "v3", experimental: true, gatePassed: false,
             failedCriteria: [], windowTokens: fixture.windowTokens,
-            strideTokens: fixture.strideTokens, threshold: 0.96,
+            strideTokens: fixture.strideTokens, threshold: 0.88,
             mergeGapLines: 3, minBlockSec: 8.0)
 
         let result = try AdModelDetector.buildWindows(

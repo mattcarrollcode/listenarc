@@ -35,7 +35,7 @@ final class AdModelDecodeTests: XCTestCase {
             let previous = pair.0
             let candidates = Array(previous.startLineIndex + 1..<lines.count)
             let expected = candidates.first {
-                tokenStarts[$0] > previous.startTokenIndex + config.strideTokens
+                tokenStarts[$0] >= previous.startTokenIndex + config.strideTokens
             } ?? previous.lineIndices.last! + 1
             XCTAssertEqual(pair.1.startLineIndex, expected)
             XCTAssertEqual(pair.1.startTokenIndex, tokenStarts[pair.1.startLineIndex])
@@ -92,14 +92,14 @@ final class AdModelDecodeTests: XCTestCase {
 
     private func testConfig() -> AdModelConfig {
         AdModelConfig(
-            schemaVersion: 2,
-            modelVersion: "v2",
+            schemaVersion: 3,
+            modelVersion: "v3",
             experimental: true,
             gatePassed: false,
             failedCriteria: [],
             windowTokens: 512,
             strideTokens: 256,
-            threshold: 0.96,
+            threshold: 0.88,
             mergeGapLines: 3,
             minBlockSec: 8)
     }

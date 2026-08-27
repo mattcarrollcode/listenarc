@@ -4,6 +4,7 @@ import UniformTypeIdentifiers
 
 struct QueueView: View {
     @Environment(\.modelContext) private var context
+    @Environment(Pipeline.self) private var pipeline
     @Environment(PlayerService.self) private var player
     @Environment(AppModel.self) private var app
     @Query(filter: #Predicate<Episode> { $0.addedToQueueAt != nil },
@@ -25,7 +26,7 @@ struct QueueView: View {
                         }
                         .onDelete { indexes in
                             for i in indexes { queued[i].addedToQueueAt = nil }
-                            try? context.save()
+                            Persistence.save(context, operation: "Remove queued episodes", pipeline: pipeline)
                         }
                         .onMove { fromOffsets, toOffset in
                             var reordered = queued
@@ -40,7 +41,7 @@ struct QueueView: View {
                                 episode.addedToQueueAt = base.addingTimeInterval(
                                     Double(index - reordered.count))
                             }
-                            try? context.save()
+                            Persistence.save(context, operation: "Reorder queue", pipeline: pipeline)
                         }
                     }
                     .listStyle(.plain)
@@ -152,7 +153,7 @@ struct SettingsView: View {
                 } header: {
                     Text("Playback")
                 } footer: {
-                    Text("Applies when an episode is processed or re-run. Uncalibrated model releases remain shadow-only.")
+                    Text("Applies when an episode is processed or re-run. The active experimental model can add model-only skips; turn this off and re-run detection to keep lexical skips only.")
                 }
 
                 Section {
@@ -362,7 +363,7 @@ struct SettingsView: View {
                     }
                 }
 
-                try? context.save()
+                Persistence.save(context, operation: "Import subscriptions", pipeline: pipeline)
                 importMessage = "Added \(added) subscription\(added == 1 ? "" : "s"), refreshed \(refreshed), unavailable \(unavailable)."
             } catch {
                 importMessage = error.localizedDescription
@@ -506,6 +507,6 @@ struct PodcastSettingsView: View {
     }
 
     private func save() {
-        try? context.save()
+        Persistence.save(context, operation: "Save podcast settings", pipeline: pipeline)
     }
 }

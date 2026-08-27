@@ -460,7 +460,9 @@ final class PlayerService: NSObject {
         if finished.playedAt == nil { finished.playedAt = .now }
         finished.playPosition = assetDuration ?? finished.duration
         finished.addedToQueueAt = nil
-        try? modelContext?.save()
+        if let modelContext {
+            Persistence.save(modelContext, operation: "Finish episode playback")
+        }
 
         guard modelContext != nil else {
             stop()
@@ -532,7 +534,9 @@ final class PlayerService: NSObject {
             episode.playedAt = .now
         }
         lastPositionWrite = now
-        try? modelContext?.save()
+        if let modelContext {
+            Persistence.save(modelContext, operation: "Checkpoint playback position")
+        }
     }
 
     /// Called by the scene when the app is backgrounded. Keeping this public

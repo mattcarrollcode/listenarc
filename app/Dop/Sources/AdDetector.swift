@@ -199,9 +199,17 @@ enum AdDetector {
         text.lowercased()
     }
 
+    /// Reports sponsorship language before the lexical detector's veto layer
+    /// suppresses counterfactual or negative examples. The rule engine needs
+    /// this raw view to explain why "would be sponsored by" was rejected.
+    static func containsOpenerLanguage(_ text: String) -> Bool {
+        let value = normalize(text)
+        return hasMatch(explicitOpener, value) || hasMatch(weakOpener, value)
+    }
+
     // MARK: - Evidence
 
-    struct Signal {
+    struct Signal: Equatable, Sendable {
         var score: Int
         var opener: Bool
         var explicitOpener: Bool
@@ -213,6 +221,25 @@ enum AdDetector {
         var metadata: [String]
         var anchor: Bool
         var hard: Bool
+        fileprivate var baseExplicitOpeners: [String]
+        fileprivate var baseOpeners: [String]
+
+        /// `AdEngine` historically consumed per-line evidence without lexical
+        /// look-ahead. Derive that view from the already-computed signal so
+        /// sharing the regex pass remains behavior-preserving.
+        var withoutFollowingText: Signal {
+            let followingCount = max(0, openers.count - baseOpeners.count)
+            guard followingCount > 0 else { return self }
+            var value = self
+            value.score -= followingCount * 6
+            value.opener = !baseOpeners.isEmpty
+            value.explicitOpener = !baseExplicitOpeners.isEmpty
+            value.openers = baseOpeners
+            value.anchor = !baseOpeners.isEmpty || !ctas.isEmpty ||
+                !commercial.isEmpty || !metadata.isEmpty
+            value.hard = value.anchor || !actionCtas.isEmpty || !urls.isEmpty
+            return value
+        }
     }
 
     static func evidence(_ text: String, metadataTerms: [String] = [],
@@ -221,10 +248,12 @@ enum AdDetector {
         if hasMatch(veto, value) {
             return Signal(score: 0, opener: false, explicitOpener: false,
                           openers: [], ctas: [], actionCtas: [], urls: [],
-                          commercial: [], metadata: [], anchor: false, hard: false)
+                          commercial: [], metadata: [], anchor: false, hard: false,
+                          baseExplicitOpeners: [], baseOpeners: [])
         }
 
-        var explicitOpeners = hits(explicitOpener, value)
+        let baseExplicitOpeners = hits(explicitOpener, value)
+        var explicitOpeners = baseExplicitOpeners
         if !followingText.isEmpty {
             let following = normalize(followingText)
             let joined = "\(value) \(following)".trimmingCharacters(
@@ -244,6 +273,7 @@ enum AdDetector {
 
         let weakOpeners = hits(weakOpener, value)
         let openers = explicitOpeners + weakOpeners
+        let baseOpeners = baseExplicitOpeners + weakOpeners
         var ctas = hits(cta, value)
         var actionCtas = hits(actionCTA, value)
         var urls = hits(url, value)
@@ -287,12 +317,14 @@ enum AdDetector {
                       anchor: anchor,
                       // Bare URLs may extend an armed candidate, but cannot
                       // seed or qualify one by themselves.
-                      hard: anchor || !actionCtas.isEmpty || !urls.isEmpty)
+                      hard: anchor || !actionCtas.isEmpty || !urls.isEmpty,
+                      baseExplicitOpeners: baseExplicitOpeners,
+                      baseOpeners: baseOpeners)
     }
 
     // MARK: - Detection
 
-    struct Block {
+    struct Block: Equatable, Sendable {
         var startLine: Int
         var endLine: Int
         var startSec: Double
@@ -411,11 +443,32 @@ enum AdDetector {
                        minSec: Double = minSec,
                        metadataTerms: [String] = []) -> [Block] {
         guard !segments.isEmpty else { return [] }
-        let signals = segments.indices.map { index in
+        let signals = signals(for: segments, metadataTerms: metadataTerms)
+        return detect(segments, signals: signals, lookahead: lookahead,
+                      mergeGap: mergeGap, minSec: minSec)
+    }
+
+    /// Computes the expensive regex evidence once so the lexical detector and
+    /// policy engine can consume the exact same immutable values.
+    static func signals(for segments: [TranscriptSegment],
+                        metadataTerms: [String] = []) -> [Signal] {
+        segments.indices.map { index in
             evidence(segments[index].text,
                      metadataTerms: metadataTerms,
                      followingText: index + 1 < segments.count
                         ? segments[index + 1].text : "")
+        }
+    }
+
+    static func detect(_ segments: [TranscriptSegment],
+                       signals: [Signal],
+                       lookahead: Int = lookahead,
+                       mergeGap: Int = mergeGap,
+                       minSec: Double = minSec) -> [Block] {
+        guard !segments.isEmpty else { return [] }
+        guard signals.count == segments.count else {
+            return detect(segments, lookahead: lookahead,
+                          mergeGap: mergeGap, minSec: minSec)
         }
         let times = segments.map(\.start)
 

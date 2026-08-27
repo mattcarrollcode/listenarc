@@ -2,6 +2,8 @@
 
 **Status:** Audit complete; fixes not started · **Created:** 2026-08-26 · **Owner:** @mattcarrollcode
 
+**Migration plan:** §10 — ad-detection-model v3, **full integration, no gates**: v3 ships active and contributes to persisted segments. The lexical parser is already on v3 as of `709a5ae`; no work outstanding there.
+
 Baseline commit: `5b32064`. Scope: `app/` only. `ad-detection-model/` and `benchmarks/` are read-only here.
 
 Everything below was **verified against a real build and a real run** on this machine — Xcode 26.6, iPhone 17 Pro simulator, iOS 26.5 SDK. Nothing here is inferred from reading alone. Where a number appears, the measurement that produced it is named.
@@ -12,16 +14,17 @@ Everything below was **verified against a real build and a real run** on this ma
 
 ## 0. Findings, ranked
 
-| # | Finding | Severity | Evidence |
-|---|---|---|---|
-| **C** | The shipped 32 MB Core ML model is **loaded on every episode and never used for a single prediction**. Detection is 100 % lexical. | **Critical** | §3 |
-| **B** | `main` ships a **failing test**. `** TEST EXECUTE FAILED **`, 46 tests / 1 failure. | **Critical** | §2 |
-| **D** | **~833 ms of blocked main thread per episode**, of which ~368 ms is the identical regex pass run twice. | **High** | §4 |
-| **A** | **2,671 build artifacts (130 MB) committed to git**; `.gitignore` missed one directory. `.git` is 148 MB. | **High** | §1 |
-| **E1** | Download filenames can **collide across episodes**, silently binding the wrong audio to an episode. | **High** | §5.1 |
-| **E2** | `installBundle` is **not atomic** and validates nothing before overwriting a working model release. | **Medium** | §5.2 |
-| **F** | ATS fully disabled; four podcasts auto-subscribed on first launch; debug hooks ship in release. | **Medium** | §6 |
-| **E3–E9** | Dead branches, an unsynchronized `var`, a leakable continuation, 25 silent `try? save()`. | **Low–Medium** | §5.3 |
+| #                | Finding                                                                                                                                                                                                            | Severity              | Evidence |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------- | -------- |
+| **C**      | The shipped 32 MB Core ML model is**loaded on every episode and never used for a single prediction**. Detection is 100 % lexical.                                                                            | **Critical**    | §3      |
+| **B**      | `main` ships a **failing test**. `** TEST EXECUTE FAILED **`, 46 tests / 1 failure.                                                                                                                      | **Critical**    | §2      |
+| **D**      | **~833 ms of blocked main thread per episode**, of which ~368 ms is the identical regex pass run twice.                                                                                                      | **High**        | §4      |
+| **A**      | **2,671 build artifacts (130 MB) committed to git**; `.gitignore` missed one directory. `.git` is 148 MB.                                                                                                | **High**        | §1      |
+| **E1**     | Download filenames can**collide across episodes**, silently binding the wrong audio to an episode.                                                                                                           | **High**        | §5.1    |
+| **E2**     | `installBundle` is **not atomic** and validates nothing before overwriting a working model release.                                                                                                        | **Medium**      | §5.2    |
+| **F**      | ATS fully disabled; four podcasts auto-subscribed on first launch; debug hooks ship in release.                                                                                                                    | **Medium**      | §6      |
+| **E3–E9** | Dead branches, an unsynchronized`var`, a leakable continuation, 25 silent `try? save()`.                                                                                                                       | **Low–Medium** | §5.3    |
+| **H**      | Model v3 is to be**fully activated with no gate**. It carries a `calibration` block, so the activation path is already wired — the risks move to the operating point, main-actor cost, and stale UI copy. | **High**        | §10     |
 
 The ordering is deliberate. **§3 is the finding that matters** — it means the entire model-integration effort in `MODEL-INTEGRATION-V2.md` and the fusion half of `AD-DETECTION-ENGINE.md` is, in production, dead code. Fix it or delete it, but do not ship it in its current state.
 
@@ -114,7 +117,7 @@ Then land §1.6 (CI) so this cannot recur.
 
 ## 3. The Core ML model is inert. This is the finding that matters.
 
-The app bundles a 32 MB Core ML model, a 228 KB WordPiece vocabulary, a windowing implementation, a token-level decoder, a calibration layer, an adapter protocol, and a fusion engine. **In production, not one of them influences a single ad segment.** Detection is `lexical-v2` and nothing else.
+The app bundles a 32 MB Core ML model, a 228 KB WordPiece vocabulary, a windowing implementation, a token-level decoder, a calibration layer, an adapter protocol, and a fusion engine. **In production, not one of them influences a single ad segment.** Detection is the lexical detector and nothing else. *(Version note: at this audit's `5b32064` baseline that detector was `lexical-v2`; `709a5ae` has since replaced it with `lexical-v3`. Nothing else in this section changes.)*
 
 ### 3.1 The proof, one link at a time
 
@@ -155,7 +158,7 @@ if modelIsCalibrated {
 
 - **32 MB of app size.** `AdClassifier.mlpackage` is 32 MB; `vocab.txt` is another 228 KB.
 - **A full `MLModel` load per detection pass.** `makeAdapter()` → `load()` → `MLModel(contentsOf:configuration:)` with `computeUnits = .all`. The `AdModelStore` actor caches it after the first load, but the first episode of every app launch pays a 32 MB model load and the memory stays resident for the process lifetime — to be used zero times.
-- **Provenance that misrepresents what ran.** Every `AdSegment` is stamped `detectorVersion = "engine-v1+lexical-v2+model-v2"`. The `model-v2` component asserts a contribution that did not happen. Any future analysis of exported annotations will read this as model-influenced output.
+- **Provenance that misrepresents what ran.** Every `AdSegment` is stamped `detectorVersion = "engine-v1+lexical-v2+model-v2"` (on `main`, now `engine-v1+lexical-v3+model-v2`). The `model-v2` component asserts a contribution that did not happen. Any future analysis of exported annotations will read this as model-influenced output.
 
 ### 3.3 The release failed its own quality gate
 
@@ -180,15 +183,17 @@ An absolute path from this machine, shipped inside the app bundle.
 This is a product decision, not a refactor. The two coherent end states:
 
 **Option A — ship lexical-only, honestly.** Stop bundling the model until a calibrated release exists that passes its gate.
+
 - Remove `AdClassifier.mlpackage` and `vocab.txt` from the target's resources (keep them in the repo for the v3 work).
 - In `detectAndPersist`, skip `makeAdapter()` entirely when no model is bundled — do not load 32 MB to discard it.
 - Set `modelVersion` to `"model-none"` so provenance tells the truth.
 - **App shrinks by ~32 MB and behaviour does not change at all.**
 
-**Option B — finish the calibration and turn the model on.** This is the `AD-DETECTION-MODEL-V3.md` track. Until a release ships with a valid `calibration` block *and* `gatePassed: true`, Option A is what should be in the binary.
+**Option B — finish the calibration and turn the model on. This is the chosen path**, planned in full in **§10**. A calibrated v3 release exists; it is `gatePassed: false`, and the decision is to ship it active anyway as a deliberate recall-for-precision trade (§10.5). This supersedes Option A and the "until `gatePassed: true`" condition below it.
 
 Either way, do these three now, independent of the choice:
-1. **Guard against silent inertness.** Add a test asserting that if a model is bundled, `AdModelStore.shared.makeAdapter().isCalibrated` is true — so "we shipped a model that cannot fire" is a red build, not a discovery six months later.
+
+1. **Guard against silent inertness.** Add a test asserting that if a model is bundled, `AdModelStore.shared.makeAdapter().isCalibrated` is true — so "we shipped a model that cannot fire" is a red build, not a discovery six months later. *(Carried forward as §10.7.2.)*
 2. **Fix provenance.** `modelVersion` must be `"model-none"` whenever probabilities were not consumed, regardless of what the adapter reports.
 3. **Strip the absolute path** from `admodel-config.json` before it is bundled.
 
@@ -301,16 +306,16 @@ It also never checks that the incoming `config.json` decodes, or that `schemaVer
 
 ### 5.3 Smaller defects
 
-| Where | Defect |
-|---|---|
-| `Transcription.swift` `availability()` | `if installed.contains(…) { return .ready }` followed by `return .ready`. **Both arms are identical**, so the `await SpeechTranscriber.installedLocales` fetch is pure cost and the intended distinction between "installed" and "downloadable" was lost. Either use it or delete it. |
-| `BackgroundWork.swift` | `systemCompletionHandler` is an unsynchronized `var` on an `@unchecked Sendable` class, **written from the main thread** (`AppDelegate`) and **read/cleared on the URLSession delegate queue**. Every other mutable field on this class is lock-guarded. Put it behind the same lock. |
-| `BackgroundWork.swift` | A second `download(guid:)` for the same GUID **overwrites the first continuation**, which is then never resumed — that task hangs forever, holding a `Pipeline` admission slot. `Pipeline` prevents this today, but nothing at this layer enforces it. Resume the displaced continuation with an error. |
-| `Services.swift` `FeedParser` | `if item != nil { } else if feed.artworkURL == nil { … }` — an **empty branch**; episode-level `<itunes:image>` is silently dropped. Separately, `private var path: [String]` is appended and popped but **never read** — dead state. |
-| `AdEnginePolicy.swift` | `Decode.Mode.init(from:)` silently coerces an unknown mode to `.hysteresis`, **directly contradicting** `Decode.init(from:)`, which throws on an unknown mode. The `Mode` decoder is unreachable from the real path — dead code encoding the opposite policy. Delete it. |
-| `AdEnginePolicy.swift` | `validate()` requires `!brandStopwords.isEmpty`, but both the memberwise init and the decoder **default it to `[]`** — a default that can never validate. Make the parameter required. |
-| `AdFusion.swift` | `var hasLexical: Bool { includesLexical }` — a redundant alias with no callers. |
-| App-wide | **25 `try? …save()` sites.** Every SwiftData write silently swallows failure; a full disk or a constraint violation produces no user signal and no log entry. At minimum route them through one helper that logs via `Logger` and sets `Pipeline.lastError`. |
+| Where                                      | Defect                                                                                                                                                                                                                                                                                                              |
+| ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Transcription.swift` `availability()` | `if installed.contains(…) { return .ready }` followed by `return .ready`. **Both arms are identical**, so the `await SpeechTranscriber.installedLocales` fetch is pure cost and the intended distinction between "installed" and "downloadable" was lost. Either use it or delete it.                  |
+| `BackgroundWork.swift`                   | `systemCompletionHandler` is an unsynchronized `var` on an `@unchecked Sendable` class, **written from the main thread** (`AppDelegate`) and **read/cleared on the URLSession delegate queue**. Every other mutable field on this class is lock-guarded. Put it behind the same lock.           |
+| `BackgroundWork.swift`                   | A second`download(guid:)` for the same GUID **overwrites the first continuation**, which is then never resumed — that task hangs forever, holding a `Pipeline` admission slot. `Pipeline` prevents this today, but nothing at this layer enforces it. Resume the displaced continuation with an error. |
+| `Services.swift` `FeedParser`          | `if item != nil { } else if feed.artworkURL == nil { … }` — an **empty branch**; episode-level `<itunes:image>` is silently dropped. Separately, `private var path: [String]` is appended and popped but **never read** — dead state.                                                          |
+| `AdEnginePolicy.swift`                   | `Decode.Mode.init(from:)` silently coerces an unknown mode to `.hysteresis`, **directly contradicting** `Decode.init(from:)`, which throws on an unknown mode. The `Mode` decoder is unreachable from the real path — dead code encoding the opposite policy. Delete it.                             |
+| `AdEnginePolicy.swift`                   | `validate()` requires `!brandStopwords.isEmpty`, but both the memberwise init and the decoder **default it to `[]`** — a default that can never validate. Make the parameter required.                                                                                                                 |
+| `AdFusion.swift`                         | `var hasLexical: Bool { includesLexical }` — a redundant alias with no callers.                                                                                                                                                                                                                                  |
+| App-wide                                   | **25 `try? …save()` sites.** Every SwiftData write silently swallows failure; a full disk or a constraint violation produces no user signal and no log entry. At minimum route them through one helper that logs via `Logger` and sets `Pipeline.lastError`.                                           |
 
 ---
 
@@ -345,6 +350,7 @@ Plaintext HTTP for *any* host. Podcast RSS and enclosure URLs genuinely are stil
 ## 7. Order of work
 
 **Now — the build is red and the binary is misleading**
+
 1. §2 — fix the failing test's fixture. *(minutes)*
 2. §1.4 — gitignore, untrack `app/.build-device`, delete `app/Dop.xcodeproj`. *(minutes)*
 3. §1.6 — CI running `xcodegen generate` + `xcodebuild test`. *(an hour)*
@@ -357,13 +363,21 @@ Plaintext HTTP for *any* host. Podcast RSS and enclosure URLs genuinely are stil
 
 **Then — correctness**
 8. §5.1 — hash-based download filenames. Highest-severity remaining bug.
-9. §5.2 — atomic, validated `installBundle`.
+9. §5.2 — atomic, validated `installBundle`. **Prerequisite for §10.3.7.**
 10. §5.3 — the table, top to bottom.
 
+**Alongside — the v3 model migration**
+11. §10.3 — **pin the operating point** (recommended 0.88) in both `config.threshold` and `policy.decode.enterThreshold`. Settle this before the bundle swap; it decides what the model actually does.
+12. §10.6.2 — schema-3 routing in `AdModelStore`. Small, and independent of the bundle.
+13. §10.6.1, .4 — swap the bundle, ship the slimmed config. **Requires step 6 (§4.5.2) to have landed** — §10.6.5 is a hard prerequisite, not advice.
+14. §10.6.3, .6, .7 — provenance, fixture regeneration, UI copy.
+15. §10.7 — the six tests, release parity (§10.7.1) first.
+16. §10.9 — re-measure per-episode cost and compare real-world false-alarm rate against the predicted 0.167.
+
 **Before any release**
-11. §6.1 — narrow ATS.
-12. §6.3 — `#if DEBUG` the debug hooks.
-13. §6.2 — replace first-run auto-subscribe with real onboarding, or gate it.
+17. §6.1 — narrow ATS.
+18. §6.3 — `#if DEBUG` the debug hooks.
+19. §6.2 — replace first-run auto-subscribe with real onboarding, or gate it.
 
 ---
 
@@ -371,4 +385,186 @@ Plaintext HTTP for *any* host. Podcast RSS and enclosure URLs genuinely are stil
 
 - **Do not touch `AdDetector`'s patterns, constants, or control flow.** `AD-DETECTION-ENGINE.md` is right about this: its precision depends on being a literal port of the Python reference. §4.5.1 changes only *how many times* `evidence` is called, never what it computes — hence the equality test.
 - **Do not tune the engine policy.** Nothing in this audit is a detection-quality claim. Policy values belong to `AD-DETECTION-MODEL-V3.md` and its score harness.
+- **English only.** The lexical patterns, the WordPiece vocabulary, and the MiniLM checkpoint are all English. Nothing here is a step toward other languages.
+- **Do not add tests to the lexical parser.** `AdDetectorTests` covers it. It is frozen (see the first non-goal), and a frozen component does not need new coverage.
+- **Do not add a `gatePassed` check.** Full activation is the decision (§10). `gatePassed: false` stays in the config as a release record that nothing reads; the `experimental` badge in Settings is the signal that remains.
+- **Do not change `engine-policy.json` during the v3 migration.** Its sha256 matches the policy v3 was evaluated with (§10.4), which is the only reason the release's numbers predict app behaviour. Re-fitting it is a separate change with its own re-measurement.
 - **Do not rewrite git history without deciding §1.4.3 first.** That is a call about who has already cloned this repo, not a code change.
+
+---
+
+## 10. Migrate to ad-detection-model v3 — full integration, no gates
+
+**Decision: v3 ships active.** No `gatePassed` guard, no shadow mode, no staged rollout. The model contributes to persisted ad segments from the first episode processed.
+
+State the trade once, then build for it: v3 fails 6 of 9 of its own quality criteria, so this buys a large recall gain (§10.5 puts it at ~4.4× the lexical layer alone) and pays for it in occasional wrongly-skipped content (~0.74 % of content time, and at least one false block on roughly 1 in 6 ad-free episodes). Everything below is written to make that trade land cleanly and be measurable afterward — not to re-argue it.
+
+### 10.1 Where the two sides stand
+
+**Shipped, in `app/Dop/Resources/AdModel/admodel-config.json`:**
+
+```
+schemaVersion .... 2        modelVersion .... v2
+calibration ...... absent   →  isCalibrated false  →  inference never runs (§3)
+```
+
+**Target, in `ad-detection-model/releases/adclassifier-v3/`:**
+
+```
+schemaVersion .... 3        modelVersion .... v3
+calibration ...... isotonic, 7,762 knots     ECE 0.0091
+artifact ......... 33.9 MB  (sha256 7a71361d…)  bundle 35.3 MB
+latency .......... 0.862 s per 60 min audio  (ANE + CPU, release bench)
+tokenizer ........ present  sample/expected.json — slug -lGj0zkLkz8, 32 lines
+gatePassed ....... false    experimental .... true
+```
+
+### 10.2 What "no gates" means mechanically — it is smaller than it looks
+
+The activation path is already wired end to end. It is dormant only because v2 has no calibration block:
+
+- `Pipeline.swift:582` — `if modelIsCalibrated` is what decides whether inference runs at all.
+- `AdEngine.swift:157` — shadow intervals are built only `if !modelIsCalibrated`. A calibrated model bypasses the shadow path entirely and goes straight into fusion.
+- `AdEngine.swift:186` — `shouldEmitModelOnly = modelIsCalibrated ? (emitModelOnly ?? policy.modelOnly.emit)`, and the shipped policy sets `modelOnly.emit: true`.
+
+**v3 carries a calibration block. So the moment schema 3 loads, v3 is live in fusion and emitting model-only blocks.** The integration is: open the schema gate, swap the bundle, then fix what that exposes. There is no activation switch to write.
+
+Two flags stay in the config as metadata. `gatePassed: false` is read by nothing — **leave it that way; do not add a check.** `experimental: true` *is* read (`QueueSettings.swift:300` appends `· experimental`) — see §10.6.7.
+
+### 10.3 Pin the operating point — the one thing that must be settled first
+
+There is a discrepancy in the release's own numbers. `config.threshold` is `0.96` and the shipped policy's `decode.enterThreshold` is `0.96`, but the headline `finalEvaluation` adRecall of **0.728** corresponds to a curve row at threshold **≤ 0.88**. At 0.96 the same curve reports 0.662. The full measured curve:
+
+| threshold      | adRecall        | contentLoss      | falseAlarmBlocks | earlyStartRate |
+| -------------- | --------------- | ---------------- | ---------------- | -------------- |
+| 0.50           | 0.728           | 0.0075           | 26               | 0.385          |
+| 0.70           | 0.728           | 0.0074           | 25               | 0.385          |
+| 0.80           | 0.728           | 0.0073           | 24               | 0.385          |
+| **0.88** | **0.728** | **0.0072** | **23**     | 0.385          |
+| 0.92           | 0.713           | 0.0071           | 22               | 0.385          |
+| 0.96           | 0.662           | 0.0068           | 21               | 0.385          |
+| 0.99           | 0.621           | 0.0067           | 21               | 0.385          |
+
+**Recommendation: 0.88.** It is the knee — identical recall to every lower threshold with the fewest false-alarm blocks of that group. Against the currently-configured 0.96 it buys **+0.066 recall for +2 false-alarm blocks across 244 episodes**. Going below 0.88 is strictly worse: same recall, more false alarms.
+
+Two consequences worth internalising:
+
+1. **`earlyStartRate` (0.385) and `earlyContentSeconds` (57.06) are flat across the entire curve.** Threshold tuning cannot fix early starts — that is boundary placement, not a decision threshold. If early starts matter to the listening experience, it is a separate padding/boundary change and no choice made here will help.
+2. **There are two thresholds and only one is authoritative for fusion.** `config.threshold` drives `AdModelDetector.decode` (the standalone decoder); `policy.decode.enterThreshold` drives `AdEngine.decodeModelIntervals` (`AdEngine.swift:531`), which is the path that actually produces persisted segments. They agree today at 0.96 purely by coincidence. Set both, and add the drift test in §10.7.3.
+
+### 10.4 The de-risking fact: v3 was evaluated with the exact policy the app ships
+
+```
+sha256(app/Dop/Resources/AdModel/engine-policy.json)     = a0479bd370ec222a…
+finalEvaluation.report.inputs.decoder.policySha256       = a0479bd370ec222a…
+                                                  version = engine-v1
+```
+
+Byte-identical. This is unusually good news and it carries two implications:
+
+- **v3's measured numbers are a prediction of app behaviour, not a lab configuration.** §10.5's expectations can be trusted, and post-launch reality can be checked against them directly.
+- **Changing `engine-policy.json` invalidates every number in this section.** Keep it byte-identical through this migration. If the policy ever needs re-fitting, that is a separate, later change with its own re-measurement.
+
+### 10.5 What users will actually experience
+
+The six failing criteria, translated into behaviour (at the 0.88 operating point, over the release's evaluation set):
+
+| Measure             | Value  | What a listener notices                                                                                                                                                             |
+| ------------------- | ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| adRecall            | 0.728  | Most ads now get caught. Lexical-v3 alone measures `recallSec` **0.164** over the 244-episode v3 corpus (`benchmarks/data/analysis/lexical_v3_corpora.json`) — so this is roughly a **4.4× improvement**, and it is the entire point of the migration. |
+| hardNegativeFpr     | 0.167  | Roughly**1 in 6 ad-free episodes** gets at least one wrongly-skipped block.                                                                                                   |
+| contentLoss         | 0.0074 | ~0.74 % of content time wrongly skipped — about**26 seconds in a 60-minute episode**.                                                                                        |
+| earlyStartRate      | 0.385  | ~38 % of blocks start early, clipping the tail of the preceding content.                                                                                                            |
+| earlyContentSeconds | 57.06  | Cumulative early-clipped content across the evaluation set.                                                                                                                         |
+| sub60MissRate       | 0.357  | Short ads (< 60 s) are still missed about**a third** of the time.                                                                                                             |
+
+Net: substantially more ads caught, at the cost of occasionally clipping content. The user's escape hatch already exists and stays — `Skip model-detected ads` in `QueueSettings.swift:146`, defaulting to `true` (`Models.swift:37`).
+
+### 10.6 The work
+
+**1. Swap the bundle.**
+
+| Destination                                          | Source                                                                               |
+| ---------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| `app/Dop/Resources/AdModel/AdClassifier.mlpackage` | `releases/adclassifier-v3/AdClassifier.mlpackage` (33.9 MB, sha256 `7a71361d…`) |
+| `app/Dop/Resources/AdModel/admodel-config.json`    | v3`config.json`, **slimmed** — see item 4                                   |
+| `app/Dop/Resources/vocab.txt`                      | `releases/adclassifier-v3/tokenizer/vocab.txt`                                     |
+| `app/Dop/Resources/AdModel/engine-policy.json`     | **unchanged, byte-identical** — §10.4 depends on it                          |
+
+**2. Open the schema gate.** `AdModelStore.swift:136` hard-guards `schemaVersion == 2` in `makeDetector()`; `:147` switches on it in `makeAdapter()` with only `case 2`. Replace the guard with a supported-set check and add an explicit `case 3`.
+
+`AdModelConfig` decodes v3's config **unchanged** — every required key (`schemaVersion`, `modelVersion`, `experimental`, `gatePassed`, `failedCriteria`, `windowTokens`, `strideTokens`, `threshold`, `mergeGapLines`, `minBlockSec`) is present with the same name and type, and `calibration` is `method: "isotonic"` with `[[Double]]` knots — exactly `AdModelCalibration`'s shape. Verified against the release file. So this is routing, not parsing. `AdModelV2Adapter` may well serve v3 as-is; keep the switch case explicit anyway, per the store's own doc comment.
+
+**3. Provenance becomes a true claim.** `Pipeline.swift:621` will stamp `engine-v1+lexical-v3+model-v3`. Keep §3.5.2's rule and keep it strict: `model-none` whenever probabilities were not consumed (e.g. inference threw and was swallowed at `Pipeline.swift:585`). This stops being cosmetic here — with v3 live, `model-v3` asserts a real contribution, so rows produced without a model pass must not carry it.
+
+**4. Slim the shipped config and strip developer paths.** Measured:
+
+```
+full v3 config.json .................... 668,242 bytes
+runtime keys + calibration only ........ 219,455 bytes   (−67 %)
+of which the calibration itself ........ 219,219 bytes
+```
+
+Dropping `metrics`, `coremlParity`, `finalEvaluation`, `coremlBenchmark`, `trainingMetadata`, `artifact`, `base`, `gitSha`, and `trainedOnManifestSha` removes two thirds of the file **and every absolute developer path in one move** — v3 leaks `…` through `artifact`, `coremlParity.artifact`/`.checkpoint`/`.frozenManifest`, `finalEvaluation.report.inputs.predictionArtifact`, `.protocol.testReceipt`, and `.b0.report`. That is §3.4, now six paths instead of one.
+
+Keep the full config in the repo as the release record; ship the slim one. **Retain `gatePassed`, `experimental`, and `failedCriteria`** — `AdModelConfig` decodes all three as required keys, so removing them breaks the decoder.
+
+**5. Performance is now a prerequisite, not advice.** Activation puts real work in the hot path:
+
+```
+Core ML pass ............. 0.862 s per 60 min audio   (release bench)
+model load ............... 33.9 MB, first episode of each launch
+calibration decode ....... 7,762 [Double] pairs / 219 KB, every cache miss
+existing main-actor block ... 833 ms  (§4)
+```
+
+`detectAndPersist` is `@MainActor`. **§4.5.2 — move detection off the main actor — is a hard prerequisite for this migration.** Without it an 82-minute episode adds well over a second of Core ML to an existing 833 ms hang. Land §4.5.1 (compute `evidence` once, −368 ms) in the same pass, and cache the decoded calibration alongside the cached `MLModel` in `AdModelStore` so the 7,762-knot decode happens once per process rather than once per cache miss.
+
+**6. Regenerate every fixture the swap invalidates.**
+
+| Fixture                                             | Action                                                                                                                                                                                                                     |
+| --------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `sample-episode.jsonl` + `sample-expected.json` | Regenerate from a v3 pass. Current fixture is`r001-the-daily-1200361736`, 282 lines, 4 blocks / 4 modelBlocks; `AdModelSampleTests` asserts exactly **3** model-category blocks — a v2 number that will change. |
+| `vocab.txt`, `tokenizer-parity.json`            | Regenerate from`releases/adclassifier-v3/tokenizer/vocab.txt`. Do not assume byte-identity with v2.                                                                                                                      |
+| `windowing-parity.json`                           | v3 keeps`windowTokens: 512` / `strideTokens: 256`, so it likely holds — **assert it, do not assume it**.                                                                                                        |
+| Hard-coded`schemaVersion: 2`                      | `AdModelDecodeTests.swift:95`, `AdModelAdapterTests.swift:46,66,113`, `WindowingParityTests.swift:37`.                                                                                                               |
+
+**7. Fix the UI copy that activation makes false.**
+
+- `QueueSettings.swift:305` footer reads *"Uncalibrated model releases remain shadow-only."* — no longer describes anything the app does. Rewrite.
+- `QueueSettings.swift:295–300` will render `v3 · calibrated · policy engine-v1 · experimental`. **Recommend keeping the `experimental` badge** — v3 genuinely did not pass its gate, and the badge is the one honest signal left once `gatePassed` is deliberately unread.
+- The `Skip model-detected ads` toggle does something for the first time. With `policy.modelOnly.emit: true`, a calibrated model, and the setting defaulting to `true`, **model-only blocks are persisted and skipped by default.** This is the single largest user-visible change in the migration and should be called out in whatever release note accompanies it.
+
+**8. Keep rollback cheap.** With no gate, reverting is a bundle swap, so protect that path: keep v2's `mlpackage` and config in the repo, and **fix §5.2 first** — `installBundle` is non-atomic and validates no schema, which is exactly how a rollback leaves a v3 package sitting beside a v2 config while `source` cheerfully reports `.installed`.
+
+### 10.7 Tests that must exist
+
+1. **Release parity — the most valuable new test.** The bundled runtime must reproduce `releases/adclassifier-v3/sample/expected.json` (slug `-lGj0zkLkz8`, 32 lines, `lineProbabilityStatus: "available"`) within tolerance. This validates WordPiece, windowing, and isotonic calibration end to end against numbers the release itself published.
+2. **Schema and calibration.** The bundled config decodes, `schemaVersion` is in the supported set, and `calibration` is non-nil — so a future uncalibrated bundle cannot silently return the app to §3's inert state.
+3. **Operating-point drift.** `config.threshold == policy.decode.enterThreshold`. Red build if they diverge (§10.3).
+4. **Bundle hygiene.** No `/Users/` substring in any shipped resource.
+5. **Provenance.** A pass that consumed no probabilities stamps `model-none`, never `model-v3`.
+6. **Performance regression**, in the shape of `TranscriptPerformanceTests`, now covering the Core ML pass and asserting detection is not on the main actor.
+
+### 10.8 Why v3 and not v4
+
+`ad-detection-model/releases/adclassifier-v4/` exists in the working tree, untracked, and is **not** the target. Its own `evaluation.json` compares the three releases directly:
+
+```
+             adRecall   contentLoss   hardNegativeEpisodeFpr
+v2 .......... 0.897       0.0191            0.750
+v3 .......... 0.728       0.0074            0.167
+v4 .......... 0.659       0.0148            0.417
+```
+
+v4 is worse than v3 on recall, content loss, *and* false-alarm rate. v3 is the correct target.
+
+### 10.9 Acceptance
+
+- v3 loads, runs, and contributes to persisted segments; `detectorVersion` reads `engine-v1+lexical-v3+model-v3`.
+- The operating point is pinned in both places, with the drift test green.
+- Detection runs off the main actor, and the end-to-end per-episode cost is re-measured and recorded (replacing §4.3's stale 31 ms comment).
+- Release-parity test green against `sample/expected.json`.
+- No developer paths in any shipped resource; bundled config ≤ 220 KB.
+- Reverting to v2 is one bundle swap, on a fixed atomic `installBundle`.
+- Post-launch, real-world false-alarm rate is compared against the 0.167 predicted by §10.4/§10.5. If it comes in materially worse, the lever is the operating point (§10.3), not a gate.

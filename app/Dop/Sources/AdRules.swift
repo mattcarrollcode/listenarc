@@ -35,10 +35,13 @@ enum AdRules {
     ) -> Bool {
         guard !lines.isEmpty else { return false }
         let values = lines.map { AdDetector.normalize($0.text) }
-        let hasCTA = lines.contains { !AdDetector.evidence($0.text).ctas.isEmpty }
+        let hasCTA = lines.contains {
+            let signal = AdDetector.evidence($0.text)
+            return !signal.ctas.isEmpty || !signal.actionCtas.isEmpty
+        }
         guard !hasCTA else { return false }
 
-        for index in lines.indices where AdDetector.evidence(lines[index].text).opener {
+        for index in lines.indices where AdDetector.containsOpenerLanguage(lines[index].text) {
             if hasCounterfactualMarker(
                 values[index], markers: markers,
                 ifWereWindowCharacters: ifWereWindowCharacters) { return true }
@@ -59,10 +62,13 @@ enum AdRules {
         leads: [String]
     ) -> Bool {
         guard !lines.isEmpty else { return false }
-        let hasCTA = lines.contains { !AdDetector.evidence($0.text).ctas.isEmpty }
+        let hasCTA = lines.contains {
+            let signal = AdDetector.evidence($0.text)
+            return !signal.ctas.isEmpty || !signal.actionCtas.isEmpty
+        }
         guard !hasCTA else { return false }
 
-        for line in lines where AdDetector.evidence(line.text).opener {
+        for line in lines where AdDetector.containsOpenerLanguage(line.text) {
             let value = AdDetector.normalize(line.text)
             if value.contains("?") || hasInterrogativeLead(value, leads: leads) {
                 return true

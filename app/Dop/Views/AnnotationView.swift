@@ -9,6 +9,7 @@ struct AnnotationView: View {
     let episode: Episode
     @Environment(\.modelContext) private var context
     @Environment(PlayerService.self) private var player
+    @Environment(Pipeline.self) private var pipeline
     @State private var selection: Set<Int> = []
     @State private var expandedGaps: Set<Int> = []
     @State private var fullyExpanded = false
@@ -276,7 +277,7 @@ struct AnnotationView: View {
         segment.episode = episode
         context.insert(segment)
 
-        try? context.save()
+        Persistence.save(context, operation: "Save ad annotation", pipeline: pipeline)
         player.refreshSegments()
         NotificationCenter.default.post(
             name: .listenArcEpisodeSegmentsDidChange, object: episode.guid)
@@ -293,7 +294,7 @@ struct AnnotationView: View {
             annotation.episode = episode
             context.insert(annotation)
         }
-        try? context.save()
+        Persistence.save(context, operation: "Save not-an-ad annotation", pipeline: pipeline)
         player.refreshSegments()
         NotificationCenter.default.post(
             name: .listenArcEpisodeSegmentsDidChange, object: episode.guid)
@@ -368,7 +369,8 @@ struct EpisodeDetailView: View {
 
                 Button {
                     if isQueued {
-                        EpisodeAutomation.removeFromQueue(episode, context: context)
+                        EpisodeAutomation.removeFromQueue(
+                            episode, context: context, pipeline: pipeline)
                     } else {
                         EpisodeAutomation.queue(episode, context: context,
                                                 app: app, pipeline: pipeline)
