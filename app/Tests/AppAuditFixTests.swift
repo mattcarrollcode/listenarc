@@ -4,6 +4,46 @@ import XCTest
 
 @MainActor
 final class AppAuditFixTests: XCTestCase {
+    /// Sharing one regex pass between the detector and the engine is only safe
+    /// because `Signal.withoutFollowingText` reconstructs the look-ahead-free
+    /// view the engine used to compute for itself. `AdDetector` covers its own
+    /// half; this covers the reconstruction, which is where a silent drift in
+    /// fused output would actually come from.
+    func testEngineFeaturesIgnoreTheDetectorLookAhead() throws {
+        let payload = try XCTUnwrap(SampleData.load(size: .large))
+        for (index, segment) in payload.segments.enumerated() {
+            let following = index + 1 < payload.segments.count
+                ? payload.segments[index + 1].text
+                : ""
+            let shared = AdDetector.evidence(segment.text, followingText: following)
+            XCTAssertEqual(shared.withoutFollowingText,
+                           AdDetector.evidence(segment.text),
+                           "shared signal diverges from the engine's own view at line \(index)")
+        }
+    }
+
+    /// The end-to-end form of the same invariant: passing precomputed signals
+    /// into the engine must not move a single fused block.
+    func testPrecomputedSignalsProduceIdenticalEngineBlocks() throws {
+        let payload = try XCTUnwrap(SampleData.load(size: .large))
+        let policy = try AdEnginePolicy.loadBundled()
+        let lexical = AdDetector.detect(payload.segments)
+        func blocks(signals: [AdDetector.Signal]?) -> [AdEngineResult.Block] {
+            AdEngine.detect(
+                transcript: payload.segments,
+                episodeDuration: payload.durationSec,
+                lexical: lexical,
+                modelProbabilities: nil,
+                policy: policy,
+                modelIsCalibrated: false,
+                emitModelOnly: false,
+                showTitle: nil,
+                signals: signals).blocks
+        }
+        XCTAssertEqual(blocks(signals: nil),
+                       blocks(signals: AdDetector.signals(for: payload.segments)))
+    }
+
     func testOperatingPointMatchesEnginePolicy() async throws {
         let config = try await AdModelStore.shared.configuration()
         let policy = try AdEnginePolicy.loadBundled()

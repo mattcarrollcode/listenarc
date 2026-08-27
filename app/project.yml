@@ -54,9 +54,23 @@ targets:
           - app.listenarc.processing
           - app.listenarc.refresh
         NSAppTransportSecurity:
-          # Some podcast enclosure URLs are still HTTP. Restrict the exception
-          # to media instead of allowing plaintext for API and feed traffic.
+          # Podcast RSS feeds, artwork, and enclosure downloads all run through
+          # URLSession against arbitrary publisher hosts, and some of those are
+          # still plaintext HTTP. NSAllowsArbitraryLoadsForMedia does not cover
+          # them: it exempts AVFoundation media loads only, so a media-only
+          # exception leaves streamed playback working while silently breaking
+          # feed refresh and background downloads for those publishers.
+          # The blanket exception is load-bearing; narrow it by domain instead,
+          # which is what App Store review asks to see.
+          NSAllowsArbitraryLoads: true
           NSAllowsArbitraryLoadsForMedia: true
+          NSExceptionDomains:
+            # The one host whose scheme we control. It is HTTPS today and must
+            # stay that way, so opt it back into full ATS enforcement.
+            itunes.apple.com:
+              NSExceptionAllowsInsecureHTTPLoads: false
+              NSExceptionMinimumTLSVersion: TLSv1.2
+              NSIncludesSubdomains: true
         NSMicrophoneUsageDescription: Not used. Required by the Speech framework.
         NSSpeechRecognitionUsageDescription: Transcribes episodes on your device to find ads.
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]

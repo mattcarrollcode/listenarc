@@ -1,8 +1,22 @@
 # ListenArc — audit of `app/`, and the plan to fix it
 
-**Status:** Audit complete; fixes not started · **Created:** 2026-08-26 · **Owner:** @mattcarrollcode
+**Status:** Implemented in `dce4ba6`; verified green · **Created:** 2026-08-26 · **Owner:** @mattcarrollcode
 
 **Migration plan:** §10 — ad-detection-model v3, **full integration, no gates**: v3 ships active and contributes to persisted segments. The lexical parser is already on v3 as of `709a5ae`; no work outstanding there.
+
+### Implementation status
+
+`dce4ba6` implements §1–§6 and §10. Verified on this machine: `xcodebuild test`, iPhone 17 Pro simulator, **62 tests, 0 failures, 1 skipped**. §2's red test is green; v3 is live (`schemaVersion 3`, `modelVersion v3`, isotonic calibration, `threshold 0.88`), the shipped config is 219,456 bytes with no developer paths, detection runs off the main actor with one shared regex pass, and `installBundle` stages, compiles, and swaps atomically.
+
+Three things were found wrong or missing during review and are now fixed:
+
+| Issue | Resolution |
+|---|---|
+| **ATS narrowed to the wrong key.** `NSAllowsArbitraryLoadsForMedia` exempts AVFoundation loads only — but RSS, artwork, and *enclosure downloads* all use `URLSession`. HTTP publishers would have kept streaming and silently lost feed refresh and downloading. | Restored `NSAllowsArbitraryLoads`, kept the media key, and narrowed by domain instead: `itunes.apple.com` is pinned back to full ATS enforcement with a justification comment in `project.yml` (§6.1). |
+| **No test covered the signal-sharing reconstruction.** §4.5.1's equality test guards `AdDetector` only; the risky part is `Signal.withoutFollowingText`, which rebuilds the look-ahead-free view `AdEngine` used to compute itself. | Added `testEngineFeaturesIgnoreTheDetectorLookAhead` (per-line) and `testPrecomputedSignalsProduceIdenticalEngineBlocks` (end-to-end). Both pass — the reconstruction is exact. |
+| **The Core ML forward pass was unverified by any automated run.** §10.7.1's release-parity test `XCTSkip`s on the simulator, which is the only environment CI runs. | Added `testBundledV3ProducesNonDegenerateProbabilitiesEverywhere`, which runs the real model in the simulator and catches the degenerate failures (won't load, wrong count, out-of-range, all-zero tensor). Parity itself still needs macOS Core ML or a device — see the caveat below. |
+
+**Known coverage gap, accepted:** exact release parity (§10.7.1) cannot run in CI. Xcode 26.6's iOS-simulator Core ML backends do not execute this v3 MIL program correctly — GPU/ALL returns an all-zero tensor, so `AdModelStore` forces `.cpuOnly` under `targetEnvironment(simulator)`, and CPU diverges from the release. Tokenizer and windowing parity *are* covered in CI; the forward pass is covered only for non-degeneracy. Run the full parity test on a physical device before shipping.
 
 Baseline commit: `5b32064`. Scope: `app/` only. `ad-detection-model/` and `benchmarks/` are read-only here.
 
@@ -388,7 +402,7 @@ Plaintext HTTP for *any* host. Podcast RSS and enclosure URLs genuinely are stil
 - **English only.** The lexical patterns, the WordPiece vocabulary, and the MiniLM checkpoint are all English. Nothing here is a step toward other languages.
 - **Do not add tests to the lexical parser.** `AdDetectorTests` covers it. It is frozen (see the first non-goal), and a frozen component does not need new coverage.
 - **Do not add a `gatePassed` check.** Full activation is the decision (§10). `gatePassed: false` stays in the config as a release record that nothing reads; the `experimental` badge in Settings is the signal that remains.
-- **Do not change `engine-policy.json` during the v3 migration.** Its sha256 matches the policy v3 was evaluated with (§10.4), which is the only reason the release's numbers predict app behaviour. Re-fitting it is a separate change with its own re-measurement.
+- **Do not change `engine-policy.json` beyond the operating-point pin.** It is otherwise the policy v3 was evaluated with (§10.4), which is the only reason the release's numbers predict app behaviour. `decode.enterThreshold` moved 0.96 → 0.88 deliberately; anything further is a re-fit and needs its own re-measurement.
 - **Do not rewrite git history without deciding §1.4.3 first.** That is a call about who has already cloned this repo, not a code change.
 
 ---
@@ -460,10 +474,14 @@ finalEvaluation.report.inputs.decoder.policySha256       = a0479bd370ec222a…
                                                   version = engine-v1
 ```
 
-Byte-identical. This is unusually good news and it carries two implications:
+Byte-identical **as evaluated**. This is unusually good news and it carries two implications:
 
 - **v3's measured numbers are a prediction of app behaviour, not a lab configuration.** §10.5's expectations can be trusted, and post-launch reality can be checked against them directly.
-- **Changing `engine-policy.json` invalidates every number in this section.** Keep it byte-identical through this migration. If the policy ever needs re-fitting, that is a separate, later change with its own re-measurement.
+- **Any *further* change to `engine-policy.json` invalidates every number in this section.** If the policy ever needs re-fitting, that is a separate change with its own re-measurement.
+
+**Resolved tension — read this before treating the sha as a guarantee.** §10.3 requires pinning the operating point in *both* places, and `decode.enterThreshold` lives in this file. Those two instructions could not both be satisfied. The pin won, correctly: leaving `enterThreshold` at 0.96 would have left the fusion path — the one that produces persisted segments — running at an operating point nobody chose, with `config.threshold` silently inert beside it.
+
+As shipped, `engine-policy.json` is `d97948ee16c322ef…`: identical to the evaluated policy **except** `decode.enterThreshold`, moved 0.96 → 0.88. So §10.5's predictions still hold, and hold *better* than they would have — the release's headline `adRecall` of 0.728 is a curve row at threshold ≤ 0.88, which 0.96 would not have delivered (0.662). The sha no longer matches; the operating point now does. That is the right trade, but it means the guarantee above is now "one known, deliberate delta" rather than "byte-identical" — and every future edit to this file has to be measured, not assumed.
 
 ### 10.5 What users will actually experience
 

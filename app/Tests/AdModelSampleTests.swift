@@ -17,6 +17,41 @@ final class AdModelSampleTests: XCTestCase {
         let text: String
     }
 
+    /// `testBundledV3MatchesReleaseLineProbabilities` skips on the simulator,
+    /// which is the only environment CI runs — so without this the entire
+    /// Core ML forward pass would be unverified by any automated run. This
+    /// cannot check parity, but it does catch the degenerate failures that
+    /// matter: a model that will not load, a wrong line count, out-of-range
+    /// values, or the all-zero tensor the simulator's GPU/ALL path returns
+    /// for this MIL program. If `.cpuOnly` is ever dropped for the simulator,
+    /// this goes red instead of detection silently returning nothing.
+    func testBundledV3ProducesNonDegenerateProbabilitiesEverywhere() async throws {
+        let data = try Data(contentsOf: try XCTUnwrap(
+            resourceURL(named: "sample-episode", extension: "jsonl")))
+        let decoder = JSONDecoder()
+        let lines = try String(decoding: data, as: UTF8.self)
+            .split(separator: "\n")
+            .prefix(64)
+            .map { try decoder.decode(SampleLine.self, from: Data($0.utf8)) }
+            .map { TranscriptSegment(start: $0.start, end: $0.end, text: $0.text) }
+
+        let adapter = try await AdModelStore.shared.makeAdapter()
+        let probabilities = try await adapter.lineProbabilities(for: lines)
+
+        XCTAssertEqual(probabilities.count, lines.count)
+        for (index, value) in probabilities.enumerated() {
+            XCTAssertTrue(value.isFinite, "non-finite probability at line \(index)")
+            XCTAssertGreaterThanOrEqual(value, 0, "probability below 0 at line \(index)")
+            XCTAssertLessThanOrEqual(value, 1, "probability above 1 at line \(index)")
+        }
+        XCTAssertGreaterThan(
+            Set(probabilities).count, 1,
+            "every line scored identically — the Core ML pass is not running")
+        XCTAssertTrue(
+            probabilities.contains { $0 > 0 },
+            "all-zero output — the compute-unit selection is broken for this model")
+    }
+
     func testBundledV3MatchesReleaseLineProbabilities() async throws {
 #if targetEnvironment(simulator)
         // Xcode 26.6's iOS simulator Core ML backends do not execute this MIL
