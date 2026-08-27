@@ -1,5 +1,6 @@
 {
-  "policyVersion": "engine-v1",
+  "policyVersion": "engine-v1-passthrough",
+  "passthrough": true,
   "minBlockSeconds": 8.0,
   "minBlockSecondsAtEdge": 6.0,
   "absoluteMinBlockSeconds": 4.0,

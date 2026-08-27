@@ -26,6 +26,19 @@ struct AdEnginePolicy: Codable, Equatable, Sendable {
     let longRange: LongRange
     let brandStopwords: [String]
 
+    /// Tag every block the lexical detector and the model produced, with no
+    /// engine-side filtering: no rule vetoes, no duration floors, no
+    /// single-line sanity check, and no accept-score threshold. Model lines
+    /// become intervals by plain thresholding at `decode.enterThreshold`
+    /// rather than through the semi-Markov decoder.
+    ///
+    /// Two properties survive because neither is an engine restriction: an
+    /// uncalibrated release still cannot produce an active block, and the
+    /// user's "Skip model-detected ads" setting still suppresses model-only
+    /// blocks. Scores, rules, and traces are still computed so the audit
+    /// trail explains what a gated policy *would* have rejected.
+    let passthrough: Bool
+
     struct SingleLine: Codable, Equatable, Sendable {
         let minSeconds: Double
         let requireOpenerAndCTA: Bool
@@ -312,7 +325,9 @@ struct AdEnginePolicy: Codable, Equatable, Sendable {
          modelCandidateProbabilityFloor: Double = 0.5,
          modelOnly: ModelOnly = ModelOnly(),
          longRange: LongRange = LongRange(),
-         brandStopwords: [String]) {
+         brandStopwords: [String],
+         passthrough: Bool = false) {
+        self.passthrough = passthrough
         self.policyVersion = policyVersion
         self.minBlockSeconds = minBlockSeconds
         self.minBlockSecondsAtEdge = minBlockSecondsAtEdge
@@ -349,6 +364,9 @@ struct AdEnginePolicy: Codable, Equatable, Sendable {
         self.modelOnly = try c.decodeIfPresent(ModelOnly.self, forKey: .modelOnly) ?? ModelOnly()
         self.longRange = try c.decodeIfPresent(LongRange.self, forKey: .longRange) ?? LongRange()
         self.brandStopwords = try c.decode([String].self, forKey: .brandStopwords)
+        // Absent means "gated", so an older or imported policy cannot acquire
+        // pass-through behaviour by omission.
+        self.passthrough = try c.decodeIfPresent(Bool.self, forKey: .passthrough) ?? false
         try validate()
     }
 

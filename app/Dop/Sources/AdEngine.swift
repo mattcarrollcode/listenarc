@@ -148,11 +148,20 @@ enum AdEngine {
             policy: policy,
             signals: signals)
 
-        let modelIntervals = decodeModelIntervals(
-            transcript: transcript,
-            modelProbabilities: model,
-            lineFeatures: lineFeatures,
-            policy: policy)
+        // Pass-through takes the model at its word: every line at or above the
+        // release's operating point is an ad line. The semi-Markov decoder is
+        // a structural prior that can drop such lines, so it is bypassed here
+        // rather than being asked to pass everything through.
+        let modelIntervals = policy.passthrough
+            ? thresholdedModelIntervals(
+                transcript: transcript,
+                modelProbabilities: model,
+                policy: policy)
+            : decodeModelIntervals(
+                transcript: transcript,
+                modelProbabilities: model,
+                lineFeatures: lineFeatures,
+                policy: policy)
         let lexicalIntervals = lexical.compactMap { block -> AdFusion.Interval? in
             guard validInterval(start: block.startSec, end: block.endSec) else { return nil }
             return AdFusion.Interval(start: block.startSec, end: block.endSec)
@@ -304,6 +313,12 @@ enum AdEngine {
                 rejectionReason = "policy:uncalibratedModelShadow"
             } else if !includesLexical && !shouldEmitModelOnly {
                 rejectionReason = "policy:modelOnlyDisabled"
+            } else if policy.passthrough {
+                // Everything the detector and the model found is tagged. The
+                // two checks above are kept deliberately: they are the release
+                // contract and a user setting, not engine filtering.
+                rejectionReason = nil
+                reasons.append("policy:passthrough")
             } else if rules.counterfactualVeto {
                 rejectionReason = "rule:counterfactualVeto"
             } else if rules.interrogativeVeto {
@@ -516,6 +531,46 @@ private extension AdEngine {
                 ctaProximityLogOdds: ctaLO,
                 totalLogOdds: total)
         }
+    }
+
+    /// Pass-through model decoding: a line is an ad line when its calibrated
+    /// probability reaches `decode.enterThreshold`, and contiguous ad lines
+    /// form one interval. No hysteresis, no line-gap merging, no duration
+    /// floor — those all drop coverage, which is exactly what pass-through
+    /// exists to avoid. Overlapping results are still unioned with the
+    /// lexical intervals so a region is tagged once rather than twice.
+    static func thresholdedModelIntervals(
+        transcript: [TranscriptSegment],
+        modelProbabilities: [Double],
+        policy: AdEnginePolicy
+    ) -> [AdFusion.Interval] {
+        let count = min(transcript.count, modelProbabilities.count)
+        guard count > 0 else { return [] }
+        let threshold = policy.decode.enterThreshold
+
+        var intervals = [AdFusion.Interval]()
+        var index = 0
+        while index < count {
+            guard validProbability(modelProbabilities[index]),
+                  modelProbabilities[index] >= threshold else {
+                index += 1
+                continue
+            }
+            let start = index
+            var end = index
+            index += 1
+            while index < count,
+                  validProbability(modelProbabilities[index]),
+                  modelProbabilities[index] >= threshold {
+                end = index
+                index += 1
+            }
+            if validInterval(start: transcript[start].start, end: transcript[end].end) {
+                intervals.append(AdFusion.Interval(start: transcript[start].start,
+                                                   end: transcript[end].end))
+            }
+        }
+        return intervals
     }
 
     static func decodeModelIntervals(
@@ -851,8 +906,11 @@ private extension AdEngine {
     ) -> [String] {
         var values = phrases
         values.append("prior:\(prior.name)")
-        values.append("decode:\(decoder.rawValue)")
-        if decoder == .semiCRF,
+        // In pass-through neither decoder ran, so naming one — or attributing
+        // a semi-Markov duration bin — would put a claim in the audit trail
+        // that nothing produced.
+        values.append("decode:\(policy.passthrough ? "passthrough" : decoder.rawValue)")
+        if !policy.passthrough, decoder == .semiCRF,
            let index = durationBinIndex(seconds: duration, policy: policy) {
             values.append("duration-bin:\(index)")
         }

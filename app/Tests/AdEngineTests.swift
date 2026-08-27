@@ -355,7 +355,11 @@ final class AdEngineTests: XCTestCase {
             $0.url(forResource: "engine-policy", withExtension: "json")
         }.first)
         let policy = try AdEnginePolicy.load(from: url)
-        XCTAssertEqual(policy.policyVersion, "engine-v1")
+        XCTAssertEqual(policy.policyVersion, "engine-v1-passthrough")
+        // The shipped policy tags everything the detector and the model find.
+        // The gated values below are retained so a policy import can turn
+        // filtering back on without also having to restate them.
+        XCTAssertTrue(policy.passthrough)
         XCTAssertEqual(policy.absoluteMinBlockSeconds, 4)
         XCTAssertEqual(policy.decode.mode, .semiCRF)
         XCTAssertEqual(policy.rules.entityRepetitionMinimum, 3)
@@ -420,9 +424,147 @@ final class AdEngineTests: XCTestCase {
         }
     }
 
+    // MARK: - Pass-through
+
+    /// Every gate that the gated policy applies must stop applying, and the
+    /// rejection reason must not merely change — the block has to be emitted.
+    func testPassthroughEmitsBlocksEveryGateWouldHaveRejected() {
+        let cases: [(name: String, lines: [TranscriptSegment], lexical: [AdDetector.Block])] = [
+            ("counterfactual",
+             [line(0, 20, "That would be sponsored by XYZ")],
+             [AdDetector.Block(startLine: 0, endLine: 0, startSec: 0, endSec: 20,
+                               openerHits: 1, ctaHits: 0, commercialHits: 0,
+                               evidence: ["sponsored by"])]),
+            ("interrogative",
+             [line(0, 20, "Is this sponsored by XYZ?")],
+             [AdDetector.Block(startLine: 0, endLine: 0, startSec: 0, endSec: 20,
+                               openerHits: 1, ctaHits: 0, commercialHits: 0,
+                               evidence: ["sponsored by"])]),
+            ("absoluteDuration",
+             [line(0, 1, "This episode is sponsored by XYZ.")],
+             [AdDetector.Block(startLine: 0, endLine: 0, startSec: 0, endSec: 1,
+                               openerHits: 1, ctaHits: 0, commercialHits: 0,
+                               evidence: ["sponsored by"])]),
+            ("singleLine",
+             [line(0, 6, "This episode is sponsored by XYZ.")],
+             [AdDetector.Block(startLine: 0, endLine: 0, startSec: 0, endSec: 6,
+                               openerHits: 1, ctaHits: 0, commercialHits: 0,
+                               evidence: ["sponsored by"])])
+        ]
+
+        for testCase in cases {
+            let gated = AdEngine.detect(
+                transcript: testCase.lines, episodeDuration: 100,
+                lexical: testCase.lexical, modelProbabilities: nil,
+                policy: policy())
+            XCTAssertTrue(gated.blocks.isEmpty,
+                          "\(testCase.name): expected the gated policy to reject this")
+
+            let open = AdEngine.detect(
+                transcript: testCase.lines, episodeDuration: 100,
+                lexical: testCase.lexical, modelProbabilities: nil,
+                policy: policy(passthrough: true))
+            XCTAssertEqual(open.blocks.count, 1, "\(testCase.name): not tagged")
+            XCTAssertTrue(open.rejected.isEmpty, "\(testCase.name): still rejected")
+            XCTAssertEqual(open.blocks.first?.source, .detector)
+            XCTAssertTrue(open.trace.first?.reasons.contains("policy:passthrough") ?? false)
+        }
+    }
+
+    /// A short model-only run is dropped by the safety floor the gated engine
+    /// calls non-negotiable, so it is the clearest proof the floors are gone.
+    func testPassthroughTagsAShortModelOnlyRunTheDurationFloorWouldReject() {
+        let lines = [
+            line(0, 5, "ordinary content line"),
+            line(5, 7, "buy this now"),
+            line(7, 12, "ordinary content line")
+        ]
+        let probabilities = [0.1, 0.99, 0.1]
+        let decode = AdEnginePolicy.Decode(mode: .hysteresis, enterThreshold: 0.88)
+
+        let gated = AdEngine.detect(
+            transcript: lines, episodeDuration: 600, lexical: [],
+            modelProbabilities: probabilities, policy: policy(decode: decode))
+        XCTAssertTrue(gated.blocks.isEmpty)
+        XCTAssertEqual(gated.rejected.first?.reason, "gate:absoluteDuration")
+
+        let open = AdEngine.detect(
+            transcript: lines, episodeDuration: 600, lexical: [],
+            modelProbabilities: probabilities,
+            policy: policy(decode: decode, passthrough: true))
+        XCTAssertEqual(open.blocks.count, 1)
+        XCTAssertTrue(open.rejected.isEmpty)
+        XCTAssertEqual(open.blocks.first?.source, .model)
+        XCTAssertEqual(open.blocks.first?.start, 5)
+        XCTAssertEqual(open.blocks.first?.end, 7)
+    }
+
+    /// Pass-through bypasses the model decoder entirely, so the decode mode
+    /// stops mattering: a line at or above the operating point is tagged at
+    /// face value whichever decoder the policy names.
+    func testPassthroughIgnoresTheDecodeMode() {
+        let lines = (0..<8).map { line(Double($0 * 5), Double($0 * 5 + 5), "ordinary content line") }
+        let probabilities = [0.0, 0.0, 0.95, 0.95, 0.0, 0.0, 0.0, 0.0]
+
+        func blocks(_ mode: AdEnginePolicy.Decode.Mode) -> [AdEngineResult.Block] {
+            AdEngine.detect(
+                transcript: lines, episodeDuration: 600, lexical: [],
+                modelProbabilities: probabilities,
+                policy: policy(decode: .init(mode: mode, enterThreshold: 0.88),
+                               passthrough: true)).blocks
+        }
+
+        XCTAssertEqual(blocks(.semiCRF), blocks(.hysteresis))
+        XCTAssertEqual(blocks(.semiCRF).count, 1)
+        XCTAssertEqual(blocks(.semiCRF).first?.start, 10)
+        XCTAssertEqual(blocks(.semiCRF).first?.end, 20)
+    }
+
+    /// The user's "Skip model-detected ads" setting is a preference, not an
+    /// engine gate, so pass-through must keep honouring it.
+    func testPassthroughStillHonoursTheModelOnlySetting() {
+        let lines = (0..<4).map { line(Double($0 * 5), Double($0 * 5 + 5), "ordinary content line") }
+        let result = AdEngine.detect(
+            transcript: lines, episodeDuration: 600, lexical: [],
+            modelProbabilities: [0.1, 0.99, 0.99, 0.1],
+            policy: policy(decode: .init(mode: .hysteresis, enterThreshold: 0.88),
+                           passthrough: true),
+            emitModelOnly: false)
+
+        XCTAssertTrue(result.blocks.isEmpty)
+        XCTAssertEqual(result.rejected.first?.reason, "policy:modelOnlyDisabled")
+    }
+
+    /// An uncalibrated release is a release-contract property, not a gate.
+    func testPassthroughStillWithholdsAnUncalibratedModel() {
+        let lines = (0..<4).map { line(Double($0 * 5), Double($0 * 5 + 5), "ordinary content line") }
+        let result = AdEngine.detect(
+            transcript: lines, episodeDuration: 600, lexical: [],
+            modelProbabilities: [0.1, 0.99, 0.99, 0.1],
+            policy: policy(decode: .init(mode: .hysteresis, enterThreshold: 0.88),
+                           passthrough: true),
+            modelIsCalibrated: false)
+
+        XCTAssertTrue(result.blocks.isEmpty)
+    }
+
+    /// Absence must mean "gated" so an older or imported policy cannot pick up
+    /// pass-through behaviour by omission.
+    func testPolicyWithoutThePassthroughKeyStaysGated() throws {
+        let encoded = try JSONEncoder().encode(policy(version: "no-key"))
+        var object = try XCTUnwrap(
+            JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+        object.removeValue(forKey: "passthrough")
+        let decoded = try JSONDecoder().decode(
+            AdEnginePolicy.self,
+            from: JSONSerialization.data(withJSONObject: object))
+        XCTAssertFalse(decoded.passthrough)
+    }
+
     private func policy(
         version: String = "test",
-        decode: AdEnginePolicy.Decode = .init(mode: .hysteresis)
+        decode: AdEnginePolicy.Decode = .init(mode: .hysteresis),
+        passthrough: Bool = false
     ) -> AdEnginePolicy {
         AdEnginePolicy(
             policyVersion: version,
@@ -452,7 +594,8 @@ final class AdEngineTests: XCTestCase {
             modelCandidateProbabilityFloor: 0.5,
             modelOnly: .init(emit: true, emitWhenUncalibrated: false),
             longRange: .init(),
-            brandStopwords: ["the", "a", "an", "is", "to", "our", "this", "show", "podcast"])
+            brandStopwords: ["the", "a", "an", "is", "to", "our", "this", "show", "podcast"],
+            passthrough: passthrough)
     }
 
     private func line(_ start: Double, _ end: Double, _ text: String) -> TranscriptSegment {

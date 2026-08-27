@@ -586,3 +586,58 @@ v4 is worse than v3 on recall, content loss, *and* false-alarm rate. v3 is the c
 - No developer paths in any shipped resource; bundled config ≤ 220 KB.
 - Reverting to v2 is one bundle swap, on a fixed atomic `installBundle`.
 - Post-launch, real-world false-alarm rate is compared against the 0.167 predicted by §10.4/§10.5. If it comes in materially worse, the lever is the operating point (§10.3), not a gate.
+
+---
+
+## 11. Pass-through engine — tag everything the detector and the model find
+
+**Decision: the shipped policy no longer filters.** `engine-policy.json` is now `engine-v1-passthrough` with `passthrough: true`. Every block the lexical detector produces and every model interval at or above the operating point is tagged.
+
+This is the same shape of trade as §10, one layer up: §10 turned the model on despite its gate, and this removes the engine's own gates on top of it. Recall goes up; the engine no longer withholds anything it thinks is wrong.
+
+### 11.1 What stopped applying
+
+Under `passthrough`, none of these can reject a candidate any more:
+
+| Gate | Was |
+|---|---|
+| `rule:counterfactualVeto` | "that *would be* sponsored by…" suppressed |
+| `rule:interrogativeVeto` | "is this sponsored by…?" suppressed |
+| `gate:absoluteDuration` | blocks under `absoluteMinBlockSeconds` (4 s) dropped |
+| `gate:singleLine` | a single line needed ≥ 12 s *and* both an opener and a CTA |
+| `gate:score` | model-only candidates below `acceptLogOdds` (1.0) dropped |
+| semi-Markov decoding | `decode.mode: semiCRF` re-shaped model runs with transition costs and a duration prior |
+
+Model lines now become intervals by plain thresholding at `decode.enterThreshold` (0.88 — the operating point pinned in §10.3): a line at or above it is an ad line, and contiguous ad lines form one interval. No hysteresis, no line-gap merging, no duration floor. `AdEngine.thresholdedModelIntervals` replaces `decodeModelIntervals` on this path, so the decode mode stops mattering — `testPassthroughIgnoresTheDecodeMode` pins that.
+
+### 11.2 What deliberately still applies
+
+Two things survive, because neither is engine filtering:
+
+1. **An uncalibrated release still cannot produce an active block.** That is the model release contract (§10.2), not a gate. In practice it is moot — `Pipeline` only computes probabilities for a calibrated adapter.
+2. **The user's `Skip model-detected ads` setting still suppresses model-only blocks.** It is a preference the Settings UI promises to honour.
+
+Lexical and model intervals are still unioned (`AdFusion.union`, `mergeGapSeconds: 1.0`). Merging never drops coverage — it stops one region being tagged twice with overlapping segments, which would make playback skip twice.
+
+Scores, rules, priors, and traces are all still computed. They no longer decide anything, but they keep the audit trail explaining what a gated policy *would* have rejected — visible in each block's evidence and in `result.trace`.
+
+### 11.3 Honesty of the audit trail
+
+Block evidence used to record `decode:semiCRF` plus a `duration-bin:N` drawn from the semi-Markov duration histogram. Under pass-through neither decoder runs, so both were claims nothing produced. Evidence now records `decode:passthrough` and omits the duration bin, and every accepted block carries a `policy:passthrough` reason.
+
+Provenance reads `engine-v1-passthrough+lexical-v3+model-v3`, so exported annotations say which engine policy produced them.
+
+### 11.4 Reversibility
+
+`passthrough` decodes as `false` when the key is absent, so no older or imported policy can acquire this behaviour by omission (`testPolicyWithoutThePassthroughKeyStaysGated`). Every gated value — `absoluteMinBlockSeconds`, `singleLine`, `acceptLogOdds`, `decode` — is still present and still validated in the shipped file, so turning filtering back on is one key, not a re-fit.
+
+### 11.5 Measured effect
+
+On the bundled 82-minute fixture (`SampleTranscriptLarge.json`, lexical-only, no model probabilities), gated and pass-through produce **identical output**: 4 blocks, 317.5 s, zero rejections. The gated engine was not filtering those blocks in the first place.
+
+That is worth knowing precisely because it bounds where this change bites: not on clean lexical spots, but on **model-only candidates and marginal lexical ones** — short blocks, single lines, counterfactual and interrogative phrasing, and anything the semi-CRF used to smooth away. Those are exactly the cases §10.5 predicted would be noisy. Expect the false-alarm rate to land above the 0.167 measured for the gated engine; that number was produced with these gates on (§10.4), so it no longer predicts app behaviour.
+
+### 11.6 Follow-up
+
+- Re-measure real-world false alarms against §10.5's table. The `engine-v1` numbers no longer apply.
+- If it comes in worse than intended, the levers in order are: the operating point (`decode.enterThreshold`), then `passthrough: false` to restore filtering wholesale. Both are one-line policy edits.
