@@ -14,13 +14,19 @@ entirely on device, using Apple's `SpeechAnalyzer` (Speech framework) and
 > outright**: precision 1.000, content-preservation 1.0000, 71% of ad audio removed,
 > 31 ms per episode. See ASSESSMENT.md.
 
-> **Round 2:** the benchmark now builds a dated Apple Podcasts top-100 snapshot,
+> **Round 2 (historical lexical-v2 result):** the benchmark now builds a dated Apple Podcasts top-100 snapshot,
 > downloads one latest episode per ranked show, runs the macOS transcription and
 > FoundationModels chapter pass, and scores the lexical parser separately. On
 > the four hand-labelled regression episodes, lexical v2 reaches **1.000 precision,
 > 1.000 recall, 1.0000 content preservation, and 13/13 blocks**; the chart corpus
 > reports publisher chapter coverage instead of pretending that missing metadata
 > is a model failure. See ASSESSMENT2.MD.
+
+> **Canonical lexical-v3:** `scripts/lexical_detector.py` is the current
+> model-free Python detector. See [`LEXICAL-V3.md`](LEXICAL-V3.md) for its
+> evidence design, exact acceptance gates, corpus caveats, and evaluator/golden
+> test commands. The standalone Swift golden executable now validates the
+> lexical-v3 port against its versioned Python fixture.
 
 ## Requirements
 
@@ -44,7 +50,7 @@ benchmarks/
   scripts/run_top100_analyze.sh    # manifest-driven chapters/ad analysis
   scripts/selftest.sh           # validate chunk/stitch math without the model
   scripts/verify_boundaries.py  # verify timestamps against the audio
-  scripts/lexical_detector.py   # model-free lexical v2 detector
+  scripts/lexical_detector.py   # canonical model-free lexical-v3 detector
   scripts/score.py              # precision/recall/content-preservation
   scripts/loo_lexical.py        # leave-one-episode-out validation of the baseline
   scripts/score_chapters.py     # model chapters vs publisher metadata

@@ -33,6 +33,8 @@ DEFAULT_MANIFEST = MODEL_ROOT / "data" / "manifests" / "episodes.json"
 DEFAULT_LABELS = MODEL_ROOT / "data" / "manifests" / "labels-v2.json"
 DEFAULT_NOVELTY = MODEL_ROOT / "data" / "manifests" / "novelty-v2.json"
 DEFAULT_EXPECTED_GOLD = REPOSITORY_ROOT / "benchmarks" / "golden" / "expected.json"
+DEFAULT_TOP100_LEXICAL = REPOSITORY_ROOT / "benchmarks" / "data" / "analysis" / "top100_lexical.json"
+DEFAULT_GOLD_LEXICAL = REPOSITORY_ROOT / "benchmarks" / "data" / "analysis" / "lexical_baseline.json"
 DEFAULT_OUTPUT = REPOSITORY_ROOT / "benchmarks" / "data" / "analysis" / "ad_engine_w7_replay.json"
 
 SWIFT_SOURCES = (
@@ -91,6 +93,8 @@ def _compile_and_run(
     *,
     policy: Path | None = None,
     probabilities: Path | None = None,
+    top100_lexical: Path | None = None,
+    gold_lexical: Path | None = None,
     split: str | None = None,
     model_calibrated: bool = False,
     emit_model_only: bool = False,
@@ -121,6 +125,10 @@ def _compile_and_run(
             run_command.extend(["--policy", str(policy)])
         if probabilities is not None:
             run_command.extend(["--probabilities", str(probabilities)])
+        if top100_lexical is not None:
+            run_command.extend(["--top100-lexical", str(top100_lexical)])
+        if gold_lexical is not None:
+            run_command.extend(["--gold-lexical", str(gold_lexical)])
         if split is not None:
             run_command.extend(["--split", split])
         if model_calibrated:
@@ -347,6 +355,14 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
     labels_path = (root / args.labels).resolve() if not Path(args.labels).is_absolute() else Path(args.labels)
     novelty_path = (root / args.novelty).resolve() if not Path(args.novelty).is_absolute() else Path(args.novelty)
     expected_path = (root / args.expected_gold).resolve() if not Path(args.expected_gold).is_absolute() else Path(args.expected_gold)
+    top100_lexical_path = (
+        (root / args.top100_lexical).resolve()
+        if not Path(args.top100_lexical).is_absolute() else Path(args.top100_lexical)
+    )
+    gold_lexical_path = (
+        (root / args.gold_lexical).resolve()
+        if not Path(args.gold_lexical).is_absolute() else Path(args.gold_lexical)
+    )
 
     probability_arg = args.probabilities
     split = args.split
@@ -405,6 +421,8 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
             raw_path,
             policy=policy_path,
             probabilities=probabilities_path,
+            top100_lexical=top100_lexical_path,
+            gold_lexical=gold_lexical_path,
             split=split,
             model_calibrated=model_calibrated,
             emit_model_only=emit_model_only,
@@ -598,6 +616,8 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
             "labels": str(labels_path),
             "novelty": str(novelty_path),
             "expectedGold": str(expected_path),
+            "top100Lexical": str(top100_lexical_path),
+            "goldLexical": str(gold_lexical_path),
             "policy": str(policy_path) if policy_path is not None else str(
                 root / "app/Dop/Resources/AdModel/engine-policy.json"),
             "episodes": len(by_slug),
@@ -643,6 +663,10 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--labels", default=str(DEFAULT_LABELS))
     parser.add_argument("--novelty", default=str(DEFAULT_NOVELTY))
     parser.add_argument("--expected-gold", default=str(DEFAULT_EXPECTED_GOLD))
+    parser.add_argument("--top100-lexical", default=str(DEFAULT_TOP100_LEXICAL),
+                        help="Top-100 lexical detector output consumed by the Swift engine")
+    parser.add_argument("--gold-lexical", default=str(DEFAULT_GOLD_LEXICAL),
+                        help="Gold-corpus lexical detector output consumed by the Swift engine")
     parser.add_argument("--policy", default=None,
                         help="Override engine policy JSON (benchmark/tuning only)")
     parser.add_argument("--output", default=None)

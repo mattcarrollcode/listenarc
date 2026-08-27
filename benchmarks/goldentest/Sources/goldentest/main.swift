@@ -1,8 +1,8 @@
 import Foundation
 
 // Golden test: the Swift port of lexical_detector.py must produce identical
-// blocks to the Python. plans/MVP.md §3 — a silent divergence would destroy
-// the measured precision and be invisible in the UI.
+// blocks to the Python. A silent divergence would destroy the measured
+// precision and be invisible in the UI.
 
 struct TranscriptSegment: Codable, Sendable, Hashable {
     var start: Double
@@ -21,7 +21,10 @@ let root = URL(fileURLWithPath: CommandLine.arguments.count > 1
                ? CommandLine.arguments[1]
                : FileManager.default.currentDirectoryPath)
 
-let expectedURL = root.appending(path: "expected.json")
+// `expected.json` is hand-labelled product ground truth and is also consumed
+// by the engine benchmark. Keep detector parity in its own versioned fixture
+// so conservative boundary trimming cannot rewrite the truth set.
+let expectedURL = root.appending(path: "lexical-v3-expected.json")
 guard let expectedData = try? Data(contentsOf: expectedURL),
       let expected = try? JSONDecoder().decode([String: [Expected]].self,
                                                from: expectedData) else {
