@@ -22,9 +22,21 @@ import OSLog
 enum BackgroundIdentifiers {
     static let processing = "app.listenarc.processing"
     static let refresh = "app.listenarc.refresh"
-    static let continuedWildcard = "app.listenarc.prepare.*"
     static let continuedPrefix = "app.listenarc.prepare."
     static let downloadSession = "app.listenarc.downloads"
+
+    /// Concrete continued-processing identifiers, one per concurrent pipeline
+    /// job. `BGTaskScheduler.register` **rejects a wildcard identifier** —
+    /// registering `app.listenarc.prepare.*` logs "Registration rejected; …
+    /// is not advertised in the application's Info.plist" and returns false,
+    /// even though `BGTaskSchedulerPermittedIdentifiers` advertises exactly
+    /// that wildcard. The plist wildcard only permits the concrete names
+    /// below; each one still has to be registered by name at launch.
+    ///
+    /// Two of them, matching `Pipeline.maxConcurrentJobs`, which bounds how
+    /// many preparations run at once. The count is written out rather than
+    /// read from `Pipeline`: that type is main-actor isolated and this is not.
+    static let continuedSlots: [String] = (0..<2).map { "\(continuedPrefix)\($0)" }
 }
 
 // MARK: - Background downloads
@@ -76,6 +88,31 @@ final class BackgroundDownloader: NSObject, URLSessionDownloadDelegate, @uncheck
         return dir
     }
 
+    /// GUIDs whose transfer was handed to the session and has not been seen
+    /// through to a delegate callback in this process.
+    ///
+    /// Persisted, because the whole point of a background session is that the
+    /// delivery can outlive us. It is what lets launch reconciliation ask
+    /// about the two episodes that were downloading instead of reading every
+    /// episode in the library.
+    private static let inFlightKey = "backgroundDownloadsInFlight"
+
+    static var inFlightGUIDs: [String] {
+        UserDefaults.standard.stringArray(forKey: inFlightKey) ?? []
+    }
+
+    static func markInFlight(_ guid: String) {
+        var guids = Set(inFlightGUIDs)
+        guard guids.insert(guid).inserted else { return }
+        UserDefaults.standard.set(guids.sorted(), forKey: inFlightKey)
+    }
+
+    static func clearInFlight(_ guid: String) {
+        var guids = Set(inFlightGUIDs)
+        guard guids.remove(guid) != nil else { return }
+        UserDefaults.standard.set(guids.sorted(), forKey: inFlightKey)
+    }
+
     static func fileName(for guid: String, url: URL) -> String {
         let ext = url.pathExtension.isEmpty ? "mp3" : url.pathExtension
         let digest = SHA256.hash(data: Data(guid.utf8))
@@ -113,6 +150,7 @@ final class BackgroundDownloader: NSObject, URLSessionDownloadDelegate, @uncheck
             lock.unlock()
             displaced?.resume(throwing: BackgroundDownloadError.superseded(guid))
 
+            Self.markInFlight(guid)
             if existing == nil {
                 let task = session.downloadTask(with: url)
                 task.taskDescription = guid
@@ -134,6 +172,7 @@ final class BackgroundDownloader: NSObject, URLSessionDownloadDelegate, @uncheck
             let existing = await self.session.allTasks.first {
                 $0.taskDescription == guid && $0.state == .running
             }
+            Self.markInFlight(guid)
             guard existing == nil else { return }
             let task = self.session.downloadTask(with: url)
             task.taskDescription = guid
@@ -146,6 +185,9 @@ final class BackgroundDownloader: NSObject, URLSessionDownloadDelegate, @uncheck
         let continuation = continuations.removeValue(forKey: guid)
         progressHandlers.removeValue(forKey: guid)
         lock.unlock()
+        // Seen through in this process, so the next launch has nothing to
+        // reconcile for it.
+        Self.clearInFlight(guid)
         continuation?.resume(with: result)
     }
 
@@ -330,11 +372,21 @@ enum BackgroundWork {
     private static var pipelineProvider: (() -> Pipeline?)?
     private static var contextProvider: (() -> ModelContext?)?
     private static var registered = false
+    private static var registeredContinuedSlots: [String] = []
     private static let logger = Logger(
         subsystem: Bundle.main.bundleIdentifier ?? "ListenArc",
         category: "BackgroundWork")
 
+    /// Which slot a continued-processing task belongs to. Persisted because a
+    /// continued task can outlive the process that submitted it, and the
+    /// identifier alone no longer names the episode.
+    private static let continuedSlotsKey = "continuedProcessingSlots"
+
     static var launchHandlersRegistered: Bool { registered }
+
+    /// The continued-processing identifiers this launch may submit. Empty
+    /// means the feature is unavailable and `prepareNow` simply skips it.
+    static var availableContinuedSlots: [String] { registeredContinuedSlots }
 
     /// SwiftUI constructs the app and store before UIApplication finishes
     /// launching. Capture providers here; the delegate registers the handlers.
@@ -362,13 +414,28 @@ enum BackgroundWork {
             guard let task = task as? BGAppRefreshTask else { return }
             Task { @MainActor in handleRefresh(task) }
         }
-        BGTaskScheduler.shared.register(
-            forTaskWithIdentifier: BackgroundIdentifiers.continuedWildcard, using: nil
-        ) { task in
-            guard let task = task as? BGContinuedProcessingTask else { return }
-            Task { @MainActor in handleContinuedProcessing(task) }
+        // Submitting an identifier with no registered launch handler raises
+        // NSInternalInconsistencyException from inside BGTaskScheduler, which
+        // Swift cannot catch — it terminates the app. Only slots that really
+        // registered are ever submitted.
+        registeredContinuedSlots = BackgroundIdentifiers.continuedSlots.filter { identifier in
+            BGTaskScheduler.shared.register(
+                forTaskWithIdentifier: identifier, using: nil
+            ) { task in
+                guard let task = task as? BGContinuedProcessingTask else { return }
+                Task { @MainActor in handleContinuedProcessing(task) }
+            }
         }
-        logger.info("Registered background launch handlers")
+        // Drop assignments for slots this build no longer registers, so a
+        // renamed or reduced pool cannot leave unreachable entries behind.
+        let live = Set(registeredContinuedSlots)
+        let assignments = continuedSlots().filter { live.contains($0.key) }
+        setContinuedSlots(assignments)
+
+        logger.info("""
+            Registered background launch handlers; \
+            continued slots: \(registeredContinuedSlots.count, privacy: .public)
+            """)
     }
 
     static func scheduleAll() {
@@ -431,9 +498,25 @@ enum BackgroundWork {
     }
 
     private static func submitContinuedProcessing(for episode: Episode) {
-        let suffix = SHA256.hash(data: Data(episode.guid.utf8))
-            .prefix(12).map { String(format: "%02x", $0) }.joined()
-        let identifier = BackgroundIdentifiers.continuedPrefix + suffix
+        // No registered slot means no submittable identifier. Skipping is the
+        // only safe option: BGTaskScheduler raises an uncatchable exception
+        // for an unregistered identifier rather than throwing.
+        guard !registeredContinuedSlots.isEmpty else { return }
+
+        var slots = continuedSlots()
+        // Reuse this episode's slot, else a free one, else the oldest. That
+        // last fallback matters: a slot whose task died with the process is
+        // never released, and without reuse two of those would wedge the
+        // feature permanently. Replacing a pending request is the documented
+        // behaviour for a repeated identifier, and the episode being displaced
+        // still has its BGProcessing successor and its foreground job.
+        let identifier = slots.first(where: { $0.value == episode.guid })?.key
+            ?? registeredContinuedSlots.first(where: { slots[$0] == nil })
+            ?? registeredContinuedSlots[0]
+
+        slots[identifier] = episode.guid
+        setContinuedSlots(slots)
+
         let request = BGContinuedProcessingTaskRequest(
             identifier: identifier,
             title: "Preparing episode",
@@ -442,9 +525,25 @@ enum BackgroundWork {
         do {
             try BGTaskScheduler.shared.submit(request)
         } catch {
+            releaseContinuedSlot(identifier)
             // Foreground pipeline work and its durable download still proceed.
             logger.debug("Continued processing unavailable: \(error.localizedDescription, privacy: .public)")
         }
+    }
+
+    private static func continuedSlots() -> [String: String] {
+        UserDefaults.standard.dictionary(forKey: continuedSlotsKey)
+            as? [String: String] ?? [:]
+    }
+
+    private static func setContinuedSlots(_ slots: [String: String]) {
+        UserDefaults.standard.set(slots, forKey: continuedSlotsKey)
+    }
+
+    private static func releaseContinuedSlot(_ identifier: String) {
+        var slots = continuedSlots()
+        guard slots.removeValue(forKey: identifier) != nil else { return }
+        setContinuedSlots(slots)
     }
 
     private static func handleProcessing(_ task: BGProcessingTask) {
@@ -546,6 +645,7 @@ enum BackgroundWork {
               let context = contextProvider?(),
               let episode = episode(forContinuedIdentifier: task.identifier,
                                     context: context) else {
+            releaseContinuedSlot(task.identifier)
             task.setTaskCompleted(success: false)
             return
         }
@@ -553,6 +653,7 @@ enum BackgroundWork {
         task.progress.totalUnitCount = 100
         if episode.processing == .ready {
             task.progress.completedUnitCount = 100
+            releaseContinuedSlot(task.identifier)
             BackgroundRunHistory.recordProcessing(
                 outcome: "Already prepared", episodes: 0)
             task.setTaskCompleted(success: true)
@@ -580,6 +681,7 @@ enum BackgroundWork {
         task.expirationHandler = { work.cancel() }
         Task { @MainActor in
             await work.value
+            releaseContinuedSlot(task.identifier)
             let success = !work.isCancelled && episode.processing == .ready
             BackgroundRunHistory.recordProcessing(
                 outcome: success ? "Continued task completed" : "Continued task expired",
@@ -591,13 +693,11 @@ enum BackgroundWork {
 
     private static func episode(forContinuedIdentifier identifier: String,
                                 context: ModelContext) -> Episode? {
-        guard identifier.hasPrefix(BackgroundIdentifiers.continuedPrefix) else { return nil }
-        let suffix = String(identifier.dropFirst(BackgroundIdentifiers.continuedPrefix.count))
-        let episodes = (try? context.fetch(FetchDescriptor<Episode>())) ?? []
-        return episodes.first { episode in
-            SHA256.hash(data: Data(episode.guid.utf8)).prefix(12)
-                .map { String(format: "%02x", $0) }.joined() == suffix
-        }
+        guard let guid = continuedSlots()[identifier] else { return nil }
+        var descriptor = FetchDescriptor<Episode>(
+            predicate: #Predicate { $0.guid == guid })
+        descriptor.fetchLimit = 1
+        return (try? context.fetch(descriptor))?.first
     }
 
     private static func logPendingRequests() {
@@ -610,7 +710,6 @@ enum BackgroundWork {
     /// Episodes that still need automated work, deduplicated across queue and
     /// per-podcast latest-N rules.
     static func pendingEpisodes(in context: ModelContext) -> [Episode] {
-        let all = (try? context.fetch(FetchDescriptor<Episode>())) ?? []
         let podcasts = (try? context.fetch(FetchDescriptor<Podcast>())) ?? []
         let autoPrepareQueued = UserDefaults.standard.bool(
             forKey: AppDefaults.autoPrepareQueuedEpisodesKey)
@@ -624,16 +723,32 @@ enum BackgroundWork {
 
         var episodesByGUID: [String: Episode] = [:]
         if autoPrepareQueued {
-            for episode in all where episode.addedToQueueAt != nil && eligible(episode) {
+            // The queue is a handful of rows; the episode table is the whole
+            // library. Ask for the queue.
+            let queued = FetchDescriptor<Episode>(
+                predicate: #Predicate { $0.addedToQueueAt != nil })
+            for episode in (try? context.fetch(queued)) ?? [] where eligible(episode) {
                 episodesByGUID[episode.guid] = episode
             }
         }
+        // `podcast.episodes` faults the show's entire back catalogue in order
+        // to keep two rows. Ask the store for the newest eligible episodes
+        // instead, with the same eligibility rule expressed as a predicate.
         for podcast in podcasts where podcast.preparesLatestCount > 0 {
-            let latest = podcast.episodes
+            let feedURL = podcast.feedURL
+            var descriptor = FetchDescriptor<Episode>(
+                predicate: #Predicate { $0.podcast?.feedURL == feedURL },
+                sortBy: [SortDescriptor(\.pubDate, order: .reverse)])
+            // Bounded window rather than the whole catalogue. Eligibility is
+            // still applied exactly, in memory; the only case this window
+            // misses is a show whose newest 20 episodes are all already
+            // prepared, played, or failed — where "prepare the latest N" has
+            // nothing left to do anyway.
+            descriptor.fetchLimit = max(20, podcast.preparesLatestCount * 5)
+            let latest = ((try? context.fetch(descriptor)) ?? [])
                 .filter { eligible($0) }
-                .sorted { $0.pubDate > $1.pubDate }
                 .prefix(podcast.preparesLatestCount)
-            for episode in latest where eligible(episode) {
+            for episode in latest {
                 episodesByGUID[episode.guid] = episode
             }
         }
@@ -656,14 +771,31 @@ enum BackgroundWork {
     /// file is findable without any bookkeeping surviving the process.
     static func reconcileDownloads(in context: ModelContext,
                                    pipeline: Pipeline? = nil) {
-        let all = (try? context.fetch(FetchDescriptor<Episode>())) ?? []
+        // Only a transfer this app actually started can deliver a file, so ask
+        // about those episodes rather than reading the library. The old form
+        // fetched every episode and probed the filesystem per row — 677 ms on
+        // a 6,000-episode library, and it ran twice on every foreground.
+        let guids = BackgroundDownloader.inFlightGUIDs
+        guard !guids.isEmpty else { return }
+
+        // One directory listing, not a `fileExists` probe per episode. The
+        // per-episode form also re-entered `audioDirectory`, which attempts a
+        // `createDirectory` every time.
+        let directory = BackgroundDownloader.audioDirectory
+        let present = Set(
+            (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? [])
+        guard !present.isEmpty else { return }
+
+        let descriptor = FetchDescriptor<Episode>(
+            predicate: #Predicate { guids.contains($0.guid) })
+        let candidates = (try? context.fetch(descriptor)) ?? []
         var changed = false
-        for episode in all where episode.localFileName == nil {
+        for episode in candidates where episode.localFileName == nil {
             guard let url = URL(string: episode.enclosureURL) else { continue }
             let name = BackgroundDownloader.fileName(for: episode.guid, url: url)
-            let path = BackgroundDownloader.audioDirectory.appending(path: name)
-            if FileManager.default.fileExists(atPath: path.path) {
+            if present.contains(name) {
                 episode.localFileName = name
+                BackgroundDownloader.clearInFlight(episode.guid)
                 changed = true
             }
         }

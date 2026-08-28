@@ -202,11 +202,20 @@ final class AppAuditFixTests: XCTestCase {
                        validators.lastModified)
     }
 
-    func testContinuedProcessingWildcardIsPermitted() throws {
+    /// The plist wildcard permits the concrete identifiers; it is not itself
+    /// registrable, so what has to hold is that every slot the app can submit
+    /// is covered by an entry.
+    func testEveryContinuedSlotIsPermittedByTheInfoPlist() throws {
         let identifiers = try XCTUnwrap(
             Bundle.main.object(forInfoDictionaryKey:
                 "BGTaskSchedulerPermittedIdentifiers") as? [String])
-        XCTAssertTrue(identifiers.contains(BackgroundIdentifiers.continuedWildcard))
+        for slot in BackgroundIdentifiers.continuedSlots {
+            let permitted = identifiers.contains { entry in
+                entry == slot || (entry.hasSuffix("*")
+                                  && slot.hasPrefix(String(entry.dropLast())))
+            }
+            XCTAssertTrue(permitted, "\(slot) is not advertised in Info.plist")
+        }
     }
 
     func testAppDelegateRegistersBackgroundHandlersDuringLaunch() {

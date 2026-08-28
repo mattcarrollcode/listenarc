@@ -50,24 +50,16 @@ struct ListenArcApp: App {
 
     var body: some Scene {
         WindowGroup {
-            if let container, let pipeline, let sharedContext {
+            if let container, let pipeline {
                 RootView()
                     .modelContainer(container)
                     .environment(pipeline)
-                    .task {
-                        BackgroundWork.reconcileDownloads(
-                            in: sharedContext, pipeline: pipeline)
-                    }
+                    // Reconciliation belongs to `RootView.catchUpForegroundWork`,
+                    // which already runs it on launch and on every activation and
+                    // then acts on the result. Doing it here as well meant every
+                    // foreground paid for the same library sweep twice.
                     .onChange(of: scenePhase) { _, phase in
-                        switch phase {
-                        case .background:
-                            BackgroundWork.scheduleAll()
-                        case .active:
-                            BackgroundWork.reconcileDownloads(
-                                in: sharedContext, pipeline: pipeline)
-                        default:
-                            break
-                        }
+                        if phase == .background { BackgroundWork.scheduleAll() }
                     }
             } else {
                 StoreUnavailableView(message: storeError ?? "Unknown store error")

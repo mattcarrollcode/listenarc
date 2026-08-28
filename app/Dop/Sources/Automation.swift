@@ -85,7 +85,12 @@ enum EpisodeAutomation {
     /// elapsed. Annotations intentionally remain as durable ground truth.
     static func cleanupPlayed(context: ModelContext, keeping currentGUID: String?,
                               pipeline: Pipeline? = nil) {
-        let episodes = (try? context.fetch(FetchDescriptor<Episode>())) ?? []
+        // Both passes below only ever act on an episode somebody has listened
+        // to. Unstarted episodes are the bulk of a library and reading them
+        // here was pure launch cost.
+        let started = FetchDescriptor<Episode>(
+            predicate: #Predicate { $0.isPlayed || $0.playPosition > 0 })
+        let episodes = (try? context.fetch(started)) ?? []
         let now = Date.now
         var changed = false
 

@@ -26,6 +26,7 @@ struct RootView: View {
     @State private var tab = UserDefaults.standard.integer(forKey: "startTab")
     @State private var sampleEpisode: Episode?
     @State private var refreshingStaleFeeds = false
+    @State private var lastSweepAt: Date?
 
     private var tabs: some View {
         TabView(selection: $tab) {
@@ -117,12 +118,24 @@ struct RootView: View {
         // discard — and a `rollback()` would throw away an in-flight episode's
         // unsaved transcript rather than adopting anything.
         BackgroundWork.reconcileDownloads(in: context, pipeline: pipeline)
+
+        // Reconciliation above runs on every activation — it is what makes a
+        // download that finished while we were away appear. The rest is
+        // housekeeping over the whole library, and nothing it reads changes
+        // second to second, so a quick app switch should not pay for it twice.
+        let now = Date.now
+        if let lastSweepAt, now.timeIntervalSince(lastSweepAt) < 60 { return }
+        lastSweepAt = now
+
         EpisodeAutomation.cleanupPlayed(context: context,
                                         keeping: player.current?.guid,
                                         pipeline: pipeline)
-        let allEpisodes = podcasts.flatMap(\.episodes)
-        EpisodeAutomation.prepareQueuedEpisodes(allEpisodes, app: app, pipeline: pipeline)
-        for episode in BackgroundWork.pendingEpisodes(in: context) {
+        // `pendingEpisodes` already answers "what needs work", queue rules
+        // included. Faulting `podcasts.flatMap(\.episodes)` in first pulled the
+        // entire library into memory to compute a subset of the same answer.
+        let pending = BackgroundWork.pendingEpisodes(in: context)
+        EpisodeAutomation.prepareQueuedEpisodes(pending, app: app, pipeline: pipeline)
+        for episode in pending {
             pipeline.process(episode)
         }
         refreshStaleFeedsIfNeeded()

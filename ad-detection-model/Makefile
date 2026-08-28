@@ -10,7 +10,7 @@ PY := $(UV) run --offline python
 	v3-corpus v3-corpus-validate v3-manifest v3-engine-prepare v3-b0 \
 	train-v3 calibrate-v3 eval-v3 final-report-v3 release-v3 \
 	train-v4 export-v4 parity-v4 bench-v4 eval-v4-shared release-v4 validate-release-v4 \
-	benchmark-sponsorblock-models test clean
+	benchmark-sponsorblock-models matrix test clean
 
 sync:
 	$(UV) sync
@@ -212,6 +212,10 @@ validate-release-v4:
 
 benchmark-sponsorblock-models:
 	$(PY) -m admodel.sponsorblock_benchmark --project-root $(ROOT)
+
+matrix:
+	PYTHONDONTWRITEBYTECODE=1 $(PY) ../benchmarks/matrix/run_matrix.py all --device "$${ADM_DEVICE:-mps}"
+	PYTHONDONTWRITEBYTECODE=1 $(PY) -m pytest ../benchmarks/matrix/test_matrix.py
 
 test:
 	$(PY) -m pytest
