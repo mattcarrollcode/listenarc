@@ -195,6 +195,8 @@ actor AdModelStore {
     /// intentionally kept outside the app bundle. engine-policy.json is
     /// optional so older releases continue to install, but is copied when a
     /// release supplies one.
+    // Intentionally retained without a Settings button: tests and the
+    // documented bad-release recovery path install replacement bundles here.
     func installBundle(from sourceDirectory: URL) throws {
         let requiredNames = ["AdClassifier.mlpackage", "config.json", "tokenizer"]
         let optionalNames = ["engine-policy.json"]

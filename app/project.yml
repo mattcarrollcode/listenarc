@@ -53,6 +53,7 @@ targets:
         BGTaskSchedulerPermittedIdentifiers:
           - app.listenarc.processing
           - app.listenarc.refresh
+          - app.listenarc.prepare.*
         NSAppTransportSecurity:
           # Podcast RSS feeds, artwork, and enclosure downloads all run through
           # URLSession against arbitrary publisher hosts, and some of those are

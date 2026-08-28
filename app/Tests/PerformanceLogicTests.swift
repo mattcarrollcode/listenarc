@@ -145,6 +145,19 @@ final class PerformanceLogicTests: XCTestCase {
         XCTAssertTrue(admission.waiting.isEmpty)
     }
 
+    func testPipelineAdmissionCancellationRemovesWorkAndPromotes() {
+        var admission = PipelineAdmission()
+        XCTAssertEqual(admission.admit("a", capacity: 1), .started)
+        XCTAssertEqual(admission.admit("b", capacity: 1), .queued(position: 1))
+        XCTAssertEqual(admission.admit("c", capacity: 1), .queued(position: 2))
+
+        XCTAssertNil(admission.cancel("c", capacity: 1))
+        XCTAssertEqual(admission.waiting, ["b"])
+        XCTAssertEqual(admission.cancel("a", capacity: 1), "b")
+        XCTAssertEqual(admission.running, Set(["b"]))
+        XCTAssertTrue(admission.waiting.isEmpty)
+    }
+
     private func makeEpisode() -> Episode {
         Episode(
             guid: UUID().uuidString,

@@ -201,16 +201,77 @@ final class FeedParser: NSObject, XMLParserDelegate {
     }
 }
 
+struct FeedValidators: Sendable, Equatable {
+    var eTag: String?
+    var lastModified: String?
+}
+
+enum FeedFetchResult: Sendable {
+    case modified(ParsedFeed, FeedValidators)
+    case notModified(FeedValidators)
+}
+
 enum FeedService {
-    static func fetch(_ urlString: String) async throws -> ParsedFeed? {
-        guard let url = URL(string: urlString) else { return nil }
+    /// Compatibility entry point for search, OPML import, and explicit pulls.
+    static func fetch(_ urlString: String,
+                      session: URLSession = .shared,
+                      timeout: TimeInterval = 10) async throws -> ParsedFeed? {
+        switch try await fetch(urlString, validators: .init(), session: session,
+                               timeout: timeout) {
+        case .modified(let feed, _): return feed
+        case .notModified: return nil
+        }
+    }
+
+    /// Fetch a feed using the publisher's cache validators. A 304 deliberately
+    /// skips XML parsing and all SwiftData writes; this is the main battery and
+    /// publisher-bandwidth lever for periodic refreshes.
+    static func fetch(_ urlString: String,
+                      validators: FeedValidators,
+                      session: URLSession = .shared,
+                      timeout: TimeInterval = 10) async throws -> FeedFetchResult {
+        guard let url = URL(string: urlString) else { throw URLError(.badURL) }
         var request = URLRequest(url: url)
-        request.timeoutInterval = 20
+        request.timeoutInterval = max(1, timeout)
         request.setValue("ListenArc/1.0 (podcast app; https://listenarc.app)",
                          forHTTPHeaderField: "User-Agent")
-        let (data, _) = try await URLSession.shared.data(for: request)
-        return FeedParser.parse(data)
+        if let eTag = validators.eTag {
+            request.setValue(eTag, forHTTPHeaderField: "If-None-Match")
+        }
+        if let lastModified = validators.lastModified {
+            request.setValue(lastModified, forHTTPHeaderField: "If-Modified-Since")
+        }
+
+        let (data, response) = try await session.data(for: request)
+        guard let http = response as? HTTPURLResponse else {
+            throw URLError(.badServerResponse)
+        }
+        let responseValidators = FeedValidators(
+            eTag: http.value(forHTTPHeaderField: "ETag"),
+            lastModified: http.value(forHTTPHeaderField: "Last-Modified"))
+        if http.statusCode == 304 {
+            return .notModified(FeedValidators(
+                eTag: responseValidators.eTag ?? validators.eTag,
+                lastModified: responseValidators.lastModified
+                    ?? validators.lastModified))
+        }
+        guard (200..<300).contains(http.statusCode) else {
+            throw URLError(.badServerResponse)
+        }
+        let parsed = await Task.detached(priority: .utility) {
+            FeedParser.parse(data)
+        }.value
+        guard let parsed else {
+            throw FeedServiceError.invalidFeed
+        }
+        return .modified(parsed, responseValidators)
     }
+}
+
+enum FeedServiceError: LocalizedError {
+    case invalidFeed
+
+    var errorDescription: String? { "The server response was not a podcast feed." }
 }
 
 // MARK: - Downloads

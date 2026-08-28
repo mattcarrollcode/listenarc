@@ -3,6 +3,7 @@ import BackgroundTasks
 import CryptoKit
 import SwiftData
 import UIKit
+import OSLog
 
 /// Background downloads and background processing.
 ///
@@ -21,6 +22,8 @@ import UIKit
 enum BackgroundIdentifiers {
     static let processing = "app.listenarc.processing"
     static let refresh = "app.listenarc.refresh"
+    static let continuedWildcard = "app.listenarc.prepare.*"
+    static let continuedPrefix = "app.listenarc.prepare."
     static let downloadSession = "app.listenarc.downloads"
 }
 
@@ -56,9 +59,14 @@ final class BackgroundDownloader: NSObject, URLSessionDownloadDelegate, @uncheck
     private lazy var session: URLSession = {
         let config = URLSessionConfiguration.background(
             withIdentifier: BackgroundIdentifiers.downloadSession)
-        config.isDiscretionary = false
+        // Podcast publishing cadence is measured in hours, not seconds. Let
+        // the system batch durable transfers into favorable network/power
+        // windows instead of racing every enclosure onto the radio.
+        config.isDiscretionary = true
         config.sessionSendsLaunchEvents = true
         config.allowsCellularAccess = true
+        config.allowsExpensiveNetworkAccess = false
+        config.allowsConstrainedNetworkAccess = false
         return URLSession(configuration: config, delegate: self, delegateQueue: nil)
     }()
 
@@ -198,20 +206,149 @@ enum BackgroundDownloadError: LocalizedError, Sendable {
     }
 }
 
+/// A short UIApplication grace assertion for one checkpointed pipeline stage.
+/// This is measured in seconds, not minutes; BGProcessing/continued processing
+/// remain the mechanisms for sustained work.
+@MainActor
+func withBackgroundStage<T: Sendable>(
+    _ name: String,
+    operation: @escaping @MainActor () async throws -> T
+) async rethrows -> T {
+    let stage = Task { @MainActor in try await operation() }
+    let identifier = UIApplication.shared.beginBackgroundTask(
+        withName: "ListenArc.\(name)") {
+            // Expiration asks the current stage to stop at its next supported
+            // cancellation point; already-persisted prior stages remain valid.
+            stage.cancel()
+        }
+    defer {
+        if identifier != .invalid {
+            UIApplication.shared.endBackgroundTask(identifier)
+        }
+    }
+    return try await withTaskCancellationHandler {
+        try await stage.value
+    } onCancel: {
+        stage.cancel()
+    }
+}
+
+// MARK: - Feed refresh and run history
+
+enum BackgroundRunHistory {
+    static let refreshDateKey = "lastBackgroundRefreshAt"
+    static let refreshOutcomeKey = "lastBackgroundRefreshOutcome"
+    static let refreshCountKey = "lastBackgroundRefreshFeedCount"
+    static let processingDateKey = "lastBackgroundProcessingAt"
+    static let processingOutcomeKey = "lastBackgroundProcessingOutcome"
+    static let processingCountKey = "lastBackgroundProcessingEpisodeCount"
+
+    static func recordRefresh(outcome: String, feeds: Int,
+                              defaults: UserDefaults = .standard) {
+        defaults.set(Date.now, forKey: refreshDateKey)
+        defaults.set(outcome, forKey: refreshOutcomeKey)
+        defaults.set(feeds, forKey: refreshCountKey)
+    }
+
+    static func recordProcessing(outcome: String, episodes: Int,
+                                 defaults: UserDefaults = .standard) {
+        defaults.set(Date.now, forKey: processingDateKey)
+        defaults.set(outcome, forKey: processingOutcomeKey)
+        defaults.set(episodes, forKey: processingCountKey)
+    }
+}
+
+struct BackgroundRefreshPass {
+    static let budget: TimeInterval = 20
+    static let cursorKey = "backgroundRefreshCursor"
+
+    static func hasTimeRemaining(startedAt: Date, now: Date = .now,
+                                 budget: TimeInterval = budget) -> Bool {
+        now.timeIntervalSince(startedAt) < budget
+    }
+
+    static func ordered(_ podcasts: [Podcast],
+                        defaults: UserDefaults = .standard) -> [Podcast] {
+        let staleFirst = podcasts.sorted {
+            ($0.lastRefreshedAt ?? .distantPast) < ($1.lastRefreshedAt ?? .distantPast)
+        }
+        guard staleFirst.count > 1,
+              let cursor = defaults.string(forKey: cursorKey),
+              let index = staleFirst.firstIndex(where: { $0.feedURL == cursor }) else {
+            return staleFirst
+        }
+        let next = staleFirst.index(after: index)
+        return Array(staleFirst[next...]) + Array(staleFirst[..<next])
+    }
+
+    static func markAttempt(_ podcast: Podcast,
+                            defaults: UserDefaults = .standard) {
+        defaults.set(podcast.feedURL, forKey: cursorKey)
+    }
+}
+
+@MainActor
+enum FeedRefresh {
+    /// Returns true for both a parsed 2xx response and a cache-validating 304.
+    @discardableResult
+    static func refresh(_ podcast: Podcast, context: ModelContext,
+                        app: AppModel? = nil, pipeline: Pipeline? = nil,
+                        timeout: TimeInterval = 10) async -> Bool {
+        let validators = FeedValidators(eTag: podcast.feedETag,
+                                        lastModified: podcast.feedLastModified)
+        do {
+            let result = try await FeedService.fetch(
+                podcast.feedURL, validators: validators, timeout: timeout)
+            switch result {
+            case .notModified(let returned):
+                podcast.feedETag = returned.eTag
+                podcast.feedLastModified = returned.lastModified
+                podcast.lastRefreshedAt = .now
+                Persistence.save(context, operation: "Validate podcast feed",
+                                 pipeline: pipeline)
+            case .modified(let parsed, let returned):
+                guard !parsed.items.isEmpty,
+                      let refreshed = addPodcast(
+                        feed: podcast.feedURL, parsed: parsed, context: context,
+                        app: app, pipeline: pipeline) else { return false }
+                refreshed.feedETag = returned.eTag
+                refreshed.feedLastModified = returned.lastModified
+                Persistence.save(context, operation: "Save feed validators",
+                                 pipeline: pipeline)
+            }
+            return true
+        } catch {
+            return false
+        }
+    }
+}
+
 // MARK: - Background processing
 
 @MainActor
 enum BackgroundWork {
     private static var pipelineProvider: (() -> Pipeline?)?
     private static var contextProvider: (() -> ModelContext?)?
+    private static var registered = false
+    private static let logger = Logger(
+        subsystem: Bundle.main.bundleIdentifier ?? "ListenArc",
+        category: "BackgroundWork")
 
-    /// Must be called before the app finishes launching — `BGTaskScheduler`
-    /// refuses registrations made later, and the identifiers must match
-    /// `BGTaskSchedulerPermittedIdentifiers` in Info.plist exactly.
-    static func register(pipeline: @escaping () -> Pipeline?,
-                         context: @escaping () -> ModelContext?) {
+    static var launchHandlersRegistered: Bool { registered }
+
+    /// SwiftUI constructs the app and store before UIApplication finishes
+    /// launching. Capture providers here; the delegate registers the handlers.
+    static func configure(pipeline: @escaping () -> Pipeline?,
+                          context: @escaping () -> ModelContext?) {
         pipelineProvider = pipeline
         contextProvider = context
+    }
+
+    /// Called only from AppDelegate.didFinishLaunching. All launch handlers
+    /// must exist before that method returns, including on a background relaunch.
+    static func registerLaunchHandlers() {
+        guard !registered else { return }
+        registered = true
 
         BGTaskScheduler.shared.register(
             forTaskWithIdentifier: BackgroundIdentifiers.processing, using: nil
@@ -219,74 +356,113 @@ enum BackgroundWork {
             guard let task = task as? BGProcessingTask else { return }
             Task { @MainActor in handleProcessing(task) }
         }
-
         BGTaskScheduler.shared.register(
             forTaskWithIdentifier: BackgroundIdentifiers.refresh, using: nil
         ) { task in
             guard let task = task as? BGAppRefreshTask else { return }
             Task { @MainActor in handleRefresh(task) }
         }
+        BGTaskScheduler.shared.register(
+            forTaskWithIdentifier: BackgroundIdentifiers.continuedWildcard, using: nil
+        ) { task in
+            guard let task = task as? BGContinuedProcessingTask else { return }
+            Task { @MainActor in handleContinuedProcessing(task) }
+        }
+        logger.info("Registered background launch handlers")
     }
 
     static func scheduleAll() {
         schedule(processing: true)
         schedule(processing: false)
+        logPendingRequests()
     }
 
     private static func schedule(processing: Bool) {
         do {
             if processing {
-                try submitProcessing(earliestBeginDate: Date(timeIntervalSinceNow: 15 * 60))
+                // Podcasts change over hours, not minutes. Let the system pick
+                // the useful idle window instead of creating needless wakeups.
+                try submitProcessing(earliestBeginDate: Date(timeIntervalSinceNow: 3 * 60 * 60))
             } else {
                 let request = BGAppRefreshTaskRequest(
                     identifier: BackgroundIdentifiers.refresh)
-                request.earliestBeginDate = Date(timeIntervalSinceNow: 60 * 60)
+                request.earliestBeginDate = Date(timeIntervalSinceNow: 3 * 60 * 60)
                 try BGTaskScheduler.shared.submit(request)
             }
         } catch {
-            // Submission fails on Simulator and when the user has disabled
-            // Background App Refresh. Neither is worth surfacing.
+            logger.debug("Background submission unavailable: \(error.localizedDescription, privacy: .public)")
         }
+    }
+
+    static func submitProcessingSoon() {
+        try? submitProcessing(earliestBeginDate: nil)
     }
 
     private static func submitProcessing(earliestBeginDate: Date?) throws {
         let request = BGProcessingTaskRequest(identifier: BackgroundIdentifiers.processing)
         request.requiresNetworkConnectivity = true
-        // Transcription is sustained ANE/CPU work. Asking for external power
-        // keeps it off the user's battery and makes iOS far more willing to
-        // run it for long enough to matter.
-        request.requiresExternalPower = true
+        request.requiresExternalPower = UserDefaults.standard.bool(
+            forKey: AppDefaults.prepareOnlyWhileChargingKey)
         request.earliestBeginDate = earliestBeginDate
         try BGTaskScheduler.shared.submit(request)
     }
 
+    /// Direct user actions get an immediate system-owned task and progress UI.
+    /// Durable downloading is also started up front, so even a rejected request
+    /// still survives ordinary app suspension.
+    static func prepareNow(_ episode: Episode, pipeline: Pipeline) {
+        BackgroundDownloader.shared.start(guid: episode.guid,
+                                          from: episode.enclosureURL)
+        submitContinuedProcessing(for: episode)
+        pipeline.process(episode)
+    }
+
+    private static func submitContinuedProcessing(for episode: Episode) {
+        let suffix = SHA256.hash(data: Data(episode.guid.utf8))
+            .prefix(12).map { String(format: "%02x", $0) }.joined()
+        let identifier = BackgroundIdentifiers.continuedPrefix + suffix
+        let request = BGContinuedProcessingTaskRequest(
+            identifier: identifier,
+            title: "Preparing episode",
+            subtitle: episode.title)
+        request.strategy = .queue
+        do {
+            try BGTaskScheduler.shared.submit(request)
+        } catch {
+            // Foreground pipeline work and its durable download still proceed.
+            logger.debug("Continued processing unavailable: \(error.localizedDescription, privacy: .public)")
+        }
+    }
+
     private static func handleProcessing(_ task: BGProcessingTask) {
-        schedule(processing: true)   // always leave a successor queued
+        schedule(processing: true)
 
         guard let pipeline = pipelineProvider?(),
               let context = contextProvider?() else {
+            BackgroundRunHistory.recordProcessing(outcome: "Unavailable", episodes: 0)
             task.setTaskCompleted(success: false)
             return
         }
 
         let work = Task { @MainActor in
-            let pending = pendingEpisodes(in: context)
-            for episode in pending {
+            var advanced = 0
+            for episode in pendingEpisodes(in: context) {
                 if Task.isCancelled { break }
+                let before = episode.processing
                 await pipeline.processAndWait(episode)
+                if episode.processing != before { advanced += 1 }
             }
+            return advanced
         }
-
-        task.expirationHandler = {
-            // iOS is reclaiming the time slice. Cancel rather than be killed:
-            // every stage checkpoints, so the next run resumes rather than
-            // starting over.
-            work.cancel()
-        }
+        task.expirationHandler = { work.cancel() }
 
         Task { @MainActor in
-            _ = await work.result
-            task.setTaskCompleted(success: !work.isCancelled)
+            let advanced = await work.value
+            let success = !work.isCancelled
+            let outcome = success ? "Completed" : "Expired"
+            BackgroundRunHistory.recordProcessing(outcome: outcome, episodes: advanced)
+            logger.info("Processing run \(outcome, privacy: .public); advanced \(advanced) episodes")
+            task.setTaskCompleted(success: success)
         }
     }
 
@@ -294,43 +470,123 @@ enum BackgroundWork {
         schedule(processing: false)
 
         guard let context = contextProvider?() else {
+            BackgroundRunHistory.recordRefresh(outcome: "Unavailable", feeds: 0)
             task.setTaskCompleted(success: false)
             return
         }
 
         let work = Task { @MainActor in
+            let startedAt = Date.now
             let podcasts = (try? context.fetch(FetchDescriptor<Podcast>())) ?? []
-            let ordered = podcasts.sorted {
-                ($0.lastRefreshedAt ?? .distantPast) < ($1.lastRefreshedAt ?? .distantPast)
-            }
+            let ordered = BackgroundRefreshPass.ordered(podcasts)
             let pipeline = pipelineProvider?()
             let app = AppModel()
+            var refreshed = 0
+            var attempted = 0
+
             for podcast in ordered {
-                if Task.isCancelled { break }
-                guard let parsed = await fetchFeedWithTimeout(podcast.feedURL),
-                      !parsed.items.isEmpty else { continue }
-                addPodcast(feed: podcast.feedURL, parsed: parsed, context: context,
-                           app: app, pipeline: pipeline)
+                guard !Task.isCancelled,
+                      BackgroundRefreshPass.hasTimeRemaining(startedAt: startedAt) else {
+                    break
+                }
+                let remaining = max(1, BackgroundRefreshPass.budget
+                                    - Date.now.timeIntervalSince(startedAt))
+                attempted += 1
+                BackgroundRefreshPass.markAttempt(podcast)
+                if await FeedRefresh.refresh(
+                    podcast, context: context, app: app, pipeline: pipeline,
+                    timeout: min(10, remaining)) {
+                    refreshed += 1
+                }
             }
-
-            EpisodeAutomation.cleanupPlayed(context: context, keeping: nil,
-                                             pipeline: pipeline)
-            reconcileDownloads(in: context, pipeline: pipeline)
-            let pending = pendingEpisodes(in: context)
-            for episode in pending where !episode.isDownloaded {
-                BackgroundDownloader.shared.start(guid: episode.guid,
-                                                  from: episode.enclosureURL)
-            }
-            if !pending.isEmpty {
-                try? submitProcessing(earliestBeginDate: nil)
-            }
+            return (refreshed: refreshed, attempted: attempted,
+                    partial: attempted < ordered.count)
         }
-
         task.expirationHandler = { work.cancel() }
 
         Task { @MainActor in
-            _ = await work.result
+            let result = await work.value
+            let outcome: String
+            if work.isCancelled {
+                outcome = "Expired after \(result.attempted)"
+            } else if result.partial {
+                outcome = "Partial pass"
+            } else {
+                outcome = "Completed"
+            }
+            BackgroundRunHistory.recordRefresh(outcome: outcome,
+                                               feeds: result.refreshed)
+            logger.info("Refresh run \(outcome, privacy: .public); refreshed \(result.refreshed) feeds")
+            // A bounded partial pass is intentional success. The persisted
+            // cursor gives the next launch a fair continuation point.
             task.setTaskCompleted(success: !work.isCancelled)
+            submitProcessingSoon()
+        }
+    }
+
+    private static func handleContinuedProcessing(_ task: BGContinuedProcessingTask) {
+        guard let pipeline = pipelineProvider?(),
+              let context = contextProvider?(),
+              let episode = episode(forContinuedIdentifier: task.identifier,
+                                    context: context) else {
+            task.setTaskCompleted(success: false)
+            return
+        }
+
+        task.progress.totalUnitCount = 100
+        if episode.processing == .ready {
+            task.progress.completedUnitCount = 100
+            BackgroundRunHistory.recordProcessing(
+                outcome: "Already prepared", episodes: 0)
+            task.setTaskCompleted(success: true)
+            return
+        }
+        task.progress.completedUnitCount = 0
+        let work = Task { @MainActor in
+            let reporter = Task { @MainActor in
+                while !Task.isCancelled {
+                    let value = pipeline.progress(for: episode.guid)?.value
+                        ?? Pipeline.forecast(for: episode)
+                    let fractions = [value.download.fraction,
+                                     value.transcribe.fraction,
+                                     value.analyze.fraction]
+                    let completed = Int64((fractions.reduce(0, +) / 3 * 100).rounded())
+                    task.progress.completedUnitCount = min(99, max(0, completed))
+                    task.updateTitle("Preparing episode", subtitle: value.currentLabel)
+                    try? await Task.sleep(for: .milliseconds(500))
+                }
+            }
+            await pipeline.processAndWait(episode)
+            reporter.cancel()
+            task.progress.completedUnitCount = episode.processing == .ready ? 100 : 99
+        }
+        task.expirationHandler = { work.cancel() }
+        Task { @MainActor in
+            await work.value
+            let success = !work.isCancelled && episode.processing == .ready
+            BackgroundRunHistory.recordProcessing(
+                outcome: success ? "Continued task completed" : "Continued task expired",
+                episodes: success ? 1 : 0)
+            logger.info("Continued processing finished; success=\(success)")
+            task.setTaskCompleted(success: success)
+        }
+    }
+
+    private static func episode(forContinuedIdentifier identifier: String,
+                                context: ModelContext) -> Episode? {
+        guard identifier.hasPrefix(BackgroundIdentifiers.continuedPrefix) else { return nil }
+        let suffix = String(identifier.dropFirst(BackgroundIdentifiers.continuedPrefix.count))
+        let episodes = (try? context.fetch(FetchDescriptor<Episode>())) ?? []
+        return episodes.first { episode in
+            SHA256.hash(data: Data(episode.guid.utf8)).prefix(12)
+                .map { String(format: "%02x", $0) }.joined() == suffix
+        }
+    }
+
+    private static func logPendingRequests() {
+        let log = logger
+        BGTaskScheduler.shared.getPendingTaskRequests { requests in
+            log.debug("Pending background requests: \(requests.map(\.identifier).joined(separator: ", "), privacy: .public)")
         }
     }
 
@@ -340,7 +596,7 @@ enum BackgroundWork {
         let all = (try? context.fetch(FetchDescriptor<Episode>())) ?? []
         let podcasts = (try? context.fetch(FetchDescriptor<Podcast>())) ?? []
         let autoPrepareQueued = UserDefaults.standard.bool(
-            forKey: "autoPrepareQueuedEpisodes")
+            forKey: AppDefaults.autoPrepareQueuedEpisodesKey)
 
         func eligible(_ episode: Episode) -> Bool {
             episode.processing != .ready &&
@@ -378,21 +634,6 @@ enum BackgroundWork {
         }
     }
 
-    private static func fetchFeedWithTimeout(_ url: String) async -> ParsedFeed? {
-        await withTaskGroup(of: ParsedFeed?.self) { group in
-            group.addTask {
-                (try? await FeedService.fetch(url)) ?? nil
-            }
-            group.addTask {
-                try? await Task.sleep(for: .seconds(10))
-                return nil
-            }
-            let result = await group.next() ?? nil
-            group.cancelAll()
-            return result
-        }
-    }
-
     /// Re-attach audio that a background download delivered while the app was
     /// suspended or terminated. The filename is derived from the GUID, so the
     /// file is findable without any bookkeeping surviving the process.
@@ -423,10 +664,18 @@ private final class UncheckedBox<T>: @unchecked Sendable {
     init(_ value: T) { self.value = value }
 }
 
-/// Exists solely to receive `handleEventsForBackgroundURLSession`, which has no
-/// SwiftUI equivalent. Without it, iOS relaunches the app to deliver finished
-/// downloads and never gets told we are done, which counts against us.
+/// Owns launch-time background registration and URL-session event delivery.
 final class AppDelegate: NSObject, UIApplicationDelegate {
+    func application(_ application: UIApplication,
+                     didFinishLaunchingWithOptions launchOptions:
+                        [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        // This delegate callback is the last safe registration point. A SwiftUI
+        // view task is too late and might never run on a background relaunch.
+        BackgroundWork.registerLaunchHandlers()
+        BackgroundDownloader.shared.activate()
+        return true
+    }
+
     func application(_ application: UIApplication,
                      handleEventsForBackgroundURLSession identifier: String,
                      completionHandler: @escaping () -> Void) {

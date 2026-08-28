@@ -52,9 +52,8 @@ struct LibraryView: View {
 
     private func refreshAll() async {
         for podcast in podcasts {
-            guard let parsed = try? await FeedService.fetch(podcast.feedURL) else { continue }
-            addPodcast(feed: podcast.feedURL, parsed: parsed, context: context,
-                       app: app, pipeline: pipeline)
+            _ = await FeedRefresh.refresh(
+                podcast, context: context, app: app, pipeline: pipeline)
         }
     }
 }

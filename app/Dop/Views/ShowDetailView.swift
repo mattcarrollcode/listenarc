@@ -169,7 +169,9 @@ private struct EpisodeRow: View {
                     Text("Not prepared")
                 }
                 if episode.processing != .queued {
-                    Button("Prepare") { pipeline.process(episode) }
+                    Button("Prepare") {
+                        BackgroundWork.prepareNow(episode, pipeline: pipeline)
+                    }
                         .font(.caption2.weight(.semibold))
                         .buttonStyle(.plain)
                         .foregroundStyle(.tint)

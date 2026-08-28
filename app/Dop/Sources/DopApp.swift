@@ -15,7 +15,7 @@ struct ListenArcApp: App {
 
     init() {
         // Before any other code reads the key.
-        AdModelSettings.registerDefaults()
+        AppDefaults.register()
 
         let schema = Schema([Podcast.self, Episode.self, AdSegment.self,
                              Chapter.self, Annotation.self, Playlist.self])
@@ -30,7 +30,11 @@ struct ListenArcApp: App {
             container = openedContainer
             storeError = nil
             sharedContext = context
-            pipeline = Pipeline(context: context)
+            let builtPipeline = Pipeline(context: context)
+            pipeline = builtPipeline
+            BackgroundWork.configure(
+                pipeline: { [weak builtPipeline] in builtPipeline },
+                context: { [weak context] in context })
         } catch {
             // Never replace a user's persistent library with an empty
             // in-memory store. Keep the original store and its audio files in
@@ -39,6 +43,7 @@ struct ListenArcApp: App {
             storeError = error.localizedDescription
             sharedContext = nil
             pipeline = nil
+            BackgroundWork.configure(pipeline: { nil }, context: { nil })
             NSLog("ListenArc: unable to open the library store: %@", error.localizedDescription)
         }
     }
@@ -50,13 +55,6 @@ struct ListenArcApp: App {
                     .modelContainer(container)
                     .environment(pipeline)
                     .task {
-                        // Registration must happen before the app finishes
-                        // launching, and the identifiers must match
-                        // BGTaskSchedulerPermittedIdentifiers exactly.
-                        BackgroundWork.register(
-                            pipeline: { pipeline },
-                            context: { sharedContext })
-                        BackgroundDownloader.shared.activate()
                         BackgroundWork.reconcileDownloads(
                             in: sharedContext, pipeline: pipeline)
                     }

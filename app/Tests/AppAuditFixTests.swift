@@ -1,4 +1,5 @@
 import Foundation
+import SwiftData
 import XCTest
 @testable import ListenArc
 
@@ -109,4 +110,145 @@ final class AppAuditFixTests: XCTestCase {
         XCTAssertEqual(firstName.count, 68)
         XCTAssertTrue(firstName.hasSuffix(".mp3"))
     }
+
+    func testBackgroundDefaultsMatchQueueAndBatteryContract() throws {
+        let suiteName = "ListenArcTests.background-defaults.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        AppDefaults.register(defaults)
+        XCTAssertTrue(defaults.bool(
+            forKey: AppDefaults.autoPrepareQueuedEpisodesKey))
+        XCTAssertTrue(defaults.bool(
+            forKey: AppDefaults.prepareOnlyWhileChargingKey))
+    }
+
+    func testDefaultQueueConfigurationProducesPendingWork() throws {
+        let defaults = UserDefaults.standard
+        let key = AppDefaults.autoPrepareQueuedEpisodesKey
+        let previous = defaults.object(forKey: key)
+        defer {
+            if let previous { defaults.set(previous, forKey: key) }
+            else { defaults.removeObject(forKey: key) }
+        }
+        AppDefaults.register()
+
+        let schema = Schema([Podcast.self, Episode.self, AdSegment.self,
+                             Chapter.self, Annotation.self, Playlist.self])
+        let container = try ModelContainer(
+            for: schema,
+            configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+        let context = container.mainContext
+        let episode = Episode(
+            guid: "default-queue-pending", title: "Queued",
+            pubDate: .now, duration: 60,
+            enclosureURL: "https://example.com/queued.mp3")
+        episode.addedToQueueAt = .now
+        context.insert(episode)
+        try context.save()
+
+        XCTAssertEqual(BackgroundWork.pendingEpisodes(in: context).map(\.guid),
+                       [episode.guid])
+    }
+
+    func testRefreshBudgetStopsAtCap() {
+        let start = Date(timeIntervalSince1970: 1_000)
+        XCTAssertTrue(BackgroundRefreshPass.hasTimeRemaining(
+            startedAt: start, now: start.addingTimeInterval(19.99)))
+        XCTAssertFalse(BackgroundRefreshPass.hasTimeRemaining(
+            startedAt: start, now: start.addingTimeInterval(20)))
+    }
+
+    func testRefreshCursorContinuesAfterLastAttempt() throws {
+        let suiteName = "ListenArcTests.refresh-cursor.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let first = Podcast(feedURL: "https://example.com/1", title: "One")
+        let second = Podcast(feedURL: "https://example.com/2", title: "Two")
+        let third = Podcast(feedURL: "https://example.com/3", title: "Three")
+        first.lastRefreshedAt = Date(timeIntervalSince1970: 1)
+        second.lastRefreshedAt = Date(timeIntervalSince1970: 2)
+        third.lastRefreshedAt = Date(timeIntervalSince1970: 3)
+
+        BackgroundRefreshPass.markAttempt(first, defaults: defaults)
+        XCTAssertEqual(
+            BackgroundRefreshPass.ordered(
+                [third, first, second], defaults: defaults).map(\.feedURL),
+            [second.feedURL, third.feedURL, first.feedURL])
+    }
+
+    func testConditionalFeedFetchHandles304WithoutParsing() async throws {
+        FeedURLProtocolStub.reset()
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [FeedURLProtocolStub.self]
+        let session = URLSession(configuration: configuration)
+        defer { session.invalidateAndCancel() }
+
+        let validators = FeedValidators(
+            eTag: "\"feed-v1\"",
+            lastModified: "Wed, 26 Aug 2026 18:00:00 GMT")
+        let result = try await FeedService.fetch(
+            "https://example.com/feed.xml", validators: validators,
+            session: session)
+
+        guard case .notModified(let returned) = result else {
+            return XCTFail("Expected a 304 result")
+        }
+        XCTAssertEqual(returned, validators)
+        let request = try XCTUnwrap(FeedURLProtocolStub.capturedRequest())
+        XCTAssertEqual(request.value(forHTTPHeaderField: "If-None-Match"),
+                       validators.eTag)
+        XCTAssertEqual(request.value(forHTTPHeaderField: "If-Modified-Since"),
+                       validators.lastModified)
+    }
+
+    func testContinuedProcessingWildcardIsPermitted() throws {
+        let identifiers = try XCTUnwrap(
+            Bundle.main.object(forInfoDictionaryKey:
+                "BGTaskSchedulerPermittedIdentifiers") as? [String])
+        XCTAssertTrue(identifiers.contains(BackgroundIdentifiers.continuedWildcard))
+    }
+
+    func testAppDelegateRegistersBackgroundHandlersDuringLaunch() {
+        let delegate = AppDelegate()
+        XCTAssertTrue(delegate.responds(to: #selector(
+            AppDelegate.application(_:didFinishLaunchingWithOptions:))))
+        XCTAssertTrue(BackgroundWork.launchHandlersRegistered)
+    }
+}
+
+private final class FeedURLProtocolStub: URLProtocol, @unchecked Sendable {
+    nonisolated(unsafe) private static var request: URLRequest?
+    private static let lock = NSLock()
+
+    static func reset() {
+        lock.lock()
+        request = nil
+        lock.unlock()
+    }
+
+    static func capturedRequest() -> URLRequest? {
+        lock.lock()
+        defer { lock.unlock() }
+        return request
+    }
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest {
+        request
+    }
+
+    override func startLoading() {
+        Self.lock.lock()
+        Self.request = request
+        Self.lock.unlock()
+        let response = HTTPURLResponse(
+            url: request.url!, statusCode: 304, httpVersion: "HTTP/1.1",
+            headerFields: nil)!
+        client?.urlProtocol(self, didReceive: response,
+                            cacheStoragePolicy: .notAllowed)
+        client?.urlProtocolDidFinishLoading(self)
+    }
+
+    override func stopLoading() { }
 }

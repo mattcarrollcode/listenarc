@@ -123,7 +123,8 @@ enum EpisodeAutomation {
         guard episode.addedToQueueAt == nil else { return }
         episode.addedToQueueAt = .now
         Persistence.save(context, operation: "Queue episode", pipeline: pipeline)
-        prepareIfNeeded(episode, app: app, pipeline: pipeline)
+        prepareIfNeeded(episode, app: app, pipeline: pipeline,
+                        userInitiated: true)
     }
 
     static func removeFromQueue(_ episode: Episode, context: ModelContext,
@@ -150,6 +151,8 @@ enum EpisodeAutomation {
             for episode in latest
             where episode.processing != .ready && episode.processing != .failed &&
                 !episode.isCompleted && !episode.enclosureURL.isEmpty {
+                BackgroundDownloader.shared.start(
+                    guid: episode.guid, from: episode.enclosureURL)
                 pipeline.process(episode)
             }
         }
@@ -174,13 +177,21 @@ enum EpisodeAutomation {
     }
 
     private static func prepareIfNeeded(_ episode: Episode, app: AppModel,
-                                        pipeline: Pipeline?) {
+                                        pipeline: Pipeline?,
+                                        userInitiated: Bool = false) {
         guard app.autoPrepareQueuedEpisodes,
               let pipeline,
               episode.processing != .ready,
               episode.processing != .failed,
               !episode.isCompleted,
               !episode.enclosureURL.isEmpty else { return }
-        pipeline.process(episode)
+        if userInitiated {
+            BackgroundWork.prepareNow(episode, pipeline: pipeline)
+        } else {
+            BackgroundDownloader.shared.start(
+                guid: episode.guid, from: episode.enclosureURL)
+            pipeline.process(episode)
+            BackgroundWork.submitProcessingSoon()
+        }
     }
 }

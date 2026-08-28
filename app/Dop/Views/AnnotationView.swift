@@ -348,7 +348,7 @@ struct EpisodeDetailView: View {
                     if episode.processing != .queued &&
                         !(live?.value.isWorking ?? false) {
                         Button {
-                            pipeline.process(episode)
+                            BackgroundWork.prepareNow(episode, pipeline: pipeline)
                         } label: {
                             Label("Prepare episode", systemImage: "wand.and.sparkles")
                         }

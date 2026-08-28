@@ -43,6 +43,22 @@ enum AdModelSettings {
     }
 }
 
+enum AppDefaults {
+    static let autoPrepareQueuedEpisodesKey = "autoPrepareQueuedEpisodes"
+    static let prepareOnlyWhileChargingKey = "prepareOnlyWhileCharging"
+
+    /// Register the product defaults before any model or view reads them.
+    /// Queue preparation defaults on because the queue promises preparation;
+    /// sustained bulk processing remains battery-conservative by default.
+    static func register(_ defaults: UserDefaults = .standard) {
+        AdModelSettings.registerDefaults(defaults)
+        defaults.register(defaults: [
+            autoPrepareQueuedEpisodesKey: true,
+            prepareOnlyWhileChargingKey: true
+        ])
+    }
+}
+
 /// `activeAdSegments` is read while constructing transcript snapshots and on
 /// playback paths. Keep the preference lookup out of those per-segment loops.
 private final class CachedUserDefaultBool: @unchecked Sendable {
@@ -78,6 +94,10 @@ private final class CachedUserDefaultBool: @unchecked Sendable {
     var summary: String
     var addedAt: Date
     var lastRefreshedAt: Date?
+    // Optional validators keep this a lightweight migration for existing
+    // libraries and make routine refreshes a cheap conditional request.
+    var feedETag: String?
+    var feedLastModified: String?
     var playbackRate: Double?
     var autoDownload: Bool
     // Optional so these preferences remain lightweight migrations for
@@ -96,6 +116,8 @@ private final class CachedUserDefaultBool: @unchecked Sendable {
         self.summary = summary
         self.addedAt = .now
         self.lastRefreshedAt = nil
+        self.feedETag = nil
+        self.feedLastModified = nil
         self.autoDownload = false
         self.autoQueueNewEpisodes = nil
         self.autoPrepareEpisodeCount = nil

@@ -190,7 +190,8 @@ final class AdEngineTests: XCTestCase {
 
     func testHysteresisStartsAtEnterAndStaysAtStayThreshold() {
         let lines = (0..<8).map { index in
-            line(Double(index * 5), Double(index * 5 + 5), "neutral line \(index)")
+            let start = Double(index * 5)
+            return line(start, start + 5, "neutral line \(index)")
         }
         let result = AdEngine.detect(
             transcript: lines, episodeDuration: 100, lexical: [],
@@ -208,7 +209,8 @@ final class AdEngineTests: XCTestCase {
 
     func testSemiMarkovDurationModelHoldsThroughLowProbabilityDip() {
         let lines = (0..<6).map { index in
-            line(Double(index * 5), Double(index * 5 + 5), "neutral line \(index)")
+            let start = Double(index * 5)
+            return line(start, start + 5, "neutral line \(index)")
         }
         let decode = AdEnginePolicy.Decode(
             mode: .semiCRF,
@@ -234,7 +236,8 @@ final class AdEngineTests: XCTestCase {
 
     func testSemiMarkovContinuationKeepsAnAdContiguousPastLineCap() {
         let lines = (0..<6).map { index in
-            line(Double(index * 5), Double(index * 5 + 5), "sponsor line \(index)")
+            let start = Double(index * 5)
+            return line(start, start + 5, "sponsor line \(index)")
         }
         let decode = AdEnginePolicy.Decode(
             mode: .semiCRF,
@@ -503,7 +506,10 @@ final class AdEngineTests: XCTestCase {
     /// stops mattering: a line at or above the operating point is tagged at
     /// face value whichever decoder the policy names.
     func testPassthroughIgnoresTheDecodeMode() {
-        let lines = (0..<8).map { line(Double($0 * 5), Double($0 * 5 + 5), "ordinary content line") }
+        let lines = (0..<8).map { index in
+            let start = Double(index * 5)
+            return line(start, start + 5, "ordinary content line")
+        }
         let probabilities = [0.0, 0.0, 0.95, 0.95, 0.0, 0.0, 0.0, 0.0]
 
         func blocks(_ mode: AdEnginePolicy.Decode.Mode) -> [AdEngineResult.Block] {
@@ -523,7 +529,10 @@ final class AdEngineTests: XCTestCase {
     /// The user's "Skip model-detected ads" setting is a preference, not an
     /// engine gate, so pass-through must keep honouring it.
     func testPassthroughStillHonoursTheModelOnlySetting() {
-        let lines = (0..<4).map { line(Double($0 * 5), Double($0 * 5 + 5), "ordinary content line") }
+        let lines = (0..<4).map { index in
+            let start = Double(index * 5)
+            return line(start, start + 5, "ordinary content line")
+        }
         let result = AdEngine.detect(
             transcript: lines, episodeDuration: 600, lexical: [],
             modelProbabilities: [0.1, 0.99, 0.99, 0.1],
@@ -537,7 +546,10 @@ final class AdEngineTests: XCTestCase {
 
     /// An uncalibrated release is a release-contract property, not a gate.
     func testPassthroughStillWithholdsAnUncalibratedModel() {
-        let lines = (0..<4).map { line(Double($0 * 5), Double($0 * 5 + 5), "ordinary content line") }
+        let lines = (0..<4).map { index in
+            let start = Double(index * 5)
+            return line(start, start + 5, "ordinary content line")
+        }
         let result = AdEngine.detect(
             transcript: lines, episodeDuration: 600, lexical: [],
             modelProbabilities: [0.1, 0.99, 0.99, 0.1],

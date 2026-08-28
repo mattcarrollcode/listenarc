@@ -7,10 +7,10 @@ final class AppModel {
     var showingPlayer = false
 
     var autoPrepareQueuedEpisodes = UserDefaults.standard.bool(
-        forKey: "autoPrepareQueuedEpisodes") {
+        forKey: AppDefaults.autoPrepareQueuedEpisodesKey) {
         didSet {
             UserDefaults.standard.set(autoPrepareQueuedEpisodes,
-                                       forKey: "autoPrepareQueuedEpisodes")
+                                       forKey: AppDefaults.autoPrepareQueuedEpisodesKey)
         }
     }
 }
@@ -25,6 +25,7 @@ struct RootView: View {
     @Environment(Pipeline.self) private var pipeline
     @State private var tab = UserDefaults.standard.integer(forKey: "startTab")
     @State private var sampleEpisode: Episode?
+    @State private var refreshingStaleFeeds = false
 
     private var tabs: some View {
         TabView(selection: $tab) {
@@ -123,6 +124,32 @@ struct RootView: View {
         EpisodeAutomation.prepareQueuedEpisodes(allEpisodes, app: app, pipeline: pipeline)
         for episode in BackgroundWork.pendingEpisodes(in: context) {
             pipeline.process(episode)
+        }
+        refreshStaleFeedsIfNeeded()
+    }
+
+    private func refreshStaleFeedsIfNeeded() {
+        guard !refreshingStaleFeeds else { return }
+        let cutoff = Date.now.addingTimeInterval(-30 * 60)
+        let stale = podcasts
+            .filter { ($0.lastRefreshedAt ?? .distantPast) < cutoff }
+            .sorted {
+                ($0.lastRefreshedAt ?? .distantPast) <
+                    ($1.lastRefreshedAt ?? .distantPast)
+            }
+            .prefix(8)
+        guard !stale.isEmpty else { return }
+
+        refreshingStaleFeeds = true
+        // URLSession and parsing yield away from the UI actor; apply each
+        // completed feed on the shared context so @Query views update live.
+        Task { @MainActor in
+            defer { refreshingStaleFeeds = false }
+            for podcast in stale {
+                guard !Task.isCancelled else { break }
+                _ = await FeedRefresh.refresh(
+                    podcast, context: context, app: app, pipeline: pipeline)
+            }
         }
     }
 }

@@ -52,8 +52,9 @@ final class AdModelDecodeTests: XCTestCase {
 
     func testDecodeMergesExactGapButNotLongerGapAndDropsShortBlocks() {
         let lines = (0..<10).map { index in
-            TranscriptSegment(
-                start: Double(index * 5), end: Double(index * 5 + 5), text: "line \(index)")
+            let start = Double(index * 5)
+            return TranscriptSegment(
+                start: start, end: start + 5, text: "line \(index)")
         }
         let config = testConfig()
 
@@ -77,8 +78,8 @@ final class AdModelDecodeTests: XCTestCase {
         XCTAssertEqual(separate[0].endLine, 1)
         XCTAssertEqual(separate[1].startLine, 6)
         XCTAssertEqual(separate[1].endLine, 7)
-        XCTAssertEqual(separate.map(\.startSec), [0, 30])
-        XCTAssertEqual(separate.map(\.endSec), [10, 40])
+        XCTAssertEqual(separate.map { $0.startSec }, [0, 30])
+        XCTAssertEqual(separate.map { $0.endSec }, [10, 40])
 
         XCTAssertEqual(
             separate,

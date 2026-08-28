@@ -49,6 +49,18 @@ struct PipelineAdmission: Sendable, Equatable {
         return promoted
     }
 
+    mutating func cancel(_ guid: String, capacity: Int) -> String? {
+        if let index = waiting.firstIndex(of: guid) {
+            waiting.remove(at: index)
+            return nil
+        }
+        guard running.remove(guid) != nil else { return nil }
+        guard running.count < max(1, capacity), !waiting.isEmpty else { return nil }
+        let promoted = waiting.removeFirst()
+        running.insert(promoted)
+        return promoted
+    }
+
     func isPending(_ guid: String) -> Bool {
         running.contains(guid) || waiting.contains(guid)
     }
@@ -82,6 +94,7 @@ final class Pipeline {
     @ObservationIgnored private var transcriptionWaiters: [(guid: String,
                                                                continuation: CheckedContinuation<Void, Never>?)] = []
     @ObservationIgnored private var completionWaiters: [String: [CheckedContinuation<Void, Never>]] = [:]
+    @ObservationIgnored private var jobs: [String: Task<Void, Never>] = [:]
     @ObservationIgnored private var pendingProgress: [String: PipelineProgress] = [:]
     @ObservationIgnored private var progressFlushTasks: [String: Task<Void, Never>] = [:]
     @ObservationIgnored private var lastProgressWrite: [String: Date] = [:]
@@ -159,15 +172,22 @@ final class Pipeline {
     func processAndWait(_ episode: Episode) async {
         process(episode)
         let guid = episode.guid
-        if admission.isPending(guid) {
-            await withCheckedContinuation { continuation in
-                if admission.isPending(guid) {
-                    completionWaiters[guid, default: []].append(continuation)
-                } else {
-                    continuation.resume()
+        await withTaskCancellationHandler {
+            if admission.isPending(guid) {
+                await withCheckedContinuation { continuation in
+                    if Task.isCancelled {
+                        continuation.resume()
+                    } else if admission.isPending(guid) {
+                        completionWaiters[guid, default: []].append(continuation)
+                    } else {
+                        continuation.resume()
+                    }
                 }
             }
+        } onCancel: {
+            Task { @MainActor [weak self] in self?.cancel(guid) }
         }
+        guard !Task.isCancelled else { return }
         await generateChaptersIfNeeded(episode)
     }
 
@@ -207,31 +227,35 @@ final class Pipeline {
         let audioDuration = episode.duration
         let declaredBytes = episode.enclosureLength ?? 0
 
-        Task { [weak self] in
+        let job = Task { [weak self] in
             guard let self else { return }
             defer { self.finish(guid) }
             do {
+                try Task.checkCancellation()
                 // ── 1. Download ────────────────────────────────────────────
                 if episode.localURL == nil {
                     self.mutate(guid) { $0.download.phase = .active }
                     episode.processing = .downloading
 
                     let estimator = RateBox()
-                    let fileName = try await BackgroundDownloader.shared.download(
-                        guid: guid, from: enclosure
-                    ) { received, total in
-                        let expected = total > 0
-                            ? Double(total)
-                            : Estimates.downloadBytes(duration: audioDuration,
-                                                      declared: declaredBytes)
-                        let eta = estimator.tick(Double(received),
-                                                 remaining: max(0, expected - Double(received)))
-                        Task { @MainActor in
-                            self.mutate(guid) {
-                                $0.download.fraction = expected > 0
-                                    ? min(1, Double(received) / expected) : 0
-                                $0.download.eta = eta
-                                $0.download.isEstimate = false
+                    let fileName = try await withBackgroundStage("download") {
+                        try await BackgroundDownloader.shared.download(
+                            guid: guid, from: enclosure
+                        ) { received, total in
+                            let expected = total > 0
+                                ? Double(total)
+                                : Estimates.downloadBytes(duration: audioDuration,
+                                                          declared: declaredBytes)
+                            let eta = estimator.tick(
+                                Double(received),
+                                remaining: max(0, expected - Double(received)))
+                            Task { @MainActor in
+                                self.mutate(guid) {
+                                    $0.download.fraction = expected > 0
+                                        ? min(1, Double(received) / expected) : 0
+                                    $0.download.eta = eta
+                                    $0.download.isEstimate = false
+                                }
                             }
                         }
                     }
@@ -247,9 +271,11 @@ final class Pipeline {
                 guard let audioURL = episode.localURL else {
                     throw PipelineError.missingAudio
                 }
+                try Task.checkCancellation()
 
                 // ── 2. Transcribe ──────────────────────────────────────────
                 await self.acquireTranscriptionSlot(guid)
+                try Task.checkCancellation()
                 let transcription: TranscriptionService.Result
                 do {
                     defer { self.releaseTranscriptionSlot(guid) }
@@ -259,16 +285,19 @@ final class Pipeline {
                     // Seed the estimator with the measured device rate so the
                     // very first ETA is sane rather than blank.
                     let estimator = RateBox(seed: Estimates.transcriptionRealtimeFactor)
-                    transcription = try await TranscriptionService.transcribe(url: audioURL) {
-                        fraction in
-                        let handled = fraction * audioDuration
-                        let eta = estimator.tick(handled,
-                                                 remaining: max(0, audioDuration - handled))
-                        Task { @MainActor in
-                            self.mutate(guid) {
-                                $0.transcribe.fraction = fraction
-                                $0.transcribe.eta = eta
-                                $0.transcribe.isEstimate = false
+                    transcription = try await withBackgroundStage("transcribe") {
+                        try await TranscriptionService.transcribe(url: audioURL) {
+                            fraction in
+                            let handled = fraction * audioDuration
+                            let eta = estimator.tick(
+                                handled,
+                                remaining: max(0, audioDuration - handled))
+                            Task { @MainActor in
+                                self.mutate(guid) {
+                                    $0.transcribe.fraction = fraction
+                                    $0.transcribe.eta = eta
+                                    $0.transcribe.isEstimate = false
+                                }
                             }
                         }
                     }
@@ -289,13 +318,16 @@ final class Pipeline {
                 }
 
                 // ── 3. Find ads ────────────────────────────────────────────
+                try Task.checkCancellation()
                 self.mutate(guid, immediate: true) { $0.analyze.phase = .active }
                 episode.processing = .analyzing
 
                 // The engine owns lexical/model fusion and persistence. Keep
                 // this call identical to the redetect path so a first pass
                 // cannot disagree with a later re-run.
-                await self.detectAndPersist(episode: episode, transcript: segments)
+                await withBackgroundStage("detect") {
+                    await self.detectAndPersist(episode: episode, transcript: segments)
+                }
                 self.mutate(guid, immediate: true) {
                     $0.analyze.phase = .done
                     $0.analyze.fraction = 1
@@ -304,6 +336,13 @@ final class Pipeline {
                 Task { @MainActor [weak self] in
                     await self?.generateChaptersIfNeeded(episode)
                 }
+            } catch is CancellationError {
+                // Every completed stage has already checkpointed. Mark this as
+                // resumable rather than failed; the next foreground/background
+                // pass skips artifacts that are already present.
+                episode.processing = .none
+                Persistence.save(self.context, operation: "Pause cancelled pipeline",
+                                 pipeline: self)
             } catch {
                 episode.processing = .failed
                 Persistence.save(self.context, operation: "Mark pipeline failure", pipeline: self)
@@ -316,6 +355,24 @@ final class Pipeline {
                 }
             }
         }
+        jobs[guid] = job
+    }
+
+    private func cancel(_ guid: String) {
+        jobs.removeValue(forKey: guid)?.cancel()
+        let waiters = completionWaiters.removeValue(forKey: guid) ?? []
+        for waiter in waiters { waiter.resume() }
+        let promoted = admission.cancel(guid, capacity: Self.maxConcurrentJobs)
+        if let episode = episodesByGUID[guid], episode.processing == .queued {
+            episode.processing = .none
+            Persistence.save(context, operation: "Cancel queued pipeline job",
+                             pipeline: self)
+        }
+        episodesByGUID.removeValue(forKey: guid)
+        if let promoted, let episode = episodesByGUID[promoted] {
+            start(episode)
+        }
+        renumberWaiting()
     }
 
     /// Re-run detection on a stored transcript. After signal reuse, the
@@ -521,6 +578,7 @@ final class Pipeline {
     }
 
     private func finish(_ guid: String) {
+        jobs.removeValue(forKey: guid)
         flushProgress(guid)
         let promoted = admission.finish(guid, capacity: Self.maxConcurrentJobs)
         let waiters = completionWaiters.removeValue(forKey: guid) ?? []

@@ -85,11 +85,12 @@ final class AdModelAdapterTests: XCTestCase {
         let detector = try await AdModelStore.shared.makeDetector()
         let config = try await AdModelStore.shared.configuration()
         let adapter = AdModelV2Adapter(detector: detector, config: config)
-        let lines = (0..<4).map {
-            TranscriptSegment(
-                start: Double($0 * 5),
-                end: Double($0 * 5 + 5),
-                text: "line \($0)")
+        let lines = (0..<4).map { index in
+            let start = Double(index * 5)
+            return TranscriptSegment(
+                start: start,
+                end: start + 5,
+                text: "line \(index)")
         }
 
         let reference = try await detector.detect(lines)
@@ -103,11 +104,12 @@ final class AdModelAdapterTests: XCTestCase {
     }
 
     func testDecodeReferenceStillUsesOriginalThresholdAndDurationConstants() {
-        let lines = (0..<3).map {
-            TranscriptSegment(
-                start: Double($0 * 5),
-                end: Double($0 * 5 + 5),
-                text: "line \($0)")
+        let lines = (0..<3).map { index in
+            let start = Double(index * 5)
+            return TranscriptSegment(
+                start: start,
+                end: start + 5,
+                text: "line \(index)")
         }
         let config = AdModelConfig(
             schemaVersion: 2,

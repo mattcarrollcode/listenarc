@@ -88,7 +88,9 @@ private struct QueueRow: View {
                                   compact: true)
                 if episode.processing != .queued &&
                     !(live?.value.isWorking ?? false) {
-                    Button("Prepare now") { pipeline.process(episode) }
+                    Button("Prepare now") {
+                        BackgroundWork.prepareNow(episode, pipeline: pipeline)
+                    }
                         .font(.caption2.weight(.semibold))
                         .buttonStyle(.plain)
                         .foregroundStyle(.tint)
@@ -100,6 +102,11 @@ private struct QueueRow: View {
 }
 
 struct SettingsView: View {
+    private enum ImportKind: Identifiable, Hashable {
+        case opml
+        var id: Self { self }
+    }
+
     @Environment(\.modelContext) private var context
     @Environment(PlayerService.self) private var player
     @Environment(AppModel.self) private var app
@@ -110,16 +117,18 @@ struct SettingsView: View {
     @State private var exportURL: URL?
     @State private var showingShare = false
     @State private var exportSummary = ""
-    @State private var showingOPMLImporter = false
+    @State private var importing: ImportKind?
     @State private var importingOPML = false
     @State private var importMessage = ""
     @State private var showingImportResult = false
-    @State private var showingAdModelImporter = false
     @State private var adModelAvailability: AdModelAvailability = .absent
     @State private var adModelConfiguration: AdModelConfig?
     @State private var adEnginePolicyVersion: String?
     @State private var annotatedCount = 0
+    @State private var backgroundStatus = BackgroundStatusSnapshot.load()
     @AppStorage("skipModelBlocks") private var skipModelBlocks = true
+    @AppStorage(AppDefaults.prepareOnlyWhileChargingKey)
+    private var prepareOnlyWhileCharging = true
     // Same key and raw values as PlayedRetention.current. @AppStorage makes
     // the picker row re-render on change; a Binding straight into UserDefaults
     // gives SwiftUI nothing observable and the selection goes stale.
@@ -129,14 +138,24 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section("Ad skipping") {
+                Section {
                     Toggle("Skip ads automatically", isOn: Binding(
                         get: { player.skipAdsEnabled },
                         set: { player.skipAdsEnabled = $0 }))
+                    Toggle("Skip model-detected ads", isOn: Binding(
+                        get: { AdModelSettings.skipModelBlocks },
+                        set: { value in
+                            AdModelSettings.skipModelBlocks = value
+                            skipModelBlocks = value
+                        }))
                     LabeledContent("Detector", value: AdDetector.version)
+                } header: {
+                    Text("Ad skipping")
+                } footer: {
+                    Text("Applies when an episode is processed or re-run. The active experimental model can add model-only skips; turn this off and re-run detection to keep lexical skips only.")
                 }
 
-                Section {
+                Section("Playback") {
                     Picker("Default speed", selection: Binding(
                         get: { player.rate },
                         set: { player.rate = $0 })) {
@@ -144,16 +163,6 @@ struct SettingsView: View {
                             Text(String(format: "%.2g×", $0)).tag($0)
                         }
                     }
-                    Toggle("Skip model-detected ads", isOn: Binding(
-                        get: { AdModelSettings.skipModelBlocks },
-                        set: { value in
-                            AdModelSettings.skipModelBlocks = value
-                            skipModelBlocks = value
-                        }))
-                } header: {
-                    Text("Playback")
-                } footer: {
-                    Text("Applies when an episode is processed or re-run. The active experimental model can add model-only skips; turn this off and re-run detection to keep lexical skips only.")
                 }
 
                 Section {
@@ -173,7 +182,10 @@ struct SettingsView: View {
                                 EpisodeAutomation.prepareQueuedEpisodes(
                                     episodes, app: app, pipeline: pipeline)
                             }
-                        }))
+                        }
+                    ))
+                    Toggle("Prepare episodes only while charging",
+                           isOn: $prepareOnlyWhileCharging)
                     LabeledContent("Queued episodes", value: "\(queuedEpisodes.count)")
                 } header: {
                     Text("Queue")
@@ -183,7 +195,7 @@ struct SettingsView: View {
 
                 Section {
                     Button {
-                        showingOPMLImporter = true
+                        importing = .opml
                     } label: {
                         Label("Import OPML", systemImage: "square.and.arrow.down")
                     }
@@ -192,49 +204,6 @@ struct SettingsView: View {
                     Text("Subscriptions")
                 } footer: {
                     Text("Import subscriptions from another podcast app. ListenArc will refresh each feed and keep subscriptions whose feeds are temporarily unavailable.")
-                }
-
-                Section {
-                    Button {
-                        prepareExport()
-                    } label: {
-                        Label("Export annotation data", systemImage: "square.and.arrow.up")
-                    }
-                    .disabled(annotatedCount == 0)
-                    LabeledContent("Annotated episodes", value: "\(annotatedCount)")
-                } header: {
-                    Text("Training data")
-                } footer: {
-                    Text("Exports your ad corrections along with every detector prediction for those episodes, plus transcript excerpts around each one. Nothing is sent anywhere — the file is shared only when you choose to.")
-                }
-
-                Section {
-                    LabeledContent("Ad model", value: adModelStatus)
-                    Button {
-                        showingAdModelImporter = true
-                    } label: {
-                        Label("Replace ad model", systemImage: "square.and.arrow.down")
-                    }
-                    Button {
-                        SampleData.install(into: context)
-                    } label: {
-                        Label("Load sample episode", systemImage: "text.badge.checkmark")
-                    }
-                    Button {
-                        SampleData.install(into: context, size: .large)
-                    } label: {
-                        Label("Load large sample episode", systemImage: "text.badge.plus")
-                    }
-                } header: {
-                    Text("Developer")
-                } footer: {
-                    Text("Adds a real benchmark transcript and runs the shipping detector over it. Useful in the Simulator, which ships no on-device speech models.")
-                }
-
-                Section("About") {
-                    LabeledContent("Version", value: AppVersion.display)
-                    LabeledContent("Commit", value: AppVersion.commit)
-                        .textSelection(.enabled)
                 }
 
                 Section {
@@ -254,6 +223,31 @@ struct SettingsView: View {
                 } header: { Text("Storage") } footer: {
                     Text("Played episodes stay at the bottom of your feed for this long. After that, their download and transcript are removed to free space. Your ad corrections are kept.")
                 }
+
+                Section("About") {
+                    LabeledContent("Version", value: AppVersion.display)
+                    LabeledContent("Commit", value: AppVersion.commit)
+                        .textSelection(.enabled)
+                    LabeledContent("Background refresh",
+                                   value: backgroundStatus.refresh)
+                    LabeledContent("Background processing",
+                                   value: backgroundStatus.processing)
+                }
+
+                Section {
+                    LabeledContent("Ad model", value: adModelStatus)
+                    Button {
+                        prepareExport()
+                    } label: {
+                        Label("Export annotation data", systemImage: "square.and.arrow.up")
+                    }
+                    .disabled(annotatedCount == 0)
+                    LabeledContent("Annotated episodes", value: "\(annotatedCount)")
+                } header: {
+                    Text("Developer")
+                } footer: {
+                    Text("Exports your ad corrections, detector predictions, and nearby transcript excerpts. Nothing is sent anywhere; the file is shared only when you choose to.")
+                }
             }
             .navigationTitle("Settings")
             .task {
@@ -261,6 +255,7 @@ struct SettingsView: View {
                 annotatedCount = episodes.reduce(into: 0) {
                     if !$1.annotations.isEmpty { $0 += 1 }
                 }
+                backgroundStatus = .load()
             }
             .sheet(isPresented: $showingShare) {
                 if let exportURL {
@@ -271,13 +266,15 @@ struct SettingsView: View {
                     .presentationDetents([.height(180)])
                 }
             }
-            .fileImporter(isPresented: $showingOPMLImporter,
-                          allowedContentTypes: [.xml, .data]) { result in
-                importOPML(result)
-            }
-            .fileImporter(isPresented: $showingAdModelImporter,
-                          allowedContentTypes: [.folder]) { result in
-                importAdModel(result)
+            .fileImporter(isPresented: Binding(
+                get: { importing != nil },
+                set: { if !$0 { importing = nil } }),
+                // .opml has no fixed system UTI and commonly resolves beneath
+                // public.data, so keeping .data here is intentional.
+                allowedContentTypes: [.xml, .data]) { result in
+                let kind = importing
+                importing = nil
+                if kind == .opml { importOPML(result) }
             }
             .alert("Import subscriptions", isPresented: $showingImportResult) {
                 Button("OK", role: .cancel) { }
@@ -372,22 +369,6 @@ struct SettingsView: View {
         }
     }
 
-    private func importAdModel(_ result: Result<URL, Error>) {
-        guard case .success(let url) = result else { return }
-        let scoped = url.startAccessingSecurityScopedResource()
-        Task { @MainActor in
-            defer {
-                if scoped { url.stopAccessingSecurityScopedResource() }
-            }
-            do {
-                try await AdModelStore.shared.installBundle(from: url)
-                await refreshAdModelStatus()
-            } catch {
-                adModelAvailability = .failed(error.localizedDescription)
-            }
-        }
-    }
-
     private func refreshAdModelStatus() async {
         adModelAvailability = await AdModelStore.shared.availability()
         adModelConfiguration = try? await AdModelStore.shared.configuration()
@@ -401,6 +382,37 @@ struct SettingsView: View {
         } else {
             adEnginePolicyVersion = nil
         }
+    }
+}
+
+private struct BackgroundStatusSnapshot {
+    let refresh: String
+    let processing: String
+
+    static func load(defaults: UserDefaults = .standard) -> Self {
+        Self(
+            refresh: value(
+                date: defaults.object(forKey: BackgroundRunHistory.refreshDateKey) as? Date,
+                outcome: defaults.string(
+                    forKey: BackgroundRunHistory.refreshOutcomeKey),
+                count: defaults.integer(
+                    forKey: BackgroundRunHistory.refreshCountKey),
+                unit: "feed"),
+            processing: value(
+                date: defaults.object(
+                    forKey: BackgroundRunHistory.processingDateKey) as? Date,
+                outcome: defaults.string(
+                    forKey: BackgroundRunHistory.processingOutcomeKey),
+                count: defaults.integer(
+                    forKey: BackgroundRunHistory.processingCountKey),
+                unit: "episode"))
+    }
+
+    private static func value(date: Date?, outcome: String?, count: Int,
+                              unit: String) -> String {
+        guard let date else { return "Never" }
+        let when = date.formatted(date: .abbreviated, time: .shortened)
+        return "\(outcome ?? "Unknown") · \(count) \(unit)\(count == 1 ? "" : "s") · \(when)"
     }
 }
 
