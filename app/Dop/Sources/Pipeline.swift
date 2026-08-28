@@ -359,7 +359,8 @@ final class Pipeline {
     }
 
     private func cancel(_ guid: String) {
-        jobs.removeValue(forKey: guid)?.cancel()
+        let job = jobs.removeValue(forKey: guid)
+        job?.cancel()
         let waiters = completionWaiters.removeValue(forKey: guid) ?? []
         for waiter in waiters { waiter.resume() }
         let promoted = admission.cancel(guid, capacity: Self.maxConcurrentJobs)
@@ -369,6 +370,13 @@ final class Pipeline {
                              pipeline: self)
         }
         episodesByGUID.removeValue(forKey: guid)
+        if job == nil {
+            // A job cancelled while still waiting for a slot never ran, so no
+            // `finish` will arrive to drop its progress bookkeeping. A running
+            // job keeps its object until then, so its winding-down `mutate`
+            // calls cannot resurrect a stale one.
+            discardSuccessfulProgress(guid)
+        }
         if let promoted, let episode = episodesByGUID[promoted] {
             start(episode)
         }

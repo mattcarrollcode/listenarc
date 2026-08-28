@@ -241,6 +241,13 @@ enum FeedService {
         if let lastModified = validators.lastModified {
             request.setValue(lastModified, forHTTPHeaderField: "If-Modified-Since")
         }
+        if validators != FeedValidators() {
+            // We own revalidation here. Left on the default policy, URLSession
+            // answers a matching cache entry itself and hands back a synthetic
+            // 200, so the origin's 304 never reaches this code and the battery
+            // saving the validators exist for silently never happens.
+            request.cachePolicy = .reloadIgnoringLocalCacheData
+        }
 
         let (data, response) = try await session.data(for: request)
         guard let http = response as? HTTPURLResponse else {

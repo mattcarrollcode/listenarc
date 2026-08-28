@@ -148,13 +148,18 @@ enum EpisodeAutomation {
             let latest = podcast.episodes
                 .sorted { $0.pubDate > $1.pubDate }
                 .prefix(podcast.preparesLatestCount)
+            var startedAny = false
             for episode in latest
             where episode.processing != .ready && episode.processing != .failed &&
                 !episode.isCompleted && !episode.enclosureURL.isEmpty {
                 BackgroundDownloader.shared.start(
                     guid: episode.guid, from: episode.enclosureURL)
                 pipeline.process(episode)
+                startedAny = true
             }
+            // A feed refresh that turns up new work is exactly when a
+            // BGProcessing successor should be queued to finish it.
+            if startedAny { BackgroundWork.submitProcessingSoon() }
         }
 
         if let app, let pipeline {
@@ -171,27 +176,36 @@ enum EpisodeAutomation {
                 ($0.addedToQueueAt ?? .distantPast) <
                     ($1.addedToQueueAt ?? .distantPast)
             }
+        var startedAny = false
         for episode in ordered {
-            prepareIfNeeded(episode, app: app, pipeline: pipeline)
+            startedAny = prepareIfNeeded(episode, app: app,
+                                         pipeline: pipeline) || startedAny
         }
+        // One submission for the whole pass. `submit` is an XPC round trip on
+        // the main actor and a repeat only replaces the pending request, so
+        // submitting per episode costs a launch stutter and buys nothing.
+        if startedAny { BackgroundWork.submitProcessingSoon() }
     }
 
+    @discardableResult
     private static func prepareIfNeeded(_ episode: Episode, app: AppModel,
                                         pipeline: Pipeline?,
-                                        userInitiated: Bool = false) {
+                                        userInitiated: Bool = false) -> Bool {
         guard app.autoPrepareQueuedEpisodes,
               let pipeline,
               episode.processing != .ready,
               episode.processing != .failed,
               !episode.isCompleted,
-              !episode.enclosureURL.isEmpty else { return }
+              !episode.enclosureURL.isEmpty else { return false }
         if userInitiated {
+            // `prepareNow` submits its own continued-processing task and a
+            // BGProcessing successor.
             BackgroundWork.prepareNow(episode, pipeline: pipeline)
         } else {
             BackgroundDownloader.shared.start(
                 guid: episode.guid, from: episode.enclosureURL)
             pipeline.process(episode)
-            BackgroundWork.submitProcessingSoon()
         }
+        return true
     }
 }

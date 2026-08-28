@@ -372,17 +372,25 @@ enum BackgroundWork {
     }
 
     static func scheduleAll() {
-        schedule(processing: true)
+        // Submitting the same identifier replaces the pending request, so
+        // backgrounding with work already waiting must not push processing
+        // three hours out. The floor is a cadence for periodic sweeps, not a
+        // delay applied to episodes the user is waiting on.
+        let hasPendingWork = contextProvider?()
+            .map { !pendingEpisodes(in: $0).isEmpty } ?? false
+        schedule(processing: true, immediate: hasPendingWork)
         schedule(processing: false)
         logPendingRequests()
     }
 
-    private static func schedule(processing: Bool) {
+    private static func schedule(processing: Bool, immediate: Bool = false) {
         do {
             if processing {
                 // Podcasts change over hours, not minutes. Let the system pick
                 // the useful idle window instead of creating needless wakeups.
-                try submitProcessing(earliestBeginDate: Date(timeIntervalSinceNow: 3 * 60 * 60))
+                try submitProcessing(earliestBeginDate: immediate
+                                     ? nil
+                                     : Date(timeIntervalSinceNow: 3 * 60 * 60))
             } else {
                 let request = BGAppRefreshTaskRequest(
                     identifier: BackgroundIdentifiers.refresh)
@@ -411,10 +419,15 @@ enum BackgroundWork {
     /// Durable downloading is also started up front, so even a rejected request
     /// still survives ordinary app suspension.
     static func prepareNow(_ episode: Episode, pipeline: Pipeline) {
+        guard episode.processing != .ready else { return }
         BackgroundDownloader.shared.start(guid: episode.guid,
                                           from: episode.enclosureURL)
         submitContinuedProcessing(for: episode)
         pipeline.process(episode)
+        // A continued-processing request can be refused outright when the
+        // per-app limit is reached, so always leave a BGProcessing successor
+        // queued rather than making the tap depend on getting a slot.
+        submitProcessingSoon()
     }
 
     private static func submitContinuedProcessing(for episode: Episode) {
@@ -462,6 +475,10 @@ enum BackgroundWork {
             let outcome = success ? "Completed" : "Expired"
             BackgroundRunHistory.recordProcessing(outcome: outcome, episodes: advanced)
             logger.info("Processing run \(outcome, privacy: .public); advanced \(advanced) episodes")
+            // An expired run leaves its remaining episodes checkpointed. Pull
+            // the successor submitted at the top of this handler back in from
+            // the periodic floor so the rest is not held for three hours.
+            if !pendingEpisodes(in: context).isEmpty { submitProcessingSoon() }
             task.setTaskCompleted(success: success)
         }
     }

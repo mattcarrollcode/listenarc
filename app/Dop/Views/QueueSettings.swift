@@ -102,9 +102,21 @@ private struct QueueRow: View {
 }
 
 struct SettingsView: View {
+    /// One `.fileImporter` for the whole screen, dispatched by kind. Two
+    /// `isPresented` importers on one view make SwiftUI silently drop the
+    /// inner one — that is what broke OPML import — so a new import adds a
+    /// case here rather than a second modifier.
     private enum ImportKind: Identifiable, Hashable {
         case opml
         var id: Self { self }
+
+        /// `.opml` has no system UTI; it resolves to a dynamic type beneath
+        /// `public.data`, so `.data` is load-bearing rather than over-broad.
+        var contentTypes: [UTType] {
+            switch self {
+            case .opml: return [.xml, .data]
+            }
+        }
     }
 
     @Environment(\.modelContext) private var context
@@ -117,8 +129,14 @@ struct SettingsView: View {
     @State private var exportURL: URL?
     @State private var showingShare = false
     @State private var exportSummary = ""
+    // Split deliberately: SwiftUI owns `showingImporter` and clears it on
+    // dismissal, `importing` is ours and survives long enough for the
+    // completion handler to know which import it is finishing.
     @State private var importing: ImportKind?
+    @State private var showingImporter = false
     @State private var importingOPML = false
+    @State private var importedCount = 0
+    @State private var importTotal = 0
     @State private var importMessage = ""
     @State private var showingImportResult = false
     @State private var adModelAvailability: AdModelAvailability = .absent
@@ -194,12 +212,25 @@ struct SettingsView: View {
                 }
 
                 Section {
-                    Button {
-                        importing = .opml
-                    } label: {
-                        Label("Import OPML", systemImage: "square.and.arrow.down")
+                    if importingOPML {
+                        // Each feed is fetched with a 10s timeout, so a large
+                        // export takes minutes. Without a count on screen a
+                        // working import is indistinguishable from a dead one.
+                        HStack(spacing: 10) {
+                            ProgressView()
+                            Text(importTotal > 0
+                                 ? "Importing \(importedCount) of \(importTotal)…"
+                                 : "Reading file…")
+                                .foregroundStyle(.secondary)
+                        }
+                    } else {
+                        Button {
+                            importing = .opml
+                            showingImporter = true
+                        } label: {
+                            Label("Import OPML", systemImage: "square.and.arrow.down")
+                        }
                     }
-                    .disabled(importingOPML)
                 } header: {
                     Text("Subscriptions")
                 } footer: {
@@ -266,15 +297,20 @@ struct SettingsView: View {
                     .presentationDetents([.height(180)])
                 }
             }
-            .fileImporter(isPresented: Binding(
-                get: { importing != nil },
-                set: { if !$0 { importing = nil } }),
-                // .opml has no fixed system UTI and commonly resolves beneath
-                // public.data, so keeping .data here is intentional.
-                allowedContentTypes: [.xml, .data]) { result in
+            .fileImporter(
+                isPresented: $showingImporter,
+                allowedContentTypes: (importing ?? .opml).contentTypes
+            ) { result in
+                // Read the kind from `importing`, never from the presentation
+                // binding: SwiftUI sets `isPresented` back to false *before* it
+                // delivers this result, so a kind stored in that binding is
+                // already gone by the time the file has been picked.
                 let kind = importing
                 importing = nil
-                if kind == .opml { importOPML(result) }
+                switch kind {
+                case .opml: importOPML(result)
+                case nil: break
+                }
             }
             .alert("Import subscriptions", isPresented: $showingImportResult) {
                 Button("OK", role: .cancel) { }
@@ -312,11 +348,29 @@ struct SettingsView: View {
     }
 
     private func importOPML(_ result: Result<URL, Error>) {
-        guard case .success(let url) = result else { return }
+        let url: URL
+        switch result {
+        case .success(let picked):
+            url = picked
+        case .failure(let error):
+            // Dismissing the picker is not a failure worth an alert; anything
+            // else is, or the button just appears not to work.
+            if (error as? CocoaError)?.code != .userCancelled {
+                importMessage = error.localizedDescription
+                showingImportResult = true
+            }
+            return
+        }
         importingOPML = true
+        importedCount = 0
+        importTotal = 0
 
         Task { @MainActor in
-            defer { importingOPML = false }
+            defer {
+                importingOPML = false
+                importedCount = 0
+                importTotal = 0
+            }
             let scoped = url.startAccessingSecurityScopedResource()
             defer {
                 if scoped { url.stopAccessingSecurityScopedResource() }
@@ -331,8 +385,10 @@ struct SettingsView: View {
                 var added = 0
                 var refreshed = 0
                 var unavailable = 0
+                importTotal = subscriptions.count
 
                 for subscription in subscriptions {
+                    importedCount += 1
                     let feedURL = subscription.feedURL
                     let existing = try? context.fetch(
                         FetchDescriptor<Podcast>(predicate: #Predicate {
