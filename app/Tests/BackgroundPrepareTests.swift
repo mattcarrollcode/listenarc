@@ -36,6 +36,11 @@ final class BackgroundPrepareTests: XCTestCase {
         return (episode, context)
     }
 
+    private var permittedIdentifiers: [String] {
+        Bundle.main.object(
+            forInfoDictionaryKey: "BGTaskSchedulerPermittedIdentifiers") as? [String] ?? []
+    }
+
     /// A wildcard is rejected by `register` even when the Info.plist advertises
     /// it, so an identifier built from one can never be submitted safely.
     func testContinuedSlotsAreConcreteRegisteredIdentifiers() {
@@ -51,6 +56,45 @@ final class BackgroundPrepareTests: XCTestCase {
             Set(BackgroundWork.availableContinuedSlots)
                 .isSubset(of: Set(BackgroundIdentifiers.continuedSlots)),
             "only identifiers registered at launch may be submitted")
+    }
+
+    /// The crash this file exists for, at its actual source.
+    ///
+    /// `BGTaskScheduler.submit` distinguishes two kinds of unknown identifier.
+    /// One the Info.plist does not permit throws `BGTaskSchedulerErrorDomain`
+    /// Code 3, which `submit` logs. One the Info.plist *does* permit but that
+    /// has no registered launch handler raises
+    /// NSInternalInconsistencyException — "No launch handler registered for
+    /// task with identifier" — which Swift cannot catch and which an
+    /// Objective-C `@try`/`@catch` does not save the process from either.
+    ///
+    /// A wildcard entry permits every suffix, so it turns every such mismatch
+    /// into the fatal kind. Listing the identifiers concretely is what keeps
+    /// them recoverable.
+    func testPermittedIdentifiersAreConcreteAndComplete() {
+        XCTAssertFalse(permittedIdentifiers.isEmpty,
+                       "Info.plist lost its permitted identifiers")
+        for identifier in permittedIdentifiers {
+            XCTAssertFalse(
+                identifier.contains("*"),
+                "\(identifier) permits unregistered suffixes; a submission of one terminates the app")
+        }
+        // Everything the app can submit has to be listed, or the system
+        // refuses to register a handler for it at launch.
+        let submittable = Set([BackgroundIdentifiers.processing,
+                               BackgroundIdentifiers.refresh]
+                              + BackgroundIdentifiers.continuedSlots)
+        XCTAssertTrue(
+            submittable.isSubset(of: Set(permittedIdentifiers)),
+            "identifiers the app submits are missing from BGTaskSchedulerPermittedIdentifiers")
+    }
+
+    /// The launch handlers really installed, so the gates in `BackgroundWork`
+    /// are permitting real submissions rather than silently disabling them.
+    func testEveryContinuedSlotRegistersAtLaunch() {
+        XCTAssertEqual(Set(BackgroundWork.availableContinuedSlots),
+                       Set(BackgroundIdentifiers.continuedSlots),
+                       "a slot failed to register; its preparation gets no progress UI")
     }
 
     func testPreparingAnEpisodeDoesNotTerminateTheApp() throws {

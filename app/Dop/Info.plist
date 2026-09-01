@@ -6,7 +6,8 @@
 	<array>
 		<string>app.listenarc.processing</string>
 		<string>app.listenarc.refresh</string>
-		<string>app.listenarc.prepare.*</string>
+		<string>app.listenarc.prepare.0</string>
+		<string>app.listenarc.prepare.1</string>
 	</array>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>

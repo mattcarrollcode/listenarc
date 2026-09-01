@@ -276,10 +276,14 @@ final class Pipeline {
 
                 // ── 2. Transcribe ──────────────────────────────────────────
                 await self.acquireTranscriptionSlot(guid)
-                try Task.checkCancellation()
                 let transcription: TranscriptionService.Result
                 do {
+                    // Inside the `do`, so the slot is released on every exit.
+                    // Cancelling between acquiring and here used to leak it,
+                    // and with one transcription slot a single leak stops
+                    // every later episode from ever transcribing.
                     defer { self.releaseTranscriptionSlot(guid) }
+                    try Task.checkCancellation()
                     self.mutate(guid, immediate: true) { $0.transcribe.phase = .active }
                     episode.processing = .transcribing
 

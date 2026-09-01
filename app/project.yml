@@ -50,10 +50,19 @@ targets:
         # App Store Connect rejects the upload without it (error 90771).
         # Every identifier here must be registered with BGTaskScheduler at
         # launch, before the app finishes launching.
+        # Concrete, never a wildcard. `app.listenarc.prepare.*` permitted every
+        # possible suffix, and BGTaskScheduler answers a *permitted but
+        # unregistered* identifier by raising NSInternalInconsistencyException
+        # ("No launch handler registered for task with identifier") instead of
+        # throwing — uncatchable from Swift, so it terminates the app. An
+        # identifier the plist does not permit throws BGTaskSchedulerErrorDomain
+        # Code 3 instead, which `submit` handles. The app only ever uses these
+        # two fixed slots, so listing them keeps every mistake catchable.
         BGTaskSchedulerPermittedIdentifiers:
           - app.listenarc.processing
           - app.listenarc.refresh
-          - app.listenarc.prepare.*
+          - app.listenarc.prepare.0
+          - app.listenarc.prepare.1
         NSAppTransportSecurity:
           # Podcast RSS feeds, artwork, and enclosure downloads all run through
           # URLSession against arbitrary publisher hosts, and some of those are

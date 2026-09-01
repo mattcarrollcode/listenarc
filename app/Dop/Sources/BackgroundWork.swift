@@ -303,6 +303,59 @@ private final class BackgroundStageAssertion: @unchecked Sendable {
     }
 }
 
+/// Runs `body` on the main actor, immediately when already there.
+///
+/// `BGTaskScheduler` callbacks arrive on the queue their handler was
+/// registered with. That is `.main` here, but a wrong assumption traps, and a
+/// trap inside background-task plumbing is precisely the failure this file
+/// exists to stop — so it is checked rather than assumed.
+private func onMainActor(_ body: @escaping @MainActor () -> Void) {
+    if Thread.isMainThread {
+        MainActor.assumeIsolated(body)
+    } else {
+        DispatchQueue.main.async { MainActor.assumeIsolated(body) }
+    }
+}
+
+/// The system-facing half of one continued-processing task.
+///
+/// `setTaskCompleted` has to be called exactly once. Never, and the system
+/// kills the app for holding a task past its time; twice, and it kills the app
+/// for completing a finished one. Expiration and the work finishing both want
+/// to call it, so the decision lives here instead of in a flag each of them
+/// checks — and the progress reporter is owned here too, so expiring the task
+/// stops it in the same step.
+@MainActor
+private final class ContinuedTaskSession {
+    private let task: BGContinuedProcessingTask
+    private let identifier: String
+    private var reporter: Task<Void, Never>?
+    private(set) var isCompleted = false
+
+    init(task: BGContinuedProcessingTask) {
+        self.task = task
+        self.identifier = task.identifier
+    }
+
+    func observe(with reporter: Task<Void, Never>) {
+        guard !isCompleted else {
+            // Expired before reporting even began.
+            reporter.cancel()
+            return
+        }
+        self.reporter = reporter
+    }
+
+    func complete(success: Bool) {
+        guard !isCompleted else { return }
+        isCompleted = true
+        reporter?.cancel()
+        reporter = nil
+        BackgroundWork.releaseContinuedSlot(identifier)
+        task.setTaskCompleted(success: success)
+    }
+}
+
 /// A short UIApplication grace assertion for one checkpointed pipeline stage.
 /// This is measured in seconds, not minutes; BGProcessing/continued processing
 /// remain the mechanisms for sustained work.
@@ -432,7 +485,14 @@ enum BackgroundWork {
     private static var pipelineProvider: (() -> Pipeline?)?
     private static var contextProvider: (() -> ModelContext?)?
     private static var registered = false
+    private static var registeredProcessing = false
+    private static var registeredRefresh = false
     private static var registeredContinuedSlots: [String] = []
+    /// Identifiers whose continued-processing task is running right now, in
+    /// this process. A running task is not a pending request, so submitting
+    /// its identifier again is not the documented "replace the pending
+    /// request" case; it is a second task for a slot that already has one.
+    private static var liveContinuedSlots: Set<String> = []
     private static let logger = Logger(
         subsystem: Bundle.main.bundleIdentifier ?? "ListenArc",
         category: "BackgroundWork")
@@ -462,28 +522,51 @@ enum BackgroundWork {
         guard !registered else { return }
         registered = true
 
-        BGTaskScheduler.shared.register(
-            forTaskWithIdentifier: BackgroundIdentifiers.processing, using: nil
+        // `register` reports whether the handler was actually installed, and
+        // submitting a permitted identifier that has none raises
+        // NSInternalInconsistencyException from inside BGTaskScheduler —
+        // uncatchable, and fatal. That applies to these two exactly as much
+        // as to the slots below, so their result is checked rather than
+        // discarded: `prepareNow` ends in `submitProcessingSoon()`, and the
+        // `try?` that used to guard it cannot see an NSException.
+        // Registration can be refused for reasons that have nothing to do
+        // with this build — a system identifier list left stale by an OS
+        // upgrade is a reported one — so it is never assumed.
+        //
+        // Every handler below runs *synchronously* on the main queue, and both
+        // halves of that matter.
+        //
+        // Synchronously, because `BGTask.expirationHandler` documents that
+        // "not setting an expiration handler results in the system marking
+        // your task as complete and unsuccessful". A launch handler that hands
+        // the task to `Task { @MainActor in … }` and returns has not set one
+        // yet, so the system completes the task before the real handler ever
+        // runs — that is the "Task failed" live activity — and every later
+        // `progress`, `updateTitle` and `setTaskCompleted` call is then aimed
+        // at a finished task. Each handler assigns its expiration handler
+        // before it returns.
+        //
+        // On the main queue, because `using: nil` is documented as "a default
+        // background queue" and all of this state is main-actor isolated.
+        // Asking for `.main` is what makes the synchronous call above legal.
+        registeredProcessing = BGTaskScheduler.shared.register(
+            forTaskWithIdentifier: BackgroundIdentifiers.processing, using: .main
         ) { task in
             guard let task = task as? BGProcessingTask else { return }
-            Task { @MainActor in handleProcessing(task) }
+            MainActor.assumeIsolated { handleProcessing(task) }
         }
-        BGTaskScheduler.shared.register(
-            forTaskWithIdentifier: BackgroundIdentifiers.refresh, using: nil
+        registeredRefresh = BGTaskScheduler.shared.register(
+            forTaskWithIdentifier: BackgroundIdentifiers.refresh, using: .main
         ) { task in
             guard let task = task as? BGAppRefreshTask else { return }
-            Task { @MainActor in handleRefresh(task) }
+            MainActor.assumeIsolated { handleRefresh(task) }
         }
-        // Submitting an identifier with no registered launch handler raises
-        // NSInternalInconsistencyException from inside BGTaskScheduler, which
-        // Swift cannot catch — it terminates the app. Only slots that really
-        // registered are ever submitted.
         registeredContinuedSlots = BackgroundIdentifiers.continuedSlots.filter { identifier in
             BGTaskScheduler.shared.register(
-                forTaskWithIdentifier: identifier, using: nil
+                forTaskWithIdentifier: identifier, using: .main
             ) { task in
                 guard let task = task as? BGContinuedProcessingTask else { return }
-                Task { @MainActor in handleContinuedProcessing(task) }
+                MainActor.assumeIsolated { handleContinuedProcessing(task) }
             }
         }
         // Drop assignments for slots this build no longer registers, so a
@@ -492,10 +575,44 @@ enum BackgroundWork {
         let assignments = continuedSlots().filter { live.contains($0.key) }
         setContinuedSlots(assignments)
 
+        if !registeredProcessing || !registeredRefresh {
+            // Not fatal: everything these tasks do also happens in the
+            // foreground. Worth a non-debug line, because it silently removes
+            // all background catch-up for the life of the process.
+            logger.error("""
+                Background launch handler rejected \
+                (processing: \(registeredProcessing, privacy: .public), \
+                refresh: \(registeredRefresh, privacy: .public)); \
+                those requests will not be submitted this launch
+                """)
+        }
         logger.info("""
             Registered background launch handlers; \
             continued slots: \(registeredContinuedSlots.count, privacy: .public)
             """)
+    }
+
+    /// Every `BGTaskScheduler.submit` in the app goes through here.
+    ///
+    /// A refused submission is never worth more than a log line — the
+    /// foreground pipeline does the same work — but it has to *be* a refusal.
+    /// `submit` only throws for an identifier the caller had no business
+    /// sending; for one the Info.plist permits but no launch handler is
+    /// registered for, it raises `NSInternalInconsistencyException` and the
+    /// process is gone. Swift cannot catch that, and an Objective-C
+    /// `@try`/`@catch` around it is no help either: the catch runs, and the
+    /// process still dies moments later (measured). Prevention is the only
+    /// defence, which is what the registration gates and the concrete
+    /// permitted-identifier list exist for.
+    private static func submit(_ request: BGTaskRequest, describedAs what: String) {
+        do {
+            try BGTaskScheduler.shared.submit(request)
+        } catch {
+            logger.error("""
+                \(what, privacy: .public) not scheduled: \
+                \(error.localizedDescription, privacy: .public)
+                """)
+        }
     }
 
     static func scheduleAll() {
@@ -511,35 +628,33 @@ enum BackgroundWork {
     }
 
     private static func schedule(processing: Bool, immediate: Bool = false) {
-        do {
-            if processing {
-                // Podcasts change over hours, not minutes. Let the system pick
-                // the useful idle window instead of creating needless wakeups.
-                try submitProcessing(earliestBeginDate: immediate
-                                     ? nil
-                                     : Date(timeIntervalSinceNow: 3 * 60 * 60))
-            } else {
-                let request = BGAppRefreshTaskRequest(
-                    identifier: BackgroundIdentifiers.refresh)
-                request.earliestBeginDate = Date(timeIntervalSinceNow: 3 * 60 * 60)
-                try BGTaskScheduler.shared.submit(request)
-            }
-        } catch {
-            logger.debug("Background submission unavailable: \(error.localizedDescription, privacy: .public)")
+        if processing {
+            // Podcasts change over hours, not minutes. Let the system pick
+            // the useful idle window instead of creating needless wakeups.
+            submitProcessing(earliestBeginDate: immediate
+                             ? nil
+                             : Date(timeIntervalSinceNow: 3 * 60 * 60))
+        } else {
+            guard registeredRefresh else { return }
+            let request = BGAppRefreshTaskRequest(
+                identifier: BackgroundIdentifiers.refresh)
+            request.earliestBeginDate = Date(timeIntervalSinceNow: 3 * 60 * 60)
+            submit(request, describedAs: "Feed refresh")
         }
     }
 
     static func submitProcessingSoon() {
-        try? submitProcessing(earliestBeginDate: nil)
+        submitProcessing(earliestBeginDate: nil)
     }
 
-    private static func submitProcessing(earliestBeginDate: Date?) throws {
+    private static func submitProcessing(earliestBeginDate: Date?) {
+        guard registeredProcessing else { return }
         let request = BGProcessingTaskRequest(identifier: BackgroundIdentifiers.processing)
         request.requiresNetworkConnectivity = true
         request.requiresExternalPower = UserDefaults.standard.bool(
             forKey: AppDefaults.prepareOnlyWhileChargingKey)
         request.earliestBeginDate = earliestBeginDate
-        try BGTaskScheduler.shared.submit(request)
+        submit(request, describedAs: "Background processing")
     }
 
     /// Direct user actions get an immediate system-owned task and progress UI.
@@ -564,15 +679,28 @@ enum BackgroundWork {
         guard !registeredContinuedSlots.isEmpty else { return }
 
         var slots = continuedSlots()
-        // Reuse this episode's slot, else a free one, else the oldest. That
-        // last fallback matters: a slot whose task died with the process is
-        // never released, and without reuse two of those would wedge the
-        // feature permanently. Replacing a pending request is the documented
-        // behaviour for a repeated identifier, and the episode being displaced
-        // still has its BGProcessing successor and its foreground job.
-        let identifier = slots.first(where: { $0.value == episode.guid })?.key
-            ?? registeredContinuedSlots.first(where: { slots[$0] == nil })
-            ?? registeredContinuedSlots[0]
+        // Reuse this episode's own slot, else one with no running task. A
+        // *pending* request is replaced by a repeat submission, which is
+        // documented and harmless; a *running* task is not, and the old code's
+        // "else the oldest" fallback aimed a submission straight at one. The
+        // persisted map cannot tell the difference — an assignment outlives
+        // the process that made it — so liveness is tracked separately here
+        // and a slot is only reused once its task has reported back.
+        let assigned = slots.first { $0.value == episode.guid }?.key
+        let free = registeredContinuedSlots.first {
+            slots[$0] == nil && !liveContinuedSlots.contains($0)
+        }
+        let stale = registeredContinuedSlots.first {
+            !liveContinuedSlots.contains($0)
+        }
+        guard let identifier = assigned ?? free ?? stale else {
+            // Both slots are genuinely busy. Skipping costs this episode its
+            // system progress UI and nothing else: the foreground job is
+            // already running and a BGProcessing successor is queued right
+            // after this returns.
+            logger.debug("No free continued-processing slot; skipping request")
+            return
+        }
 
         slots[identifier] = episode.guid
         setContinuedSlots(slots)
@@ -582,13 +710,9 @@ enum BackgroundWork {
             title: "Preparing episode",
             subtitle: episode.title)
         request.strategy = .queue
-        do {
-            try BGTaskScheduler.shared.submit(request)
-        } catch {
-            releaseContinuedSlot(identifier)
-            // Foreground pipeline work and its durable download still proceed.
-            logger.debug("Continued processing unavailable: \(error.localizedDescription, privacy: .public)")
-        }
+        // Foreground pipeline work and its durable download proceed either
+        // way, so a refusal here is only ever a log line.
+        submit(request, describedAs: "Continued processing")
     }
 
     private static func continuedSlots() -> [String: String] {
@@ -600,7 +724,8 @@ enum BackgroundWork {
         UserDefaults.standard.set(slots, forKey: continuedSlotsKey)
     }
 
-    private static func releaseContinuedSlot(_ identifier: String) {
+    fileprivate static func releaseContinuedSlot(_ identifier: String) {
+        liveContinuedSlots.remove(identifier)
         var slots = continuedSlots()
         guard slots.removeValue(forKey: identifier) != nil else { return }
         setContinuedSlots(slots)
@@ -701,54 +826,85 @@ enum BackgroundWork {
     }
 
     private static func handleContinuedProcessing(_ task: BGContinuedProcessingTask) {
+        let identifier = task.identifier
+        // Live from the moment the system hands the task over, so a second
+        // submission cannot aim at a slot that is already running one.
+        liveContinuedSlots.insert(identifier)
+        let session = ContinuedTaskSession(task: task)
+
+        // First, before any early return: a launch handler that returns with
+        // no expiration handler set gets its task marked complete and
+        // unsuccessful straight away, and everything below would then be
+        // talking to a finished task.
+        //
+        // Expiring deliberately does *not* cancel the pipeline. This task is a
+        // progress surface for a preparation the person asked for in the
+        // foreground; the old handler cancelled the work that surface was
+        // describing. Every stage is checkpointed, and the foreground app and
+        // the BGProcessing successor both resume it.
+        task.expirationHandler = {
+            onMainActor { session.complete(success: false) }
+        }
+
         guard let pipeline = pipelineProvider?(),
               let context = contextProvider?(),
-              let episode = episode(forContinuedIdentifier: task.identifier,
+              let episode = episode(forContinuedIdentifier: identifier,
                                     context: context) else {
-            releaseContinuedSlot(task.identifier)
-            task.setTaskCompleted(success: false)
+            session.complete(success: false)
             return
         }
 
         task.progress.totalUnitCount = 100
         if episode.processing == .ready {
             task.progress.completedUnitCount = 100
-            releaseContinuedSlot(task.identifier)
             BackgroundRunHistory.recordProcessing(
                 outcome: "Already prepared", episodes: 0)
-            task.setTaskCompleted(success: true)
+            session.complete(success: true)
             return
         }
         task.progress.completedUnitCount = 0
-        let work = Task { @MainActor in
-            let reporter = Task { @MainActor in
-                while !Task.isCancelled {
-                    let value = pipeline.progress(for: episode.guid)?.value
-                        ?? Pipeline.forecast(for: episode)
-                    let fractions = [value.download.fraction,
-                                     value.transcribe.fraction,
-                                     value.analyze.fraction]
-                    let completed = Int64((fractions.reduce(0, +) / 3 * 100).rounded())
-                    task.progress.completedUnitCount = min(99, max(0, completed))
-                    task.updateTitle("Preparing episode", subtitle: value.currentLabel)
-                    try? await Task.sleep(for: .milliseconds(500))
-                }
+
+        // Drives the episode as well as watching it: on a background relaunch
+        // this task is the only thing running, so it has to start the work.
+        let work = Task { @MainActor in await pipeline.processAndWait(episode) }
+        session.observe(with: Task { @MainActor in
+            // A continued task must keep reporting progress — the scheduler
+            // expires ones that look stalled — and must stop the moment the
+            // task is finished, because these calls are illegal after that.
+            while !Task.isCancelled, !session.isCompleted {
+                let value = pipeline.progress(for: episode.guid)?.value
+                    ?? Pipeline.forecast(for: episode)
+                task.progress.completedUnitCount = unitCount(for: value)
+                task.updateTitle("Preparing episode", subtitle: value.currentLabel)
+                try? await Task.sleep(for: .milliseconds(500))
             }
-            await pipeline.processAndWait(episode)
-            reporter.cancel()
-            task.progress.completedUnitCount = episode.processing == .ready ? 100 : 99
-        }
-        task.expirationHandler = { work.cancel() }
+        })
+
         Task { @MainActor in
             await work.value
-            releaseContinuedSlot(task.identifier)
-            let success = !work.isCancelled && episode.processing == .ready
+            guard !session.isCompleted else { return }
+            let success = episode.processing == .ready
+            task.progress.completedUnitCount = success ? 100 : 99
             BackgroundRunHistory.recordProcessing(
-                outcome: success ? "Continued task completed" : "Continued task expired",
+                outcome: success ? "Continued task completed" : "Continued task ended",
                 episodes: success ? 1 : 0)
             logger.info("Continued processing finished; success=\(success)")
-            task.setTaskCompleted(success: success)
+            session.complete(success: success)
         }
+    }
+
+    /// Mean stage progress as the system's 0...100 units.
+    ///
+    /// `Int64(_: Double)` traps on NaN and infinity. Nothing should feed one
+    /// in, but this runs only inside a system-launched task, where a trap
+    /// surfaces as a crash report with no user action attached to it.
+    private static func unitCount(for value: PipelineProgress) -> Int64 {
+        let fractions = [value.download.fraction,
+                         value.transcribe.fraction,
+                         value.analyze.fraction]
+        let mean = fractions.reduce(0, +) / Double(fractions.count)
+        guard mean.isFinite else { return 0 }
+        return min(99, max(0, Int64((mean * 100).rounded())))
     }
 
     private static func episode(forContinuedIdentifier identifier: String,
