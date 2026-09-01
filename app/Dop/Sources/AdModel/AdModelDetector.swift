@@ -128,8 +128,16 @@ actor AdModelDetector {
     /// line/window occurrence and then across occurrences, exactly as they
     /// are for detect(_:). Decoding is deliberately not part of this API;
     /// the engine owns thresholding, merging, and duration gates.
-    func lineProbabilities(_ lines: [TranscriptSegment]) async throws -> [Double] {
-        let inference = try await inferLineProbabilities(lines)
+    ///
+    /// `progress` reports completed windows as a 0...1 fraction. Inference is
+    /// the long pole of the ad stage — one prediction per window, sequentially
+    /// — so the window loop is the only place with enough resolution to move a
+    /// progress bar. It is called from this actor, never the main one.
+    func lineProbabilities(
+        _ lines: [TranscriptSegment],
+        progress: (@Sendable (Double) -> Void)? = nil
+    ) async throws -> [Double] {
+        let inference = try await inferLineProbabilities(lines, progress: progress)
         log(metrics: inference.metrics)
         return inference.lineProbabilities
     }
@@ -151,14 +159,17 @@ actor AdModelDetector {
     }
 
     private func inferLineProbabilities(
-        _ lines: [TranscriptSegment]
+        _ lines: [TranscriptSegment],
+        progress: (@Sendable (Double) -> Void)? = nil
     ) async throws -> LineProbabilityInference {
         let started = DispatchTime.now().uptimeNanoseconds
         let windowing = try Self.buildWindows(
             lines: lines, tokenizer: tokenizer, config: config)
         var perLineProbabilities = [[Double]](repeating: [], count: lines.count)
 
-        for window in windowing.windows {
+        let windowCount = windowing.windows.count
+        progress?(windowCount == 0 ? 1 : 0)
+        for (index, window) in windowing.windows.enumerated() {
             let probabilities = try await predict(window)
             var valuesByLine = [Int: [Double]]()
             for tokenIndex in window.tokenLineIndices.indices {
@@ -172,6 +183,7 @@ actor AdModelDetector {
                 perLineProbabilities[lineIndex].append(
                     values.reduce(0, +) / Double(values.count))
             }
+            progress?(Double(index + 1) / Double(windowCount))
         }
 
         let lineProbabilities = perLineProbabilities.map { values in
@@ -180,7 +192,7 @@ actor AdModelDetector {
         }
         let elapsed = Double(DispatchTime.now().uptimeNanoseconds - started) / 1_000_000_000
         let metrics = AdModelPassMetrics(
-            windowCount: windowing.windows.count,
+            windowCount: windowCount,
             truncatedLineCount: windowing.truncatedLineCount,
             wallClockSeconds: elapsed)
         return LineProbabilityInference(lineProbabilities: lineProbabilities, metrics: metrics)

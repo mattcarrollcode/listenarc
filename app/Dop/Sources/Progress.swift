@@ -110,8 +110,22 @@ enum Estimates {
     /// before it starts, and as the seed for the live estimator.
     static let transcriptionRealtimeFactor: Double = 39.5
 
-    /// Measured: 31 ms per episode for the lexical detector.
-    static let analysisSeconds: Double = 0.05
+    /// The ad stage stopped being "the lexical detector" when the Core ML
+    /// release joined it: it now loads the model, runs one prediction per
+    /// window, and only then fuses that with the lexical pass. Its cost tracks
+    /// episode length rather than being a constant, so predict it from the
+    /// audio duration. Device measurements: 0.862 s of Core ML per 60 minutes
+    /// of audio, and a lexical+engine pass of 639 ms for an 82-minute fixture.
+    /// The fixed term covers loading the model on the first episode after
+    /// launch, which later episodes get for free.
+    static let analysisSecondsPerAudioHour: Double = 1.5
+    static let analysisFixedSeconds: Double = 0.5
+
+    static func analysisSeconds(audioDuration: Double) -> Double {
+        guard audioDuration > 0 else { return analysisFixedSeconds }
+        return analysisFixedSeconds
+            + audioDuration / 3_600 * analysisSecondsPerAudioHour
+    }
 
     /// Podcast enclosures are typically 64–128 kbps; 96 kbps is a fair middle
     /// for predicting a download size when the feed omits `length`.

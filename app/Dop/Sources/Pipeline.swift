@@ -149,7 +149,8 @@ final class Pipeline {
             p.analyze.fraction = 1
             p.analyze.eta = nil
         } else {
-            p.analyze.eta = Estimates.analysisSeconds
+            p.analyze.eta = Estimates.analysisSeconds(
+                audioDuration: episode.duration)
         }
 
         if episode.processing == .failed {
@@ -319,14 +320,25 @@ final class Pipeline {
 
                 // ── 3. Find ads ────────────────────────────────────────────
                 try Task.checkCancellation()
-                self.mutate(guid, immediate: true) { $0.analyze.phase = .active }
+                self.mutate(guid, immediate: true) {
+                    $0.analyze.phase = .active
+                    $0.analyze.fraction = 0
+                    $0.analyze.eta = Estimates.analysisSeconds(
+                        audioDuration: episode.duration)
+                }
                 episode.processing = .analyzing
 
                 // The engine owns lexical/model fusion and persistence. Keep
                 // this call identical to the redetect path so a first pass
                 // cannot disagree with a later re-run.
+                let analysisEstimator = RateBox()
                 await withBackgroundStage("detect") {
-                    await self.detectAndPersist(episode: episode, transcript: segments)
+                    await self.detectAndPersist(
+                        episode: episode, transcript: segments
+                    ) { [weak self] fraction in
+                        self?.reportAnalysis(guid, fraction: fraction,
+                                             estimator: analysisEstimator)
+                    }
                 }
                 self.mutate(guid, immediate: true) {
                     $0.analyze.phase = .done
@@ -407,7 +419,8 @@ final class Pipeline {
         redetectProgress.queuePosition = nil
         redetectProgress.analyze.phase = .active
         redetectProgress.analyze.fraction = 0
-        redetectProgress.analyze.eta = Estimates.analysisSeconds
+        redetectProgress.analyze.eta = Estimates.analysisSeconds(
+            audioDuration: episode.duration)
         setProgress(episode.guid, value: redetectProgress)
         Persistence.save(context, operation: "Start ad redetection", pipeline: self)
         // Redetection intentionally clears the old derived rows before the
@@ -416,10 +429,17 @@ final class Pipeline {
         // computed; `finishDetection` posts again for the final result.
         NotificationCenter.default.post(
             name: .listenArcEpisodeSegmentsDidChange, object: episode.guid)
+        let guid = episode.guid
+        let analysisEstimator = RateBox()
         Task { @MainActor [weak self] in
             guard let self else { return }
             defer { self.redetecting.remove(episode.guid) }
-            await self.detectAndPersist(episode: episode, transcript: segments)
+            await self.detectAndPersist(
+                episode: episode, transcript: segments
+            ) { [weak self] fraction in
+                self?.reportAnalysis(guid, fraction: fraction,
+                                     estimator: analysisEstimator)
+            }
             if episode.chapters.isEmpty {
                 await self.generateChaptersIfNeeded(episode)
             }
@@ -532,6 +552,30 @@ final class Pipeline {
         }
     }
 
+    /// Publishes an ad-stage checkpoint and converts the measured
+    /// fraction-per-second into a real ETA, replacing the duration-based
+    /// prediction the stage started with. Deliberately monotonic: the stage
+    /// reports from two producers (model windows, then fusion) and a bar that
+    /// slides backwards reads as a bug even when the number is honest.
+    private func reportAnalysis(_ guid: String, fraction: Double,
+                                estimator: RateBox) {
+        // A window report hops to this actor, so it can land after the pass
+        // finished and `discardSuccessfulProgress` dropped the job's progress.
+        // `mutate` would recreate the object, resurrecting a ready episode as
+        // "analyzing", so only report into one that is still live.
+        guard progressObjects[guid] != nil else { return }
+        let clamped = min(max(fraction, 0), 1)
+        let eta = estimator.tick(clamped, remaining: 1 - clamped)
+        mutate(guid) {
+            guard clamped > $0.analyze.fraction else { return }
+            $0.analyze.fraction = clamped
+            if let eta {
+                $0.analyze.eta = eta
+                $0.analyze.isEstimate = false
+            }
+        }
+    }
+
     private func flushProgress(_ guid: String) {
         progressFlushTasks.removeValue(forKey: guid)
         guard let value = pendingProgress.removeValue(forKey: guid) else { return }
@@ -618,6 +662,17 @@ final class Pipeline {
         }
     }
 
+    /// Where the ad stage's bar stands after each part of the pass finishes.
+    /// Weighted by measured cost: the per-window Core ML pass dominates, so it
+    /// owns the widest span, and the engine's lexical/fusion pass — which has
+    /// no checkpoints of its own — gets the remainder rather than a fabricated
+    /// creep. An episode with no calibrated model skips straight from
+    /// `analysisModelReady` to `analysisFusionStart`.
+    private static let analysisPolicyLoaded: Double = 0.05
+    private static let analysisModelReady: Double = 0.20
+    private static let analysisFusionStart: Double = 0.80
+    private static let analysisFusionDone: Double = 0.97
+
     /// Runs one complete, policy-driven detection pass and persists only the
     /// engine's final blocks. Model loading and inference are best effort: a
     /// missing/broken release must not prevent lexical detection from
@@ -625,7 +680,8 @@ final class Pipeline {
     /// the engine's gates and fusion behaviour.
     private func detectAndPersist(
         episode: Episode,
-        transcript: [TranscriptSegment]
+        transcript: [TranscriptSegment],
+        progress: @escaping @MainActor @Sendable (Double) -> Void = { _ in }
     ) async {
         guard let policy = await loadDetectionPolicy(for: episode.guid) else {
             // A missing or malformed imported policy must never make the
@@ -635,6 +691,7 @@ final class Pipeline {
             finishDetection(for: episode)
             return
         }
+        progress(Self.analysisPolicyLoaded)
 
         // Do not let model availability determine whether the lexical pass
         // runs. The adapter is an optional enhancement to the same engine
@@ -647,6 +704,9 @@ final class Pipeline {
                 "Ad model unavailable for \(episode.guid, privacy: .public): \(error.localizedDescription, privacy: .public)")
             adapter = nil
         }
+        // Compiling or loading the Core ML release is the one part of this
+        // stage the first episode after launch pays for and later ones don't.
+        progress(Self.analysisModelReady)
 
         var modelProbabilities: [Double]?
         var modelIsCalibrated = false
@@ -655,7 +715,18 @@ final class Pipeline {
             modelIsCalibrated = adapter.isCalibrated
             if modelIsCalibrated {
                 do {
-                    modelProbabilities = try await adapter.lineProbabilities(for: transcript)
+                    // Inference is the long pole; the detector reports one
+                    // step per window and this maps that onto the stage's
+                    // share of the bar. The callback arrives on the model
+                    // actor, so hop before touching progress state.
+                    let span = Self.analysisFusionStart - Self.analysisModelReady
+                    modelProbabilities = try await adapter.lineProbabilities(
+                        for: transcript
+                    ) { window in
+                        Task { @MainActor in
+                            progress(Self.analysisModelReady + window * span)
+                        }
+                    }
                     modelVersion = Self.modelProvenanceVersion(
                         rawVersion: adapter.version,
                         probabilitiesConsumed: true)
@@ -678,6 +749,8 @@ final class Pipeline {
             modelProbabilities = nil
         }
 
+        progress(Self.analysisFusionStart)
+
         let duration = max(episode.duration, transcript.last?.end ?? 0)
         let emitModelOnly = modelIsCalibrated && AdModelSettings.skipModelBlocks
         let showTitle = episode.podcast?.title
@@ -690,6 +763,7 @@ final class Pipeline {
             emitModelOnly: emitModelOnly,
             showTitle: showTitle)
         let result = detection.result
+        progress(Self.analysisFusionDone)
 
         // Imported policies are versioned, so the persisted provenance tells
         // the audit/export path exactly which engine policy, lexical detector,

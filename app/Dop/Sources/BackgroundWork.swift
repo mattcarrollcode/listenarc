@@ -248,6 +248,61 @@ enum BackgroundDownloadError: LocalizedError, Sendable {
     }
 }
 
+/// Ends one `beginBackgroundTask` assertion exactly once.
+///
+/// Both halves of that "exactly once" are fatal to get wrong. UIKit terminates
+/// the app when an expiration handler returns with its assertion still held,
+/// and it traps when the same identifier is ended twice — so the handler and
+/// the normal exit have to race for the same one-shot rather than each owning
+/// their own `endBackgroundTask` call.
+private final class BackgroundStageAssertion: @unchecked Sendable {
+    private let lock = NSLock()
+    private var identifier: UIBackgroundTaskIdentifier = .invalid
+    private var ended = false
+
+    /// Adopt the identifier `beginBackgroundTask` returned. If expiration
+    /// somehow beat the assignment, end it immediately instead of storing it.
+    func arm(_ value: UIBackgroundTaskIdentifier) {
+        lock.lock()
+        guard !ended else {
+            lock.unlock()
+            Self.end(value)
+            return
+        }
+        identifier = value
+        lock.unlock()
+    }
+
+    func end() {
+        lock.lock()
+        guard !ended else { lock.unlock(); return }
+        ended = true
+        let value = identifier
+        identifier = .invalid
+        lock.unlock()
+        Self.end(value)
+    }
+
+    private static func end(_ value: UIBackgroundTaskIdentifier) {
+        guard value != .invalid else { return }
+        // Both callers are already on the main thread — UIKit documents that
+        // it runs the expiration handler there — but this is the code that
+        // exists to stop a termination, so it does not get to trap on an
+        // assumption. Off-thread it hops instead of asserting.
+        if Thread.isMainThread {
+            MainActor.assumeIsolated {
+                UIApplication.shared.endBackgroundTask(value)
+            }
+        } else {
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    UIApplication.shared.endBackgroundTask(value)
+                }
+            }
+        }
+    }
+}
+
 /// A short UIApplication grace assertion for one checkpointed pipeline stage.
 /// This is measured in seconds, not minutes; BGProcessing/continued processing
 /// remain the mechanisms for sustained work.
@@ -257,17 +312,22 @@ func withBackgroundStage<T: Sendable>(
     operation: @escaping @MainActor () async throws -> T
 ) async rethrows -> T {
     let stage = Task { @MainActor in try await operation() }
+    let assertion = BackgroundStageAssertion()
     let identifier = UIApplication.shared.beginBackgroundTask(
         withName: "ListenArc.\(name)") {
-            // Expiration asks the current stage to stop at its next supported
-            // cancellation point; already-persisted prior stages remain valid.
+            // The assertion has to be released here, before this handler
+            // returns — UIKit kills the app if it is still held, and asking
+            // the stage to stop is not the same as it having stopped. Neither
+            // `SpeechAnalyzer.analyzeSequence` nor a Core ML pass has a
+            // cancellation point on the scale of the grace period, so waiting
+            // for `stage.value` to unwind is exactly the termination UIKit
+            // documents. Cancellation is still requested; already-persisted
+            // prior stages remain valid and the next pass resumes from them.
+            assertion.end()
             stage.cancel()
         }
-    defer {
-        if identifier != .invalid {
-            UIApplication.shared.endBackgroundTask(identifier)
-        }
-    }
+    assertion.arm(identifier)
+    defer { assertion.end() }
     return try await withTaskCancellationHandler {
         try await stage.value
     } onCancel: {

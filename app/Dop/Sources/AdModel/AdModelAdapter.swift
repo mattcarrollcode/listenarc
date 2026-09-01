@@ -10,7 +10,23 @@ protocol AdModelAdapter: Sendable {
     var isCalibrated: Bool { get }
 
     /// Returns exactly one probability for each input line, in the same order.
-    func lineProbabilities(for transcript: [TranscriptSegment]) async throws -> [Double]
+    ///
+    /// `progress` reports how much of the pass is done as a 0...1 fraction, so
+    /// the pipeline can show movement during what is the slowest part of ad
+    /// detection. A release with no natural checkpoints may report only the
+    /// end; it must never report a value outside 0...1 or go backwards.
+    func lineProbabilities(
+        for transcript: [TranscriptSegment],
+        progress: (@Sendable (Double) -> Void)?
+    ) async throws -> [Double]
+}
+
+extension AdModelAdapter {
+    /// For callers that only want the probabilities — parity tests, the
+    /// diagnostics screen — and have nothing to report progress to.
+    func lineProbabilities(for transcript: [TranscriptSegment]) async throws -> [Double] {
+        try await lineProbabilities(for: transcript, progress: nil)
+    }
 }
 
 /// Errors raised when an adapter cannot satisfy the line-probability
@@ -304,8 +320,11 @@ struct AdModelV2Adapter: AdModelAdapter {
         self.version = version
     }
 
-    func lineProbabilities(for transcript: [TranscriptSegment]) async throws -> [Double] {
-        let raw = try await detector.lineProbabilities(transcript)
+    func lineProbabilities(
+        for transcript: [TranscriptSegment],
+        progress: (@Sendable (Double) -> Void)?
+    ) async throws -> [Double] {
+        let raw = try await detector.lineProbabilities(transcript, progress: progress)
         guard raw.count == transcript.count else {
             throw AdModelAdapterError.invalidProbabilityCount(
                 expected: transcript.count, actual: raw.count)
