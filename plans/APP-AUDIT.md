@@ -3,9 +3,11 @@
 **Status:** Implemented · **Created:** 2026-09-01 · **Completed:** 2026-09-01 · **Original scope:** `app/Dop` (renamed to `app/ListenArc`), `app/Tests`, and `app/project.yml`.
 
 Implementation verification: Debug and Release simulator builds succeed; the
-full simulator test suite passes; and the Release bundle contains none of the
-debug/sample or test fixtures identified below. Findings that called for a
-product choice were resolved in code and UI copy (temporary passthrough remains
+full simulator test suite passes (92 tests, 1 skipped, 0 failures); and the
+Release bundle contains none of the debug/sample or test fixtures identified
+below — its only resources are the Core ML model, `admodel-config.json`,
+`engine-policy.json`, `vocab.txt`, and the asset catalog. Findings that called
+for a product choice were resolved in code and UI copy (temporary passthrough remains
 documented, the failed model gate is surfaced, charging copy now matches its
 background-only behavior, pause retains the audio session, and the unused URL
 scheme and microphone usage declaration were removed).

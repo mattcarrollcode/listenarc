@@ -13,8 +13,8 @@ enum AdModelSettings {
     private static let skipModelBlocksStore = LockedPreference<Bool>(
         boolKey: skipModelBlocksKey)
 
-    /// Must run before anything reads the key — `CachedUserDefaultBool` snapshots
-    /// it once, and `@AppStorage` resolves against the same registration domain.
+    /// Must run before anything reads the key — `LockedPreference` snapshots it
+    /// once, and `AppModel` mirrors that snapshot for SwiftUI to observe.
     static func registerDefaults(_ defaults: UserDefaults = .standard) {
         defaults.register(defaults: [skipModelBlocksKey: true])
     }

@@ -1,9 +1,10 @@
 import Foundation
 
-/// The immutable output of one pure ad-engine pass. `rejected` intentionally
-/// retains candidate intervals instead of only counts: the audit UI and the
-/// benchmark census can attribute every decision to a named rule or sanity
-/// gate.
+/// The immutable output of one pure ad-engine pass. `rejected` and `trace`
+/// intentionally retain candidate intervals instead of only counts, so the
+/// benchmark census and the engine tests can attribute every decision to a
+/// named rule or sanity gate. Production leaves both empty: they are built
+/// only when a caller passes `collectTrace: true`.
 struct AdEngineResult: Sendable {
     struct Block: Sendable, Equatable {
         let start: Double
@@ -100,6 +101,7 @@ enum AdEngine {
     /// Runs the policy-driven pure engine. The model adapter supplies
     /// calibrated probabilities; this function has no Core ML, SwiftData, or
     /// UI dependencies.
+    ///
     /// Runtime knobs are kept separate from the shipped policy so Settings
     /// can change model-only emission and an adapter can accurately report
     /// calibration status. An uncalibrated model is forced into the policy's
