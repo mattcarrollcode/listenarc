@@ -117,7 +117,10 @@ final class AppAuditFixTests: XCTestCase {
         AppDefaults.register(defaults)
         XCTAssertTrue(defaults.bool(
             forKey: AppDefaults.autoPrepareQueuedEpisodesKey))
-        XCTAssertTrue(defaults.bool(
+        // Off by default: requiring external power on top of the system's own
+        // idle scheduling meant background preparation never ran for anyone
+        // who does not charge overnight.
+        XCTAssertFalse(defaults.bool(
             forKey: AppDefaults.prepareOnlyWhileChargingKey))
     }
 

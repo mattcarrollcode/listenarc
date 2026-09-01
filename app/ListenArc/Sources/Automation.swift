@@ -149,9 +149,7 @@ enum EpisodeAutomation {
             descriptor.fetchLimit = podcast.preparesLatestCount
             let latest = (try? context.fetch(descriptor)) ?? []
             var startedAny = false
-            for episode in latest
-            where episode.processing != .ready && episode.processing != .failed &&
-                !episode.isCompleted && !episode.enclosureURL.isEmpty {
+            for episode in latest where episode.needsPreparation() {
                 BackgroundDownloader.shared.start(
                     guid: episode.guid, from: episode.enclosureURL)
                 pipeline.process(episode)
@@ -198,10 +196,7 @@ enum EpisodeAutomation {
                                         userInitiated: Bool = false) -> Bool {
         guard app.autoPrepareQueuedEpisodes,
               let pipeline,
-              episode.processing != .ready,
-              episode.processing != .failed,
-              !episode.isCompleted,
-              !episode.enclosureURL.isEmpty else { return false }
+              episode.needsPreparation() else { return false }
         if userInitiated {
             // `prepareNow` submits its own continued-processing task and a
             // BGProcessing successor.

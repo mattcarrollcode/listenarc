@@ -31,13 +31,20 @@ enum AppDefaults {
     static let transcriptChapterIndexExpandedKey = "transcriptChapterIndexExpanded"
 
     /// Register the product defaults before any model or view reads them.
-    /// Queue preparation defaults on because the queue promises preparation;
-    /// sustained bulk processing remains battery-conservative by default.
+    ///
+    /// Queue preparation defaults on because the queue promises preparation.
+    /// The charging requirement defaults *off*: it maps to
+    /// `BGProcessingTaskRequest.requiresExternalPower`, and iOS already runs
+    /// these tasks only when the device is idle and has power to spare.
+    /// Requiring external power on top of that meant a person who never plugs
+    /// in overnight got no background preparation at all — the queue simply
+    /// never advanced until they opened the app. The setting stays for people
+    /// who do want to hold bulk work back to charging time.
     static func register(_ defaults: UserDefaults = .standard) {
         AdModelSettings.registerDefaults(defaults)
         defaults.register(defaults: [
             autoPrepareQueuedEpisodesKey: true,
-            prepareOnlyWhileChargingKey: true
+            prepareOnlyWhileChargingKey: false
         ])
     }
 }
@@ -139,6 +146,11 @@ extension LockedPreference where Value == Bool {
     var playedAt: Date?
     var addedToQueueAt: Date?
     var processingRaw: Int
+    // Optional so failure bookkeeping stays a lightweight migration. A library
+    // created before these existed reads as "never failed", which is the right
+    // starting point for an episode automation had already given up on.
+    var lastFailedAt: Date?
+    var preparationFailureCount: Int?
     var transcriptJSON: Data?
     var podcast: Podcast?
 
@@ -203,6 +215,51 @@ extension LockedPreference where Value == Bool {
 
     static let completionFraction = 0.9
     static let restartFraction = 0.95
+
+    /// Base wait before automation retries a failed preparation, doubling per
+    /// consecutive failure up to `maxPreparationRetryDelay`.
+    static let preparationRetryDelay: TimeInterval = 30 * 60
+    static let maxPreparationRetryDelay: TimeInterval = 12 * 60 * 60
+    /// Consecutive failures after which automation stops retrying on its own.
+    /// Reaching this means the episode is broken in a way waiting will not fix
+    /// — a dead enclosure URL, usually — and the person can still force a run
+    /// from the episode screen.
+    static let maxPreparationFailures = 8
+
+    /// Whether automated preparation should pick this episode up.
+    ///
+    /// `.failed` used to be terminal: every automated path excluded it, so one
+    /// transient error — a dropped connection, a speech asset still
+    /// installing, a background stage that ran out of time — removed the
+    /// episode from the queue, the feed rules, and every background pass for
+    /// good. Failures now expire.
+    func needsPreparation(now: Date = .now) -> Bool {
+        guard !enclosureURL.isEmpty, !isCompleted, processing != .ready else {
+            return false
+        }
+        guard processing == .failed else { return true }
+        let failures = preparationFailureCount ?? 1
+        guard failures < Self.maxPreparationFailures else { return false }
+        guard let lastFailedAt else { return true }
+        let backoff = min(
+            Self.maxPreparationRetryDelay,
+            Self.preparationRetryDelay * pow(2, Double(failures - 1)))
+        return now.timeIntervalSince(lastFailedAt) >= backoff
+    }
+
+    /// Clear failure bookkeeping once a run gets somewhere. Called when a
+    /// stage completes, so a long episode that fails late does not carry the
+    /// backoff from an unrelated earlier failure.
+    func clearPreparationFailures() {
+        guard lastFailedAt != nil || preparationFailureCount != nil else { return }
+        lastFailedAt = nil
+        preparationFailureCount = nil
+    }
+
+    func recordPreparationFailure(now: Date = .now) {
+        lastFailedAt = now
+        preparationFailureCount = (preparationFailureCount ?? 0) + 1
+    }
 }
 
 @Model final class AdSegment {

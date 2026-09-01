@@ -69,18 +69,36 @@ final class BackgroundDownloader: NSObject, URLSessionDownloadDelegate, @uncheck
         }
     }
 
-    private lazy var session: URLSession = {
-        let config = URLSessionConfiguration.background(
-            withIdentifier: BackgroundIdentifiers.downloadSession)
-        // Podcast publishing cadence is measured in hours, not seconds. Let
-        // the system batch durable transfers into favorable network/power
-        // windows instead of racing every enclosure onto the radio.
-        config.isDiscretionary = true
+    /// The transfer policy, separated from the session so it can be asserted
+    /// without standing up a real background session. These flags decide
+    /// whether a queued episode ever actually arrives.
+    static func makeSessionConfiguration(
+        identifier: String = BackgroundIdentifiers.downloadSession
+    ) -> URLSessionConfiguration {
+        let config = URLSessionConfiguration.background(withIdentifier: identifier)
+        // Not discretionary. Every transfer this session runs was asked for —
+        // the person queued the episode, tapped Prepare, or subscribed to a
+        // show with automation on. `isDiscretionary` hands the start time to
+        // the system, which waits for charging and Wi-Fi and may hold an
+        // enclosure for hours; the symptom is an episode that just never
+        // downloads. The session is still a *background* session, so transfers
+        // survive suspension and termination either way.
+        config.isDiscretionary = false
         config.sessionSendsLaunchEvents = true
+        // These three have to agree. `allowsCellularAccess = true` alone is
+        // not enough: iOS classifies cellular as expensive, so leaving
+        // `allowsExpensiveNetworkAccess` false silently blocked every transfer
+        // that was not on Wi-Fi. Constrained (Low Data Mode) stays off — that
+        // one is an explicit request from the person to stop bulk transfers.
         config.allowsCellularAccess = true
-        config.allowsExpensiveNetworkAccess = false
+        config.allowsExpensiveNetworkAccess = true
         config.allowsConstrainedNetworkAccess = false
-        return URLSession(configuration: config, delegate: self, delegateQueue: nil)
+        return config
+    }
+
+    private lazy var session: URLSession = {
+        URLSession(configuration: Self.makeSessionConfiguration(),
+                   delegate: self, delegateQueue: nil)
     }()
 
     static var audioDirectory: URL {
@@ -186,10 +204,25 @@ final class BackgroundDownloader: NSObject, URLSessionDownloadDelegate, @uncheck
         let continuation = continuations.removeValue(forKey: guid)
         progressHandlers.removeValue(forKey: guid)
         lock.unlock()
-        // Seen through in this process, so the next launch has nothing to
-        // reconcile for it.
-        Self.clearInFlight(guid)
-        continuation?.resume(with: result)
+
+        if let continuation {
+            // A live pipeline job received the result, so it is about to write
+            // `localFileName` itself and the next launch has nothing to
+            // reconcile for this episode.
+            Self.clearInFlight(guid)
+            continuation.resume(with: result)
+            return
+        }
+
+        // Nobody was waiting. This is the case the in-flight list exists for:
+        // iOS relaunched us in the background purely to deliver this event, so
+        // the process that started the transfer — and the continuation that
+        // would have persisted the filename — is gone. Clearing the marker
+        // here used to strand the file, because `reconcileDownloads` reads
+        // exactly this list to decide which episodes to attach. Keep the guid
+        // until reconciliation has written it to the store, and let a failed
+        // transfer go so it is retried rather than reconciled forever.
+        if case .failure = result { Self.clearInFlight(guid) }
     }
 
     // MARK: URLSessionDownloadDelegate
@@ -229,12 +262,28 @@ final class BackgroundDownloader: NSObject, URLSessionDownloadDelegate, @uncheck
         if let error { finish(guid, with: .failure(error)) }
     }
 
+    /// Every event in this batch has been delivered.
+    ///
+    /// On a background relaunch this is the only chance to act on them. The
+    /// delegate callbacks above moved files into place but wrote nothing to
+    /// the store, and there is no scene — so `RootView.catchUpForegroundWork`
+    /// never runs and `scenePhase` never reaches `.background`, which is what
+    /// otherwise schedules the follow-on work. Without this hop, a download
+    /// that completed while the app was suspended sat on disk, unattached and
+    /// untranscribed, until the person next opened the app.
     func urlSessionDidFinishEvents(forBackgroundURLSession session: URLSession) {
         lock.lock()
         let handler = storedSystemCompletionHandler
         storedSystemCompletionHandler = nil
         lock.unlock()
-        DispatchQueue.main.async { handler?() }
+        DispatchQueue.main.async {
+            MainActor.assumeIsolated {
+                BackgroundWork.resumeAfterBackgroundDownloads()
+            }
+            // Documented contract: call this once the events are handled, or
+            // the system takes the app's background time away next launch.
+            handler?()
+        }
     }
 }
 
@@ -612,6 +661,29 @@ enum BackgroundWork {
         submitProcessing(earliestBeginDate: nil)
     }
 
+    /// Called when a background URL session has finished delivering a batch of
+    /// events, including on a relaunch into the background with no scene.
+    ///
+    /// Attaching the file is the half that has to happen right now: the
+    /// downloader deliberately leaves the guid in its in-flight list until the
+    /// store records the filename, and this is the only code that closes that
+    /// loop outside a foreground launch. Transcription and detection are then
+    /// left to a BGProcessing task rather than started here, because the
+    /// runtime this callback gets is measured in seconds and the person may
+    /// not open the app for hours.
+    static func resumeAfterBackgroundDownloads() {
+        guard let context = contextProvider?() else { return }
+        // Deliberately keyed off what reconciliation attached rather than a
+        // `pendingEpisodes` scan: this runs before the system's completion
+        // handler, which iOS expects promptly, and that scan costs a fetch per
+        // podcast. A batch that attached nothing needs no follow-on pass.
+        guard reconcileDownloads(in: context, pipeline: pipelineProvider?()) else {
+            return
+        }
+        submitProcessingSoon()
+        logger.info("Background download batch delivered; queued a processing pass")
+    }
+
     private static func submitProcessing(earliestBeginDate: Date?) {
         guard registeredProcessing else { return }
         let request = BGProcessingTaskRequest(identifier: BackgroundIdentifiers.processing)
@@ -705,6 +777,12 @@ enum BackgroundWork {
             task.setTaskCompleted(success: false)
             return
         }
+
+        // A transfer may have landed while the app was suspended, leaving the
+        // file on disk and the store still saying "not downloaded". Attaching
+        // it first is what lets this run start at transcription instead of
+        // re-entering the download stage.
+        reconcileDownloads(in: context, pipeline: pipeline)
 
         let work = Task { @MainActor in
             var advanced = 0
@@ -895,12 +973,9 @@ enum BackgroundWork {
         let autoPrepareQueued = UserDefaults.standard.bool(
             forKey: AppDefaults.autoPrepareQueuedEpisodesKey)
 
-        func eligible(_ episode: Episode) -> Bool {
-            episode.processing != .ready &&
-            episode.processing != .failed &&
-            !episode.isCompleted &&
-            !episode.enclosureURL.isEmpty
-        }
+        // Shared with the foreground automation paths so a background pass and
+        // a feed refresh never disagree about what still needs work.
+        func eligible(_ episode: Episode) -> Bool { episode.needsPreparation() }
 
         var episodesByGUID: [String: Episode] = [:]
         if autoPrepareQueued {
@@ -950,14 +1025,18 @@ enum BackgroundWork {
     /// Re-attach audio that a background download delivered while the app was
     /// suspended or terminated. The filename is derived from the GUID, so the
     /// file is findable without any bookkeeping surviving the process.
+    /// Returns whether any episode gained a filename, so a caller on the
+    /// background-relaunch path can decide to schedule follow-on work without
+    /// paying for a full pending-work scan.
+    @discardableResult
     static func reconcileDownloads(in context: ModelContext,
-                                   pipeline: Pipeline? = nil) {
+                                   pipeline: Pipeline? = nil) -> Bool {
         // Only a transfer this app actually started can deliver a file, so ask
         // about those episodes rather than reading the library. The old form
         // fetched every episode and probed the filesystem per row — 677 ms on
         // a 6,000-episode library, and it ran twice on every foreground.
         let guids = BackgroundDownloader.inFlightGUIDs
-        guard !guids.isEmpty else { return }
+        guard !guids.isEmpty else { return false }
 
         // One directory listing, not a `fileExists` probe per episode. The
         // per-episode form also re-entered `audioDirectory`, which attempts a
@@ -965,7 +1044,7 @@ enum BackgroundWork {
         let directory = BackgroundDownloader.audioDirectory
         let present = Set(
             (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? [])
-        guard !present.isEmpty else { return }
+        guard !present.isEmpty else { return false }
 
         let descriptor = FetchDescriptor<Episode>(
             predicate: #Predicate { guids.contains($0.guid) })
@@ -984,6 +1063,7 @@ enum BackgroundWork {
             Persistence.save(context, operation: "Reconcile background downloads",
                              pipeline: pipeline)
         }
+        return changed
     }
 }
 

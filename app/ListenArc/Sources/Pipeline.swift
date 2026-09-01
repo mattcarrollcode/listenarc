@@ -365,6 +365,9 @@ final class Pipeline {
                                  pipeline: self)
             } catch {
                 episode.processing = .failed
+                // Timestamped, so automation retries this episode after a
+                // backoff instead of excluding it permanently.
+                episode.recordPreparationFailure()
                 Persistence.save(self.context, operation: "Mark pipeline failure", pipeline: self)
                 self.lastError = error.localizedDescription
                 self.mutate(guid, immediate: true) {
@@ -471,6 +474,7 @@ final class Pipeline {
                 return
             } catch {
                 episode.processing = .failed
+                episode.recordPreparationFailure()
                 self.lastError = error.localizedDescription
                 Persistence.save(
                     self.context,
@@ -906,6 +910,10 @@ final class Pipeline {
 
     private func finishDetection(for episode: Episode) {
         episode.processing = .ready
+        // A run that reached the end clears any backoff an earlier attempt
+        // left behind, so a later unrelated failure starts from one attempt
+        // rather than inheriting a long wait.
+        episode.clearPreparationFailures()
         Persistence.save(context, operation: "Save detected ad segments", pipeline: self)
         // Initial processing updates this stage immediately after the shared
         // helper returns; redetection has no outer stage wrapper, so complete
