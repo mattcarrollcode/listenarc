@@ -7,10 +7,10 @@ import XCTest
 final class AdFusionTests: XCTestCase {
     func testUnionMergesWithinOneSecondAndTagsLexicalContribution() {
         let result = AdFusion.union(
-            lexical: [AdInterval(start: 10, end: 20)],
+            lexical: [AdFusion.Interval(start: 10, end: 20)],
             model: [
-                AdInterval(start: 21, end: 25),
-                AdInterval(start: 40, end: 50)
+                AdFusion.Interval(start: 21, end: 25),
+                AdFusion.Interval(start: 40, end: 50)
             ])
 
         XCTAssertEqual(result, [
@@ -114,7 +114,7 @@ final class AdFusionTests: XCTestCase {
         let container = try ModelContainer(
             for: Schema([
                 Podcast.self, Episode.self, AdSegment.self,
-                Chapter.self, Annotation.self, Playlist.self
+                Chapter.self, Annotation.self
             ]), configurations: configuration)
         let context = ModelContext(container)
         let episode = makeEpisode()
@@ -160,12 +160,12 @@ final class AdFusionTests: XCTestCase {
         return segment
     }
 
-    private func randomIntervals(using generator: inout SplitMix64) -> [AdInterval] {
+    private func randomIntervals(using generator: inout SplitMix64) -> [AdFusion.Interval] {
         let count = Int(generator.next() % 9)
         return (0..<count).map { _ in
             let start = Double(generator.next() % 240)
             let length = Double(generator.next() % 45)
-            return AdInterval(start: start, end: start + length)
+            return AdFusion.Interval(start: start, end: start + length)
         }
     }
 }

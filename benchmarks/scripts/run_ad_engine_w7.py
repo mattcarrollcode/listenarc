@@ -39,11 +39,11 @@ DEFAULT_OUTPUT = REPOSITORY_ROOT / "benchmarks" / "data" / "analysis" / "ad_engi
 
 SWIFT_SOURCES = (
     SCRIPT_DIR / "ad_engine_w7_compat.swift",
-    REPOSITORY_ROOT / "app" / "Dop" / "Sources" / "AdDetector.swift",
-    REPOSITORY_ROOT / "app" / "Dop" / "Sources" / "AdModel" / "AdFusion.swift",
-    REPOSITORY_ROOT / "app" / "Dop" / "Sources" / "AdRules.swift",
-    REPOSITORY_ROOT / "app" / "Dop" / "Sources" / "AdEnginePolicy.swift",
-    REPOSITORY_ROOT / "app" / "Dop" / "Sources" / "AdEngine.swift",
+    REPOSITORY_ROOT / "app" / "ListenArc" / "Sources" / "AdDetector.swift",
+    REPOSITORY_ROOT / "app" / "ListenArc" / "Sources" / "AdModel" / "AdFusion.swift",
+    REPOSITORY_ROOT / "app" / "ListenArc" / "Sources" / "AdRules.swift",
+    REPOSITORY_ROOT / "app" / "ListenArc" / "Sources" / "AdEnginePolicy.swift",
+    REPOSITORY_ROOT / "app" / "ListenArc" / "Sources" / "AdEngine.swift",
     SCRIPT_DIR / "ad_engine_w7_main.swift",
 )
 
@@ -619,7 +619,7 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
             "top100Lexical": str(top100_lexical_path),
             "goldLexical": str(gold_lexical_path),
             "policy": str(policy_path) if policy_path is not None else str(
-                root / "app/Dop/Resources/AdModel/engine-policy.json"),
+                root / "app/ListenArc/Resources/AdModel/engine-policy.json"),
             "episodes": len(by_slug),
             "top100Episodes": len(top100_slugs),
             "goldEpisodes": len(gold_slugs),
@@ -629,11 +629,11 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
         },
         "engine": {
             "sources": [
-                "app/Dop/Sources/AdDetector.swift",
-                "app/Dop/Sources/AdModel/AdFusion.swift",
-                "app/Dop/Sources/AdRules.swift",
-                "app/Dop/Sources/AdEnginePolicy.swift",
-                "app/Dop/Sources/AdEngine.swift",
+                "app/ListenArc/Sources/AdDetector.swift",
+                "app/ListenArc/Sources/AdModel/AdFusion.swift",
+                "app/ListenArc/Sources/AdRules.swift",
+                "app/ListenArc/Sources/AdEnginePolicy.swift",
+                "app/ListenArc/Sources/AdEngine.swift",
             ],
             "compatSource": "benchmarks/scripts/ad_engine_w7_compat.swift",
             "runnerSource": "benchmarks/scripts/ad_engine_w7_main.swift",

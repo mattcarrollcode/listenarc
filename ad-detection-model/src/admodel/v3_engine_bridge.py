@@ -152,11 +152,11 @@ def _swift_sources(repository: Path) -> list[Path]:
     scripts = repository / "benchmarks/scripts"
     sources = [
         scripts / "ad_engine_w7_compat.swift",
-        repository / "app/Dop/Sources/AdDetector.swift",
-        repository / "app/Dop/Sources/AdModel/AdFusion.swift",
-        repository / "app/Dop/Sources/AdRules.swift",
-        repository / "app/Dop/Sources/AdEnginePolicy.swift",
-        repository / "app/Dop/Sources/AdEngine.swift",
+        repository / "app/ListenArc/Sources/AdDetector.swift",
+        repository / "app/ListenArc/Sources/AdModel/AdFusion.swift",
+        repository / "app/ListenArc/Sources/AdRules.swift",
+        repository / "app/ListenArc/Sources/AdEnginePolicy.swift",
+        repository / "app/ListenArc/Sources/AdEngine.swift",
         scripts / "ad_engine_w7_main.swift",
     ]
     missing = [str(path) for path in sources if not path.exists()]
@@ -413,7 +413,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--checkpoint", default="models/minilm-aug-v2")
     parser.add_argument("--device", choices=("cpu", "mps", "cuda"), default="mps")
     parser.add_argument("--model-version", default="v2")
-    parser.add_argument("--policy", default="../app/Dop/Resources/AdModel/engine-policy.json")
+    parser.add_argument("--policy", default="../app/ListenArc/Resources/AdModel/engine-policy.json")
     parser.add_argument("--calibration")
     parser.add_argument("--partitions", default="test,hard_negative")
     parser.add_argument(

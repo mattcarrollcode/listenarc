@@ -11,6 +11,15 @@ final class AdDetectorTests: XCTestCase {
             AdDetector.detect(payload.segments, signals: signals))
     }
 
+    func testDuplicateMetadataTermsAreCompiledOnceWithoutTrapping() {
+        let segments = [line(0, 8, "Acme keeps your data safe.")]
+        let signals = AdDetector.signals(
+            for: segments, metadataTerms: ["Acme", " acme ", "ACME"])
+
+        XCTAssertEqual(signals.count, 1)
+        XCTAssertEqual(signals[0].metadata, ["acme", "acme", "acme"])
+    }
+
     func testGoToJailHasNoAdSignalOrBlock() {
         let text = "You could go to jail for that."
         let signal = AdDetector.evidence(text)

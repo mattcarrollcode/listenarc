@@ -38,7 +38,7 @@ Commit dates against report timestamps:
 | **lexical-v3 lands** (`709a5ae`) | **2026-08-26 21:14** | — | — |
 | **pass-through lands** (`8c3e48f`) | **2026-08-27 10:27** | — | `engine-v1-passthrough` |
 
-The app at `c778eaa` runs the lexical-v3 Swift port (`app/Dop/Sources/AdDetector.swift`, `version = "lexical-v3"`) under `engine-v1-passthrough` with model v3 at `threshold 0.88` (`app/Dop/Resources/AdModel/admodel-config.json`). **That pair has never been scored.**
+The app at `c778eaa` runs the lexical-v3 Swift port (`app/ListenArc/Sources/AdDetector.swift`, `version = "lexical-v3"`) under `engine-v1-passthrough` with model v3 at `threshold 0.88` (`app/ListenArc/Resources/AdModel/admodel-config.json`). **That pair has never been scored.**
 
 The two policies are not a detail. Decoding the same probability cache and the current lexical file over the same 45 test episodes:
 

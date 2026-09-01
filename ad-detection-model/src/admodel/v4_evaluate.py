@@ -61,7 +61,7 @@ def evaluate(
     gold_path: str | Path = "data/manifests/v3-gold.json",
     b0_path: str | Path = "reports/017-b0-v3.json",
     v3_path: str | Path = "reports/018-final-eval-v3.json",
-    policy_path: str | Path = "../app/Dop/Resources/AdModel/engine-policy.json",
+    policy_path: str | Path = "../app/ListenArc/Resources/AdModel/engine-policy.json",
     thresholds: Sequence[float] = (0.50, 0.60, 0.70, 0.80, 0.88, 0.92, 0.96, 0.98, 0.99),
     latency_seconds: float | None = None,
     bundle_bytes: int | None = None,

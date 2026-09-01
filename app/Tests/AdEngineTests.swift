@@ -5,7 +5,7 @@ import XCTest
 final class AdEngineTests: XCTestCase {
     func testExactCounterfactualIsVetoedAndRecorded() {
         let lines = [line(0, 2, "That would be sponsored by XYZ")]
-        let result = AdEngine.detect(
+        let result = AdEngine.audit(
             transcript: lines,
             episodeDuration: 100,
             lexical: [lexical(0, 2)],
@@ -26,7 +26,7 @@ final class AdEngineTests: XCTestCase {
             line(0, 2, "That would be"),
             line(2, 15, "sponsored by XYZ")
         ]
-        let result = AdEngine.detect(
+        let result = AdEngine.audit(
             transcript: lines,
             episodeDuration: 100,
             lexical: [AdDetector.Block(
@@ -48,7 +48,7 @@ final class AdEngineTests: XCTestCase {
             line(5, 13, "This episode is sponsored by XYZ."),
             line(13, 21, "XYZ makes useful products.")
         ]
-        let result = AdEngine.detect(
+        let result = AdEngine.audit(
             transcript: lines,
             episodeDuration: 100,
             lexical: [AdDetector.Block(
@@ -68,7 +68,7 @@ final class AdEngineTests: XCTestCase {
             line(10, 18, "This episode is sponsored by XYZ."),
             line(18, 26, "Visit xyz.com to learn more.")
         ]
-        let result = AdEngine.detect(
+        let result = AdEngine.audit(
             transcript: lines,
             episodeDuration: 100,
             lexical: [lexical(10, 26)],
@@ -94,7 +94,7 @@ final class AdEngineTests: XCTestCase {
             line(300, 305, "Use the code below for a special offer."),
             line(305, 310, "The details are in the show notes.")
         ]
-        let result = AdEngine.detect(
+        let result = AdEngine.audit(
             transcript: lines,
             episodeDuration: 1_000,
             lexical: [AdDetector.Block(
@@ -114,7 +114,7 @@ final class AdEngineTests: XCTestCase {
             line(0, 10, "content immediately before the break"),
             line(10, 25, "content immediately after the break")
         ]
-        let result = AdEngine.detect(
+        let result = AdEngine.audit(
             transcript: lines,
             episodeDuration: 1_000,
             lexical: [AdDetector.Block(
@@ -131,7 +131,7 @@ final class AdEngineTests: XCTestCase {
 
     func testInterrogativeOpenerIsVetoedWithoutCTA() {
         let lines = [line(20, 35, "What is sponsored by XYZ?")]
-        let result = AdEngine.detect(
+        let result = AdEngine.audit(
             transcript: lines,
             episodeDuration: 100,
             lexical: [lexical(20, 35)],
@@ -145,7 +145,7 @@ final class AdEngineTests: XCTestCase {
 
     func testLongSingleLineNeedsOpenerAndCTA() {
         let lines = [line(300, 315, "This episode is sponsored by XYZ.")]
-        let result = AdEngine.detect(
+        let result = AdEngine.audit(
             transcript: lines,
             episodeDuration: 1_000,
             lexical: [lexical(300, 315)],
@@ -158,7 +158,7 @@ final class AdEngineTests: XCTestCase {
 
     func testAbsoluteFloorRejectsEdgeFragmentDespiteOpener() {
         let lines = [line(0, 2, "This episode is sponsored by XYZ.")]
-        let result = AdEngine.detect(
+        let result = AdEngine.audit(
             transcript: lines,
             episodeDuration: 1_000,
             lexical: [lexical(0, 2)],
@@ -174,10 +174,10 @@ final class AdEngineTests: XCTestCase {
                      line(38, 46, "ordinary words there")]
         let late = [line(1_500, 1_508, "ordinary words here"),
                     line(1_508, 1_516, "ordinary words there")]
-        let earlyResult = AdEngine.detect(
+        let earlyResult = AdEngine.audit(
             transcript: early, episodeDuration: 3_000, lexical: [],
             modelProbabilities: [0.99, 0.99], policy: policy())
-        let lateResult = AdEngine.detect(
+        let lateResult = AdEngine.audit(
             transcript: late, episodeDuration: 3_000, lexical: [],
             modelProbabilities: [0.99, 0.99], policy: policy())
 
@@ -193,7 +193,7 @@ final class AdEngineTests: XCTestCase {
             let start = Double(index * 5)
             return line(start, start + 5, "neutral line \(index)")
         }
-        let result = AdEngine.detect(
+        let result = AdEngine.audit(
             transcript: lines, episodeDuration: 100, lexical: [],
             modelProbabilities: [0.97, 0.60, 0.10, 0.10, 0.10, 0.10, 0.97, 0.10],
             policy: policy())
@@ -222,7 +222,7 @@ final class AdEngineTests: XCTestCase {
             leaveAdCost: 2.5,
             durationBinsSeconds: [4, 8, 15, 25, 40, 60],
             durationLogMass: [-5.15, -3.90, -3.07, -3.20, -1.97, -2.01])
-        let result = AdEngine.detect(
+        let result = AdEngine.audit(
             transcript: lines, episodeDuration: 100, lexical: [],
             modelProbabilities: [0.99, 0.40, 0.40, 0.99, 0.99, 0.10],
             policy: policy(decode: decode))
@@ -249,7 +249,7 @@ final class AdEngineTests: XCTestCase {
             leaveAdCost: 2.5,
             durationBinsSeconds: [4, 8, 15],
             durationLogMass: [-5.15, -3.90, -3.07])
-        let result = AdEngine.detect(
+        let result = AdEngine.audit(
             transcript: lines, episodeDuration: 100, lexical: [],
             modelProbabilities: Array(repeating: 0.99, count: lines.count),
             policy: policy(decode: decode))
@@ -262,14 +262,14 @@ final class AdEngineTests: XCTestCase {
     func testModelOnlyEmissionSwitchAndUncalibratedOverride() {
         let lines = [line(200, 208, "neutral line one"),
                      line(208, 216, "neutral line two")]
-        let hidden = AdEngine.detect(
+        let hidden = AdEngine.audit(
             transcript: lines, episodeDuration: 1_000, lexical: [],
             modelProbabilities: [0.99, 0.99], policy: policy(),
             modelIsCalibrated: true, emitModelOnly: false)
         XCTAssertTrue(hidden.blocks.isEmpty)
         XCTAssertEqual(hidden.rejected.first?.reason, "policy:modelOnlyDisabled")
 
-        let uncalibrated = AdEngine.detect(
+        let uncalibrated = AdEngine.audit(
             transcript: lines, episodeDuration: 1_000, lexical: [],
             modelProbabilities: [0.99, 0.99], policy: policy(),
             modelIsCalibrated: false, emitModelOnly: false)
@@ -289,7 +289,7 @@ final class AdEngineTests: XCTestCase {
             startLine: 1, endLine: 2, startSec: 10, endSec: 26,
             openerHits: 1, ctaHits: 1, commercialHits: 0,
             evidence: ["sponsored by", "visit xyz.com"])
-        let result = AdEngine.detect(
+        let result = AdEngine.audit(
             transcript: lines,
             episodeDuration: 100,
             lexical: [lexicalBlock],
@@ -322,7 +322,7 @@ final class AdEngineTests: XCTestCase {
             minimumRepetitions: policy().rules.entityRepetitionMinimum,
             stopwords: Set(policy().brandStopwords),
             minimumTokenLength: policy().rules.entityMinimumTokenLength))
-        let result = AdEngine.detect(
+        let result = AdEngine.audit(
             transcript: entityLines, episodeDuration: 1_000, lexical: [],
             modelProbabilities: [0.99, 0.99, 0.99], policy: policy())
         XCTAssertTrue(result.trace[0].reasons.contains("rule:entityRepetitionConfirm"))
@@ -338,7 +338,7 @@ final class AdEngineTests: XCTestCase {
             line(40, 50, "Ploopy is ready whenever you are."),
             line(50, 60, "Visit ploopy.com to learn more.")
         ]
-        let result = AdEngine.detect(
+        let result = AdEngine.audit(
             transcript: lines, episodeDuration: 1_000, lexical: [],
             modelProbabilities: [0.99, 0.99, 0.99, 0.99], policy: policy())
         let trace = result.trace[0]
@@ -456,14 +456,14 @@ final class AdEngineTests: XCTestCase {
         ]
 
         for testCase in cases {
-            let gated = AdEngine.detect(
+            let gated = AdEngine.audit(
                 transcript: testCase.lines, episodeDuration: 100,
                 lexical: testCase.lexical, modelProbabilities: nil,
                 policy: policy())
             XCTAssertTrue(gated.blocks.isEmpty,
                           "\(testCase.name): expected the gated policy to reject this")
 
-            let open = AdEngine.detect(
+            let open = AdEngine.audit(
                 transcript: testCase.lines, episodeDuration: 100,
                 lexical: testCase.lexical, modelProbabilities: nil,
                 policy: policy(passthrough: true))
@@ -485,13 +485,13 @@ final class AdEngineTests: XCTestCase {
         let probabilities = [0.1, 0.99, 0.1]
         let decode = AdEnginePolicy.Decode(mode: .hysteresis, enterThreshold: 0.88)
 
-        let gated = AdEngine.detect(
+        let gated = AdEngine.audit(
             transcript: lines, episodeDuration: 600, lexical: [],
             modelProbabilities: probabilities, policy: policy(decode: decode))
         XCTAssertTrue(gated.blocks.isEmpty)
         XCTAssertEqual(gated.rejected.first?.reason, "gate:absoluteDuration")
 
-        let open = AdEngine.detect(
+        let open = AdEngine.audit(
             transcript: lines, episodeDuration: 600, lexical: [],
             modelProbabilities: probabilities,
             policy: policy(decode: decode, passthrough: true))
@@ -513,7 +513,7 @@ final class AdEngineTests: XCTestCase {
         let probabilities = [0.0, 0.0, 0.95, 0.95, 0.0, 0.0, 0.0, 0.0]
 
         func blocks(_ mode: AdEnginePolicy.Decode.Mode) -> [AdEngineResult.Block] {
-            AdEngine.detect(
+            AdEngine.audit(
                 transcript: lines, episodeDuration: 600, lexical: [],
                 modelProbabilities: probabilities,
                 policy: policy(decode: .init(mode: mode, enterThreshold: 0.88),
@@ -533,7 +533,7 @@ final class AdEngineTests: XCTestCase {
             let start = Double(index * 5)
             return line(start, start + 5, "ordinary content line")
         }
-        let result = AdEngine.detect(
+        let result = AdEngine.audit(
             transcript: lines, episodeDuration: 600, lexical: [],
             modelProbabilities: [0.1, 0.99, 0.99, 0.1],
             policy: policy(decode: .init(mode: .hysteresis, enterThreshold: 0.88),
@@ -550,7 +550,7 @@ final class AdEngineTests: XCTestCase {
             let start = Double(index * 5)
             return line(start, start + 5, "ordinary content line")
         }
-        let result = AdEngine.detect(
+        let result = AdEngine.audit(
             transcript: lines, episodeDuration: 600, lexical: [],
             modelProbabilities: [0.1, 0.99, 0.99, 0.1],
             policy: policy(decode: .init(mode: .hysteresis, enterThreshold: 0.88),
@@ -580,8 +580,6 @@ final class AdEngineTests: XCTestCase {
     ) -> AdEnginePolicy {
         AdEnginePolicy(
             policyVersion: version,
-            minBlockSeconds: 8,
-            minBlockSecondsAtEdge: 6,
             absoluteMinBlockSeconds: 4,
             singleLine: .init(minSeconds: 12, requireOpenerAndCTA: true),
             mergeGapSeconds: 1,
@@ -604,7 +602,7 @@ final class AdEngineTests: XCTestCase {
                 ],
                 selfPromotionActionWords: ["subscribe", "support", "follow", "listen"]),
             modelCandidateProbabilityFloor: 0.5,
-            modelOnly: .init(emit: true, emitWhenUncalibrated: false),
+            modelOnly: .init(emit: true),
             longRange: .init(),
             brandStopwords: ["the", "a", "an", "is", "to", "our", "this", "show", "podcast"],
             passthrough: passthrough)

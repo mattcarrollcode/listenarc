@@ -36,8 +36,7 @@ final class WindowingParityTests: XCTestCase {
         let config = AdModelConfig(
             schemaVersion: 3, modelVersion: "v3", experimental: true, gatePassed: false,
             failedCriteria: [], windowTokens: fixture.windowTokens,
-            strideTokens: fixture.strideTokens, threshold: 0.88,
-            mergeGapLines: 3, minBlockSec: 8.0)
+            strideTokens: fixture.strideTokens)
 
         let result = try AdModelDetector.buildWindows(
             lines: lines, tokenizer: tokenizer, config: config)

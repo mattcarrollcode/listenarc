@@ -13,16 +13,16 @@ import XCTest
 final class BackgroundPrepareTests: XCTestCase {
     /// Retained for the duration of a test: releasing the container resets its
     /// context and every model instance taken from it becomes unusable.
-    private var container: ModelContainer?
+    private nonisolated(unsafe) var container: ModelContainer?
 
-    override func tearDown() {
+    nonisolated override func tearDown() {
         container = nil
         super.tearDown()
     }
 
     private func makeEpisode(guid: String) throws -> (Episode, ModelContext) {
         let schema = Schema([Podcast.self, Episode.self, AdSegment.self,
-                             Chapter.self, Annotation.self, Playlist.self])
+                             Chapter.self, Annotation.self])
         let opened = try ModelContainer(
             for: schema,
             configurations: ModelConfiguration(isStoredInMemoryOnly: true))

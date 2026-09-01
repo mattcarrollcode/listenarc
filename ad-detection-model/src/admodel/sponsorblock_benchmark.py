@@ -123,7 +123,7 @@ def benchmark(project_root: str | Path = ".") -> dict[str, Any]:
     metadata, durations = _metadata(manifest, "test")
     gold = load_gold(root / "data/manifests/v3-gold.json", slugs=metadata)
     provenance["goldSponsorBlocks"] = sum(len(gold[slug]) for slug in metadata)
-    policy_sha = file_sha256(root / "../app/Dop/Resources/AdModel/engine-policy.json")
+    policy_sha = file_sha256(root / "../app/ListenArc/Resources/AdModel/engine-policy.json")
     results: dict[str, Any] = {}
     for model_version, relative in MODELS.items():
         artifact = load_prediction_artifact(

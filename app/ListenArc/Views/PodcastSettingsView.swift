@@ -1,0 +1,112 @@
+import SwiftData
+import SwiftUI
+
+struct PodcastSettingsListView: View {
+    @Query(sort: \Podcast.title) private var podcasts: [Podcast]
+
+    var body: some View {
+        Group {
+            if podcasts.isEmpty {
+                ContentUnavailableView {
+                    Label("No subscriptions", systemImage: "dot.radiowaves.left.and.right")
+                } description: {
+                    Text("Subscribe to a podcast to configure its episode automation.")
+                }
+            } else {
+                List(podcasts) { podcast in
+                    NavigationLink {
+                        PodcastSettingsView(podcast: podcast)
+                    } label: {
+                        HStack(spacing: 12) {
+                            Artwork(url: podcast.artworkURL, size: 44, corner: 8)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(podcast.title)
+                                    .font(.subheadline.weight(.medium))
+                                    .lineLimit(2)
+                                if !podcast.author.isEmpty {
+                                    Text(podcast.author)
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(1)
+                                }
+                            }
+                        }
+                    }
+                }
+                .listStyle(.plain)
+            }
+        }
+        .navigationTitle("Podcast settings")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+struct PodcastSettingsView: View {
+    let podcast: Podcast
+    @Environment(\.modelContext) private var context
+    @Environment(AppModel.self) private var app
+    @Environment(Pipeline.self) private var pipeline
+    @State private var episodeCount = 0
+
+    private let preparationChoices = [0, 1, 3, 5, 10, 20]
+
+    var body: some View {
+        Form {
+            Section {
+                Toggle("Add new episodes to queue", isOn: Binding(
+                    get: { podcast.queuesNewEpisodes },
+                    set: { value in
+                        podcast.autoQueueNewEpisodes = value
+                        save()
+                    }))
+            } header: {
+                Text("Queue")
+            } footer: {
+                Text("New episodes from this podcast will be added to the end of your queue when the feed refreshes.")
+            }
+
+            Section {
+                Picker("Prepare latest episodes", selection: Binding(
+                    get: { podcast.preparesLatestCount },
+                    set: { value in
+                        podcast.autoPrepareEpisodeCount = value == 0 ? nil : value
+                        save()
+                        EpisodeAutomation.applyPodcastRules(
+                            to: podcast, newEpisodes: [], context: context,
+                            app: app, pipeline: pipeline)
+                    })) {
+                    ForEach(preparationChoices, id: \.self) { count in
+                        Text(count == 0 ? "Off" : "Latest \(count)")
+                            .tag(count)
+                    }
+                }
+            } header: {
+                Text("Automatic preparation")
+            } footer: {
+                Text("Downloads and processes the newest episodes on this show. Preparation runs on the device and may use significant storage and battery.")
+            }
+
+            Section("Podcast") {
+                LabeledContent("Episodes", value: "\(episodeCount)")
+                LabeledContent("Feed URL", value: podcast.feedURL)
+                    .lineLimit(2)
+            }
+        }
+        .navigationTitle("Podcast settings")
+        .navigationBarTitleDisplayMode(.inline)
+        .task { refreshEpisodeCount() }
+    }
+
+    private func save() {
+        Persistence.save(
+            context, operation: "Save podcast settings", pipeline: pipeline)
+    }
+
+    private func refreshEpisodeCount() {
+        let feedURL = podcast.feedURL
+        let descriptor = FetchDescriptor<Episode>(predicate: #Predicate {
+            $0.podcast?.feedURL == feedURL
+        })
+        episodeCount = (try? context.fetchCount(descriptor)) ?? 0
+    }
+}

@@ -409,7 +409,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--project-root", default=str(ROOT))
     parser.add_argument("--base-policy", default=str(
-        ROOT / "app/Dop/Resources/AdModel/engine-policy.json"))
+        ROOT / "app/ListenArc/Resources/AdModel/engine-policy.json"))
     parser.add_argument("--probabilities", default="/private/tmp/w0_probs.json")
     parser.add_argument("--output-policy", default=str(
         ROOT / "benchmarks/data/analysis/ad_engine_w5_tuned_policy.json"))

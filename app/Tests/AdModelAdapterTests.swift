@@ -69,10 +69,7 @@ final class AdModelAdapterTests: XCTestCase {
             gatePassed: false,
             failedCriteria: [],
             windowTokens: 512,
-            strideTokens: 256,
-            threshold: 0.96,
-            mergeGapLines: 3,
-            minBlockSec: 8)
+            strideTokens: 256)
         let adapter = AdModelV2Adapter(detector: detector, config: config)
 
         XCTAssertEqual(adapter.version, "v2")
@@ -81,52 +78,4 @@ final class AdModelAdapterTests: XCTestCase {
         XCTAssertEqual(values, [])
     }
 
-    func testLineProbabilitiesPreserveReferenceDecodeParity() async throws {
-        let detector = try await AdModelStore.shared.makeDetector()
-        let config = try await AdModelStore.shared.configuration()
-        let adapter = AdModelV2Adapter(detector: detector, config: config)
-        let lines = (0..<4).map { index in
-            let start = Double(index * 5)
-            return TranscriptSegment(
-                start: start,
-                end: start + 5,
-                text: "line \(index)")
-        }
-
-        let reference = try await detector.detect(lines)
-        let probabilities = try await adapter.lineProbabilities(for: lines)
-
-        XCTAssertEqual(probabilities.count, lines.count)
-        XCTAssertEqual(
-            reference.blocks,
-            AdModelDetector.decode(
-                lines: lines, probabilities: probabilities, config: config))
-    }
-
-    func testDecodeReferenceStillUsesOriginalThresholdAndDurationConstants() {
-        let lines = (0..<3).map { index in
-            let start = Double(index * 5)
-            return TranscriptSegment(
-                start: start,
-                end: start + 5,
-                text: "line \(index)")
-        }
-        let config = AdModelConfig(
-            schemaVersion: 2,
-            modelVersion: "v2",
-            experimental: true,
-            gatePassed: false,
-            failedCriteria: [],
-            windowTokens: 512,
-            strideTokens: 256,
-            threshold: 0.96,
-            mergeGapLines: 0,
-            minBlockSec: 8)
-
-        let blocks = AdModelDetector.decode(
-            lines: lines,
-            probabilities: [0.99, 0.1, 0.99],
-            config: config)
-        XCTAssertTrue(blocks.isEmpty, "each reference run is five seconds and must be dropped")
-    }
 }

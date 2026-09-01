@@ -33,6 +33,11 @@ class W7SourceContractTests(unittest.TestCase):
         self.assertNotIn("Models.swift", names)
         self.assertNotIn("Pipeline.swift", names)
         self.assertNotIn("AdModelDetector.swift", names)
+        self.assertTrue(all(path.is_file() for path in SWIFT_SOURCES))
+
+    def test_replay_explicitly_collects_diagnostic_trace(self) -> None:
+        runner = (SCRIPT_DIR / "ad_engine_w7_main.swift").read_text()
+        self.assertIn("collectTrace: true", runner)
 
     def test_expected_gold_fixture_is_the_13_block_gate(self) -> None:
         expected = __import__("json").loads(DEFAULT_EXPECTED_GOLD.read_text())
@@ -84,7 +89,7 @@ class W7CensusTests(unittest.TestCase):
 class W5TuningContractTests(unittest.TestCase):
     def test_bounded_grid_and_precision_gate(self) -> None:
         policy = __import__("json").loads(
-            (SCRIPT_DIR.parents[1] / "app" / "Dop" / "Resources" / "AdModel" /
+            (SCRIPT_DIR.parents[1] / "app" / "ListenArc" / "Resources" / "AdModel" /
              "engine-policy.json").read_text()
         )
         candidates = _candidate_grid(policy)

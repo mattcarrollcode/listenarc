@@ -1,6 +1,7 @@
 name: ListenArc
 options:
   bundleIdPrefix: app.listenarc
+  developmentLanguage: en
   deploymentTarget:
     iOS: "26.0"
   createIntermediateGroups: true
@@ -18,6 +19,7 @@ settings:
     # .xcodeproj and be lost on the next xcodegen run.
     ENABLE_USER_SCRIPT_SANDBOXING: YES
     STRING_CATALOG_GENERATE_SYMBOLS: YES
+    LOCALIZATION_PREFERS_STRING_CATALOGS: YES
     # Overridden per build by scripts/release.sh. CFBundleVersion accepts only
     # digits and periods, so the git hash cannot live there — it goes in
     # ListenArcGitCommit below instead.
@@ -31,19 +33,15 @@ targets:
     type: application
     platform: iOS
     sources:
-      - path: Dop
+      - path: ListenArc
     info:
-      path: Dop/Info.plist
+      path: ListenArc/Info.plist
       properties:
         CFBundleDisplayName: ListenArc
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         ListenArcGitCommit: $(LISTENARC_GIT_COMMIT)
         CFBundleIconName: AppIcon
-        CFBundleURLTypes:
-          - CFBundleTypeRole: Viewer
-            CFBundleURLName: listenarc.app
-            CFBundleURLSchemes: [listenarc]
         UILaunchScreen: {}
         UIBackgroundModes: [audio, fetch, processing]
         # Required whenever UIBackgroundModes contains `processing` or `fetch`;
@@ -73,7 +71,6 @@ targets:
           # The blanket exception is load-bearing; narrow it by domain instead,
           # which is what App Store review asks to see.
           NSAllowsArbitraryLoads: true
-          NSAllowsArbitraryLoadsForMedia: true
           NSExceptionDomains:
             # The one host whose scheme we control. It is HTTPS today and must
             # stay that way, so opt it back into full ATS enforcement.
@@ -81,7 +78,6 @@ targets:
               NSExceptionAllowsInsecureHTTPLoads: false
               NSExceptionMinimumTLSVersion: TLSv1.2
               NSIncludesSubdomains: true
-        NSMicrophoneUsageDescription: Not used. Required by the Speech framework.
         NSSpeechRecognitionUsageDescription: Transcribes episodes on your device to find ads.
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
     settings:
@@ -93,6 +89,9 @@ targets:
         GENERATE_INFOPLIST_FILE: NO
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         TARGETED_DEVICE_FAMILY: "1"
+      configs:
+        Release:
+          EXCLUDED_SOURCE_FILE_NAMES: "SampleData.swift SampleTranscript.json SampleTranscriptLarge.json"
 
   # Logic tests for the ad-model integration: WordPiece parity, windowing,
   # decode, and fusion. Hosted by the app target so `@testable import ListenArc`

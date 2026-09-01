@@ -10,10 +10,10 @@ import XCTest
 /// faulting a show's whole back catalogue.
 @MainActor
 final class LaunchSweepTests: XCTestCase {
-    private var container: ModelContainer?
-    private var written: [URL] = []
+    private nonisolated(unsafe) var container: ModelContainer?
+    private nonisolated(unsafe) var written: [URL] = []
 
-    override func tearDown() {
+    nonisolated override func tearDown() {
         for url in written { try? FileManager.default.removeItem(at: url) }
         written = []
         container = nil
@@ -22,7 +22,7 @@ final class LaunchSweepTests: XCTestCase {
 
     private func makeContext() throws -> ModelContext {
         let schema = Schema([Podcast.self, Episode.self, AdSegment.self,
-                             Chapter.self, Annotation.self, Playlist.self])
+                             Chapter.self, Annotation.self])
         let opened = try ModelContainer(
             for: schema,
             configurations: ModelConfiguration(isStoredInMemoryOnly: true))

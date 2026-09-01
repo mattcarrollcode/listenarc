@@ -144,7 +144,7 @@ private struct Arguments {
         self.manifest = resolve("manifest", "ad-detection-model/data/manifests/episodes.json")
         self.top100Lexical = resolve("top100-lexical", "benchmarks/data/analysis/top100_lexical.json")
         self.goldLexical = resolve("gold-lexical", "benchmarks/data/analysis/lexical_baseline.json")
-        self.policy = resolve("policy", "app/Dop/Resources/AdModel/engine-policy.json")
+        self.policy = resolve("policy", "app/ListenArc/Resources/AdModel/engine-policy.json")
         self.output = values["output"].map { resolve("output", $0) }
         self.probabilities = values["probabilities"].map { resolve("probabilities", $0) }
         self.split = values["split"]
@@ -232,7 +232,8 @@ private struct AdEngineW7Main {
                 policy: policy,
                 modelIsCalibrated: arguments.modelIsCalibrated,
                 emitModelOnly: arguments.emitModelOnly,
-                showTitle: episode.show)
+                showTitle: episode.show,
+                collectTrace: true)
             episodes.append(EpisodeOutput(
                 slug: episode.slug,
                 show: episode.show,
@@ -252,11 +253,11 @@ private struct AdEngineW7Main {
             schemaVersion: 1,
             runner: "W7 exact production Swift AdEngine replay",
             engineSources: [
-                "app/Dop/Sources/AdDetector.swift",
-                "app/Dop/Sources/AdModel/AdFusion.swift",
-                "app/Dop/Sources/AdRules.swift",
-                "app/Dop/Sources/AdEnginePolicy.swift",
-                "app/Dop/Sources/AdEngine.swift",
+                "app/ListenArc/Sources/AdDetector.swift",
+                "app/ListenArc/Sources/AdModel/AdFusion.swift",
+                "app/ListenArc/Sources/AdRules.swift",
+                "app/ListenArc/Sources/AdEnginePolicy.swift",
+                "app/ListenArc/Sources/AdEngine.swift",
             ],
             policyVersion: policy.policyVersion,
             modelProbabilities: probabilityMap == nil ? "nil" : "provided",

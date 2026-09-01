@@ -30,7 +30,7 @@ final class AppAuditFixTests: XCTestCase {
         let policy = try AdEnginePolicy.loadBundled()
         let lexical = AdDetector.detect(payload.segments)
         func blocks(signals: [AdDetector.Signal]?) -> [AdEngineResult.Block] {
-            AdEngine.detect(
+            AdEngine.audit(
                 transcript: payload.segments,
                 episodeDuration: payload.durationSec,
                 lexical: lexical,
@@ -45,11 +45,9 @@ final class AppAuditFixTests: XCTestCase {
                        blocks(signals: AdDetector.signals(for: payload.segments)))
     }
 
-    func testOperatingPointMatchesEnginePolicy() async throws {
-        let config = try await AdModelStore.shared.configuration()
+    func testOperatingPointComesFromEnginePolicy() throws {
         let policy = try AdEnginePolicy.loadBundled()
-        XCTAssertEqual(config.threshold, 0.88, accuracy: 0.000_001)
-        XCTAssertEqual(config.threshold, policy.decode.enterThreshold, accuracy: 0.000_001)
+        XCTAssertEqual(policy.decode.enterThreshold, 0.88, accuracy: 0.000_001)
     }
 
     func testBundledResourcesContainNoDeveloperHomePaths() throws {
@@ -134,7 +132,7 @@ final class AppAuditFixTests: XCTestCase {
         AppDefaults.register()
 
         let schema = Schema([Podcast.self, Episode.self, AdSegment.self,
-                             Chapter.self, Annotation.self, Playlist.self])
+                             Chapter.self, Annotation.self])
         let container = try ModelContainer(
             for: schema,
             configurations: ModelConfiguration(isStoredInMemoryOnly: true))

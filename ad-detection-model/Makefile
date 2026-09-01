@@ -122,7 +122,7 @@ v3-b0:
 		--manifest data/manifests/splits-v3.json \
 		--predictions data/generated/v3/v2-prediction-artifact.json \
 		--gold data/manifests/v3-gold.json \
-		--policy-sha256 "$$(shasum -a 256 ../app/Dop/Resources/AdModel/engine-policy.json | awk '{print $$1}')" \
+		--policy-sha256 "$$(shasum -a 256 ../app/ListenArc/Resources/AdModel/engine-policy.json | awk '{print $$1}')" \
 		--output reports/017-b0-v3.json --receipt data/manifests/v3-b0-receipt.json \
 		--curve-thresholds 0.50,0.60,0.70,0.80,0.88,0.92,0.96,0.98,0.99
 
@@ -149,7 +149,7 @@ eval-v3:
 		--manifest data/manifests/splits-v3.json \
 		--predictions data/generated/v3/v3-prediction-artifact.json \
 		--gold data/manifests/v3-gold.json --b0 reports/017-b0-v3.json \
-		--policy-sha256 "$$(shasum -a 256 ../app/Dop/Resources/AdModel/engine-policy.json | awk '{print $$1}')" \
+		--policy-sha256 "$$(shasum -a 256 ../app/ListenArc/Resources/AdModel/engine-policy.json | awk '{print $$1}')" \
 		--calibration-sha256 "$$(shasum -a 256 "$${ADM_CALIBRATION:-models/minilm-v3/calibration.json}" | awk '{print $$1}')" \
 		--output reports/018-final-eval-v3.json --receipt data/manifests/v3-final-receipt.json \
 		--curve-thresholds 0.50,0.60,0.70,0.80,0.88,0.92,0.96,0.98,0.99 \
