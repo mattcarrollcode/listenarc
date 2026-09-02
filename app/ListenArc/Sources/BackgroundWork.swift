@@ -25,19 +25,38 @@ enum BackgroundIdentifiers {
     static let continuedPrefix = "app.listenarc.prepare."
     static let downloadSession = "app.listenarc.downloads"
 
-    /// Concrete continued-processing identifiers, one per concurrent pipeline
-    /// job. `BGTaskScheduler.register` **rejects a wildcard identifier** —
+    /// Concrete continued-processing identifiers. `BGTaskScheduler.register`
+    /// **rejects a wildcard identifier** —
     /// registering `app.listenarc.prepare.*` logs "Registration rejected; …
     /// is not advertised in the application's Info.plist" and returns false,
     /// even though `BGTaskSchedulerPermittedIdentifiers` advertises exactly
     /// that wildcard. The plist wildcard only permits the concrete names
     /// below; each one still has to be registered by name at launch.
     ///
-    /// Matches `Pipeline.maxConcurrentJobs`, the nonisolated compile-time
-    /// constant that bounds how many preparations run at once.
-    static let continuedSlots: [String] = (0..<Pipeline.maxConcurrentJobs).map {
-        "\(continuedPrefix)\($0)"
+    /// These are deliberately unrelated to pipeline concurrency: slot 0 is
+    /// the queue drainer and slot 1 is the direct, jump-the-queue request. The
+    /// Info.plist permits exactly these names, so keeping them concrete also
+    /// prevents a permitted-but-unregistered submission from terminating us.
+    static let continuedDrainer = "\(continuedPrefix)0"
+    static let continuedDirect = "\(continuedPrefix)1"
+    static let continuedSlots = [continuedDrainer, continuedDirect]
+}
+
+/// Main-actor admission closes the gap before `URLSession.allTasks` returns.
+/// Both `start` and `download` claim here synchronously, so only the winner may
+/// create a transfer even when neither asynchronous duplicate check has run.
+@MainActor
+enum BackgroundDownloadStartGate {
+    private static var starting: Set<String> = []
+
+    static func claim(_ guid: String) -> Bool {
+        starting.insert(guid).inserted
     }
+
+    static func release(_ guid: String) {
+        starting.remove(guid)
+    }
+
 }
 
 // MARK: - Background downloads
@@ -143,6 +162,7 @@ final class BackgroundDownloader: NSObject, URLSessionDownloadDelegate, @uncheck
     /// delivered, and re-attach any files already on disk.
     func activate() { _ = session }
 
+    @MainActor
     func download(guid: String, from urlString: String,
                   progress: @escaping @Sendable (Int64, Int64) -> Void) async throws -> String {
         guard let url = URL(string: urlString) else { throw URLError(.badURL) }
@@ -156,6 +176,7 @@ final class BackgroundDownloader: NSObject, URLSessionDownloadDelegate, @uncheck
             return name
         }
 
+        let ownsStart = BackgroundDownloadStartGate.claim(guid)
         // If a task for this episode is already in flight (started before the
         // app was suspended), attach to it rather than starting a second one.
         let existing = await session.allTasks.first {
@@ -170,7 +191,7 @@ final class BackgroundDownloader: NSObject, URLSessionDownloadDelegate, @uncheck
             displaced?.resume(throwing: BackgroundDownloadError.superseded(guid))
 
             Self.markInFlight(guid)
-            if existing == nil {
+            if existing == nil && ownsStart {
                 let task = session.downloadTask(with: url)
                 task.taskDescription = guid
                 task.resume()
@@ -180,11 +201,13 @@ final class BackgroundDownloader: NSObject, URLSessionDownloadDelegate, @uncheck
 
     /// Start a durable background download without waiting for it. Used by a
     /// refresh task whose process may be reclaimed before the transfer ends.
+    @MainActor
     func start(guid: String, from urlString: String) {
         guard let url = URL(string: urlString) else { return }
         let name = Self.fileName(for: guid, url: url)
         let dest = Self.audioDirectory.appending(path: name)
         guard !FileManager.default.fileExists(atPath: dest.path) else { return }
+        guard BackgroundDownloadStartGate.claim(guid) else { return }
 
         Task { [weak self] in
             guard let self else { return }
@@ -200,6 +223,10 @@ final class BackgroundDownloader: NSObject, URLSessionDownloadDelegate, @uncheck
     }
 
     private func finish(_ guid: String, with result: Result<String, Error>) {
+        // Delegate callbacks arrive off the actor. Release on the main actor,
+        // where every creation claim is serialized, before a resumed pipeline
+        // can make another foreground request for this GUID.
+        Task { @MainActor in BackgroundDownloadStartGate.release(guid) }
         lock.lock()
         let continuation = continuations.removeValue(forKey: guid)
         progressHandlers.removeValue(forKey: guid)
@@ -278,7 +305,18 @@ final class BackgroundDownloader: NSObject, URLSessionDownloadDelegate, @uncheck
         lock.unlock()
         DispatchQueue.main.async {
             MainActor.assumeIsolated {
+                let assertion = BackgroundStageAssertion()
+                let identifier = UIApplication.shared.beginBackgroundTask(
+                    withName: "ListenArc.download-delivery") {
+                        assertion.end()
+                    }
+                assertion.arm(identifier)
+                // G3 — every event that could yield runtime chains to the next
+                // one. Keep the UIKit assertion across the store write, pending
+                // scan, and scheduler XPC call; suspension between those steps
+                // otherwise strands a successfully delivered file.
                 BackgroundWork.resumeAfterBackgroundDownloads()
+                assertion.end()
             }
             // Documented contract: call this once the events are handled, or
             // the system takes the app's background time away next launch.
@@ -367,6 +405,46 @@ private func onMainActor(_ body: @escaping @MainActor () -> Void) {
     }
 }
 
+/// Process-wide ownership of system-granted runtime. A count, rather than a
+/// Boolean, is required because a continued task and a processing task can
+/// overlap briefly while handing work to one another.
+@MainActor
+enum BackgroundRuntime {
+    private static var liveSystemTasks = 0
+    private static let logger = Logger(
+        subsystem: Bundle.main.bundleIdentifier ?? "ListenArc",
+        category: "BackgroundRuntime")
+
+    static var hasLiveSystemTask: Bool { liveSystemTasks > 0 }
+
+    static func beginSystemTask() {
+        liveSystemTasks += 1
+    }
+
+    static func endSystemTask() {
+        liveSystemTasks = max(0, liveSystemTasks - 1)
+    }
+
+    /// UIKit's short assertion and BGTaskScheduler's runtime grant are
+    /// independent. Expiry of the former carries no information while the
+    /// latter still holds the process alive, so cancelling then would destroy
+    /// exactly the checkpointed work the system granted time to finish.
+    static func handleStageExpiration(
+        named name: String, cancel: () -> Void
+    ) {
+        if hasLiveSystemTask {
+            logger.info("UIKit assertion expired for \(name, privacy: .public); system task remains live, continuing stage")
+        } else {
+            logger.info("UIKit assertion expired for \(name, privacy: .public); no system task is live, pausing stage")
+            cancel()
+        }
+    }
+
+    static func resetForTesting() {
+        liveSystemTasks = 0
+    }
+}
+
 /// The system-facing half of one continued-processing task.
 ///
 /// `setTaskCompleted` has to be called exactly once. Never, and the system
@@ -385,6 +463,7 @@ private final class ContinuedTaskSession {
     init(task: BGContinuedProcessingTask) {
         self.task = task
         self.identifier = task.identifier
+        BackgroundRuntime.beginSystemTask()
     }
 
     func observe(with reporter: Task<Void, Never>) {
@@ -402,6 +481,7 @@ private final class ContinuedTaskSession {
         reporter?.cancel()
         reporter = nil
         BackgroundWork.releaseContinuedSlot(identifier)
+        BackgroundRuntime.endSystemTask()
         task.setTaskCompleted(success: success)
     }
 }
@@ -419,15 +499,14 @@ func withBackgroundStage<T: Sendable>(
     let identifier = UIApplication.shared.beginBackgroundTask(
         withName: "ListenArc.\(name)") {
             // The assertion has to be released here, before this handler
-            // returns — UIKit kills the app if it is still held, and asking
-            // the stage to stop is not the same as it having stopped. Neither
-            // `SpeechAnalyzer.analyzeSequence` nor a Core ML pass has a
-            // cancellation point on the scale of the grace period, so waiting
-            // for `stage.value` to unwind is exactly the termination UIKit
-            // documents. Cancellation is still requested; already-persisted
-            // prior stages remain valid and the next pass resumes from them.
+            // returns — UIKit kills the app if it is still held. G1 — runtime
+            // loss never destroys work — means cancellation is requested only
+            // when this was the last grant; a live BG task, not this assertion,
+            // is then the authority on whether the process may continue.
             assertion.end()
-            stage.cancel()
+            BackgroundRuntime.handleStageExpiration(named: name) {
+                stage.cancel()
+            }
         }
     assertion.arm(identifier)
     defer { assertion.end() }
@@ -490,6 +569,61 @@ struct BackgroundRefreshPass {
                             defaults: UserDefaults = .standard) {
         defaults.set(podcast.feedURL, forKey: cursorKey)
     }
+}
+
+struct BackgroundPreparationDrainResult: Equatable {
+    let attempted: Int
+    let advanced: Int
+    let expired: Bool
+    let remaining: Int
+}
+
+/// Shared queue-draining loop for the continued task and Simulator logic
+/// tests. It re-fetches after every episode so work requested during a live
+/// pass joins that same grant, while the attempted set prevents a retryable
+/// failure from spinning forever inside one grant.
+@MainActor
+enum BackgroundPreparationDrainer {
+    static func run(
+        fetchPending: () -> [Episode],
+        isExpired: () -> Bool,
+        willProcess: (Episode, Int, Int) -> Void = { _, _, _ in },
+        process: (Episode) async -> Void
+    ) async -> BackgroundPreparationDrainResult {
+        var attemptedGUIDs: Set<String> = []
+        var attempted = 0
+        var advanced = 0
+        var seenGUIDs = Set(fetchPending().map(\.guid))
+
+        while !isExpired() {
+            let pending = fetchPending()
+            seenGUIDs.formUnion(pending.map(\.guid))
+            guard let episode = pending.first(where: {
+                !attemptedGUIDs.contains($0.guid)
+            }) else { break }
+
+            willProcess(episode, attempted, max(1, seenGUIDs.count))
+            attemptedGUIDs.insert(episode.guid)
+            let before = episode.processing
+            await process(episode)
+            attempted += 1
+            if episode.processing != before { advanced += 1 }
+        }
+
+        return BackgroundPreparationDrainResult(
+            attempted: attempted,
+            advanced: advanced,
+            expired: isExpired(),
+            remaining: fetchPending().count)
+    }
+}
+
+@MainActor
+private final class ContinuedDrainerProgress {
+    var episode: Episode?
+    var completed = 0
+    var advanced = 0
+    var total = 1
 }
 
 // MARK: - Background processing
@@ -634,20 +768,27 @@ enum BackgroundWork {
         // backgrounding with work already waiting must not push processing
         // three hours out. The floor is a cadence for periodic sweeps, not a
         // delay applied to episodes the user is waiting on.
-        let hasPendingWork = contextProvider?()
-            .map { !pendingEpisodes(in: $0).isEmpty } ?? false
-        schedule(processing: true, immediate: hasPendingWork)
+        //
+        // Scanned once and handed down. `pendingEpisodes` costs a fetch per
+        // podcast, and `submitProcessing` needs the same answer to decide
+        // whether the request needs the network; letting each of them ask
+        // independently doubles a library sweep on every background
+        // transition.
+        let pending = contextProvider?().map { pendingEpisodes(in: $0) } ?? []
+        schedule(processing: true, immediate: !pending.isEmpty, pending: pending)
         schedule(processing: false)
         logPendingRequests()
     }
 
-    private static func schedule(processing: Bool, immediate: Bool = false) {
+    private static func schedule(processing: Bool, immediate: Bool = false,
+                                 pending: [Episode]? = nil) {
         if processing {
             // Podcasts change over hours, not minutes. Let the system pick
             // the useful idle window instead of creating needless wakeups.
             submitProcessing(earliestBeginDate: immediate
                              ? nil
-                             : Date(timeIntervalSinceNow: 3 * 60 * 60))
+                             : Date(timeIntervalSinceNow: 3 * 60 * 60),
+                             pending: pending)
         } else {
             guard registeredRefresh else { return }
             let request = BGAppRefreshTaskRequest(
@@ -657,8 +798,10 @@ enum BackgroundWork {
         }
     }
 
-    static func submitProcessingSoon() {
-        submitProcessing(earliestBeginDate: nil)
+    /// `pending` is the caller's already-computed pending set, passed through
+    /// so a path that has just scanned the library does not scan it again.
+    static func submitProcessingSoon(pending: [Episode]? = nil) {
+        submitProcessing(earliestBeginDate: nil, pending: pending)
     }
 
     /// Called when a background URL session has finished delivering a batch of
@@ -673,72 +816,135 @@ enum BackgroundWork {
     /// not open the app for hours.
     static func resumeAfterBackgroundDownloads() {
         guard let context = contextProvider?() else { return }
-        // Deliberately keyed off what reconciliation attached rather than a
-        // `pendingEpisodes` scan: this runs before the system's completion
-        // handler, which iOS expects promptly, and that scan costs a fetch per
-        // podcast. A batch that attached nothing needs no follow-on pass.
-        guard reconcileDownloads(in: context, pipeline: pipelineProvider?()) else {
-            return
+        let reconciled = reconcileDownloads(
+            in: context, pipeline: pipelineProvider?())
+        let pending = pendingEpisodes(in: context)
+        if chainDownloadDelivery(
+            reconciled: reconciled, hasPending: !pending.isEmpty,
+            submit: { submitProcessingSoon(pending: pending) }) {
+            logger.info("Background download batch delivered; queued a processing pass")
         }
-        submitProcessingSoon()
-        logger.info("Background download batch delivered; queued a processing pass")
     }
 
-    private static func submitProcessing(earliestBeginDate: Date?) {
+    /// The false reconciliation result is only "nothing was attached here."
+    /// In the suspended-but-alive path it is positive evidence of work: the
+    /// waiting continuation already took delivery and is walking into the next
+    /// stage. G3 requires that event to leave a successor queued too.
+    @discardableResult
+    static func chainDownloadDelivery(
+        reconciled: Bool, hasPending: Bool, submit: () -> Void
+    ) -> Bool {
+        guard reconciled || hasPending else { return false }
+        submit()
+        return true
+    }
+
+    @discardableResult
+    static func chainRemainingPreparation(
+        remaining: Int, submit: () -> Void
+    ) -> Bool {
+        guard remaining > 0 else { return false }
+        submit()
+        return true
+    }
+
+    private static func submitProcessing(earliestBeginDate: Date?,
+                                         pending: [Episode]? = nil) {
         guard registeredProcessing else { return }
         let request = BGProcessingTaskRequest(identifier: BackgroundIdentifiers.processing)
-        request.requiresNetworkConnectivity = true
+        // Only the download stage touches the network. Once the audio is on
+        // disk the pass is transcription and detection, both entirely local,
+        // and an unnecessary constraint only narrows the windows in which iOS
+        // will agree to run the task at all.
+        let episodes = pending
+            ?? contextProvider?().map { pendingEpisodes(in: $0) }
+            ?? []
+        request.requiresNetworkConnectivity = episodes.contains {
+            $0.verifiedLocalURL == nil
+        }
         request.requiresExternalPower = UserDefaults.standard.bool(
             forKey: AppDefaults.prepareOnlyWhileChargingKey)
         request.earliestBeginDate = earliestBeginDate
         submit(request, describedAs: "Background processing")
     }
 
-    /// Direct user actions get an immediate system-owned task and progress UI.
-    /// Durable downloading is also started up front, so even a rejected request
-    /// still survives ordinary app suspension.
+    /// Direct user actions get their own system progress UI and also keep the
+    /// pipeline-wide drainer alive for everything else that is pending.
     static func prepareNow(_ episode: Episode, pipeline: Pipeline) {
         guard episode.processing != .ready else { return }
+        pipeline.recordPreparationRequest(episode)
+        startPreparation(episode, pipeline: pipeline)
+        submitDirectContinuedProcessing(for: episode)
+    }
+
+    /// Common foreground preparation entry point used by queue and podcast
+    /// automation as well as direct taps. Continued-processing submission is
+    /// guarded by application state because the API requires foreground user
+    /// activity; a background refresh still starts durable work and queues its
+    /// BGProcessing successor without making an invalid continued request.
+    static func startPreparation(
+        _ episode: Episode, pipeline: Pipeline,
+        scheduleContinuation: Bool = true
+    ) {
         BackgroundDownloader.shared.start(guid: episode.guid,
                                           from: episode.enclosureURL)
-        submitContinuedProcessing(for: episode)
         pipeline.process(episode)
+        if scheduleContinuation { continueForegroundPreparations() }
+    }
+
+    /// Batch automation calls this once after admitting all of its episodes;
+    /// repeating either XPC submission per row only replaces the same pending
+    /// request and turns a foreground sweep into avoidable launch work.
+    static func continueForegroundPreparations() {
+        submitForegroundDrainer()
         // A continued-processing request can be refused outright when the
         // per-app limit is reached, so always leave a BGProcessing successor
         // queued rather than making the tap depend on getting a slot.
         submitProcessingSoon()
     }
 
-    private static func submitContinuedProcessing(for episode: Episode) {
+    static func submitForegroundDrainer() {
+        // Foreground, not *active*. A continued-processing request requires
+        // foreground user activity, and `.inactive` is still foreground — it
+        // is what the app reports while it is launching, which is exactly when
+        // `catchUpForegroundWork` starts the queued work this drainer exists
+        // to carry. Testing for `.active` silently skipped that path.
+        guard UIApplication.shared.applicationState != .background else { return }
+        submitDrainerContinuedProcessing()
+    }
+
+    private static func submitDrainerContinuedProcessing() {
+        let identifier = BackgroundIdentifiers.continuedDrainer
+        guard registeredContinuedSlots.contains(identifier),
+              !liveContinuedSlots.contains(identifier) else { return }
+
+        var slots = continuedSlots()
+        // Slot 0's persisted value is deliberately only a marker. Its handler
+        // re-fetches the queue, so episodes added after submission join the
+        // same scarce runtime grant instead of needing another task.
+        slots[identifier] = "drain-pending-preparations"
+        setContinuedSlots(slots)
+
+        let request = BGContinuedProcessingTaskRequest(
+            identifier: identifier,
+            title: "Preparing episodes",
+            subtitle: "Checking pending work")
+        request.strategy = .queue
+        submit(request, describedAs: "Continued preparation drainer")
+    }
+
+    private static func submitDirectContinuedProcessing(for episode: Episode) {
         // No registered slot means no submittable identifier. Skipping is the
         // only safe option: BGTaskScheduler raises an uncatchable exception
         // for an unregistered identifier rather than throwing.
-        guard !registeredContinuedSlots.isEmpty else { return }
-
-        var slots = continuedSlots()
-        // Reuse this episode's own slot, else one with no running task. A
-        // *pending* request is replaced by a repeat submission, which is
-        // documented and harmless; a *running* task is not, and the old code's
-        // "else the oldest" fallback aimed a submission straight at one. The
-        // persisted map cannot tell the difference — an assignment outlives
-        // the process that made it — so liveness is tracked separately here
-        // and a slot is only reused once its task has reported back.
-        let assigned = slots.first { $0.value == episode.guid }?.key
-        let free = registeredContinuedSlots.first {
-            slots[$0] == nil && !liveContinuedSlots.contains($0)
-        }
-        let stale = registeredContinuedSlots.first {
-            !liveContinuedSlots.contains($0)
-        }
-        guard let identifier = assigned ?? free ?? stale else {
-            // Both slots are genuinely busy. Skipping costs this episode its
-            // system progress UI and nothing else: the foreground job is
-            // already running and a BGProcessing successor is queued right
-            // after this returns.
-            logger.debug("No free continued-processing slot; skipping request")
+        let identifier = BackgroundIdentifiers.continuedDirect
+        guard registeredContinuedSlots.contains(identifier),
+              !liveContinuedSlots.contains(identifier) else {
+            logger.debug("Direct continued-processing slot is busy; skipping request")
             return
         }
 
+        var slots = continuedSlots()
         slots[identifier] = episode.guid
         setContinuedSlots(slots)
 
@@ -769,11 +975,13 @@ enum BackgroundWork {
     }
 
     private static func handleProcessing(_ task: BGProcessingTask) {
+        BackgroundRuntime.beginSystemTask()
         schedule(processing: true)
 
         guard let pipeline = pipelineProvider?(),
               let context = contextProvider?() else {
             BackgroundRunHistory.recordProcessing(outcome: "Unavailable", episodes: 0)
+            BackgroundRuntime.endSystemTask()
             task.setTaskCompleted(success: false)
             return
         }
@@ -785,36 +993,45 @@ enum BackgroundWork {
         reconcileDownloads(in: context, pipeline: pipeline)
 
         let work = Task { @MainActor in
-            var advanced = 0
-            for episode in pendingEpisodes(in: context) {
-                if Task.isCancelled { break }
-                let before = episode.processing
-                await pipeline.processAndWait(episode)
-                if episode.processing != before { advanced += 1 }
-            }
-            return advanced
+            // G2 — whenever the app has runtime, it works on everything
+            // pending. Re-fetching between episodes also admits requests made
+            // while this system grant is already running.
+            await BackgroundPreparationDrainer.run(
+                fetchPending: { pendingEpisodes(in: context) },
+                isExpired: { Task.isCancelled },
+                process: { await pipeline.processAndWait($0) })
         }
         task.expirationHandler = { work.cancel() }
 
         Task { @MainActor in
-            let advanced = await work.value
+            let result = await work.value
             let success = !work.isCancelled
             let outcome = success ? "Completed" : "Expired"
-            BackgroundRunHistory.recordProcessing(outcome: outcome, episodes: advanced)
-            logger.info("Processing run \(outcome, privacy: .public); advanced \(advanced) episodes")
+            BackgroundRunHistory.recordProcessing(
+                outcome: outcome, episodes: result.advanced)
+            logger.info("Processing run \(outcome, privacy: .public); advanced \(result.advanced) episodes")
             // An expired run leaves its remaining episodes checkpointed. Pull
             // the successor submitted at the top of this handler back in from
             // the periodic floor so the rest is not held for three hours.
-            if !pendingEpisodes(in: context).isEmpty { submitProcessingSoon() }
+            let remaining = pendingEpisodes(in: context)
+            if !remaining.isEmpty { submitProcessingSoon(pending: remaining) }
+            BackgroundRuntime.endSystemTask()
             task.setTaskCompleted(success: success)
         }
     }
 
     private static func handleRefresh(_ task: BGAppRefreshTask) {
+        // A refresh grant is system-granted runtime like any other, and
+        // `FeedRefresh` can admit pipeline work through `applyPodcastRules`.
+        // Counting it keeps G1's rule honest: while this task holds the
+        // process, a UIKit stage assertion expiring is not evidence that the
+        // app is about to be suspended.
+        BackgroundRuntime.beginSystemTask()
         schedule(processing: false)
 
         guard let context = contextProvider?() else {
             BackgroundRunHistory.recordRefresh(outcome: "Unavailable", feeds: 0)
+            BackgroundRuntime.endSystemTask()
             task.setTaskCompleted(success: false)
             return
         }
@@ -861,6 +1078,7 @@ enum BackgroundWork {
             BackgroundRunHistory.recordRefresh(outcome: outcome,
                                                feeds: result.refreshed)
             logger.info("Refresh run \(outcome, privacy: .public); refreshed \(result.refreshed) feeds")
+            BackgroundRuntime.endSystemTask()
             // A bounded partial pass is intentional success. The persisted
             // cursor gives the next launch a fair continuation point.
             task.setTaskCompleted(success: !work.isCancelled)
@@ -890,11 +1108,39 @@ enum BackgroundWork {
         }
 
         guard let pipeline = pipelineProvider?(),
-              let context = contextProvider?(),
-              let episode = episode(forContinuedIdentifier: identifier,
-                                    context: context) else {
+              let context = contextProvider?() else {
             session.complete(success: false)
             return
+        }
+
+        if identifier == BackgroundIdentifiers.continuedDrainer {
+            handleContinuedDrainer(
+                task, session: session, pipeline: pipeline, context: context)
+            return
+        }
+
+        guard identifier == BackgroundIdentifiers.continuedDirect,
+              let episode = episode(forContinuedIdentifier: identifier,
+                                    context: context) else {
+            let remaining = pendingEpisodes(in: context)
+            chainRemainingPreparation(
+                remaining: remaining.count,
+                submit: { submitProcessingSoon(pending: remaining) })
+            session.complete(success: false)
+            return
+        }
+
+        task.expirationHandler = {
+            onMainActor {
+                guard !session.isCompleted else { return }
+                BackgroundRunHistory.recordProcessing(
+                    outcome: "Direct continued task expired", episodes: 0)
+                let remaining = pendingEpisodes(in: context)
+                if !remaining.isEmpty {
+                    submitProcessingSoon(pending: remaining)
+                }
+                session.complete(success: false)
+            }
         }
 
         task.progress.totalUnitCount = 100
@@ -902,6 +1148,10 @@ enum BackgroundWork {
             task.progress.completedUnitCount = 100
             BackgroundRunHistory.recordProcessing(
                 outcome: "Already prepared", episodes: 0)
+            let remaining = pendingEpisodes(in: context)
+            chainRemainingPreparation(
+                remaining: remaining.count,
+                submit: { submitProcessingSoon(pending: remaining) })
             session.complete(success: true)
             return
         }
@@ -932,7 +1182,99 @@ enum BackgroundWork {
                 outcome: success ? "Continued task completed" : "Continued task ended",
                 episodes: success ? 1 : 0)
             logger.info("Continued processing finished; success=\(success)")
+            // G3 — a direct task is only a priority lane for one episode. Its
+            // completion must not spend the remaining queue's successor.
+            let remaining = pendingEpisodes(in: context)
+            if !remaining.isEmpty { submitProcessingSoon(pending: remaining) }
             session.complete(success: success)
+        }
+    }
+
+    private static func handleContinuedDrainer(
+        _ task: BGContinuedProcessingTask,
+        session: ContinuedTaskSession,
+        pipeline: Pipeline,
+        context: ModelContext
+    ) {
+        let state = ContinuedDrainerProgress()
+        task.progress.totalUnitCount = 100
+        task.progress.completedUnitCount = 0
+
+        // Expiry stops the drainer from selecting another episode, but does not
+        // cancel the current pipeline stage. The UIKit assertion rule and its
+        // checkpoints own safe pausing; destroying work here would violate G1.
+        task.expirationHandler = {
+            onMainActor {
+                guard !session.isCompleted else { return }
+                let remaining = pendingEpisodes(in: context)
+                BackgroundRunHistory.recordProcessing(
+                    outcome: "Continued drainer expired", episodes: state.advanced)
+                chainRemainingPreparation(
+                    remaining: remaining.count,
+                    submit: { submitProcessingSoon(pending: remaining) })
+                logger.info("Continued drainer expired; advanced \(state.advanced) episodes; \(remaining.count) remain")
+                session.complete(success: false)
+            }
+        }
+
+        let work = Task { @MainActor in
+            await BackgroundPreparationDrainer.run(
+                fetchPending: { pendingEpisodes(in: context) },
+                isExpired: { session.isCompleted },
+                willProcess: { episode, completed, total in
+                    state.episode = episode
+                    state.completed = completed
+                    state.total = total
+                },
+                process: { episode in
+                    let before = episode.processing
+                    await pipeline.processAndWait(episode)
+                    state.completed += 1
+                    if episode.processing != before { state.advanced += 1 }
+                })
+        }
+        session.observe(with: Task { @MainActor in
+            // G2 — whenever the app has runtime, it works on everything
+            // pending. Progress therefore represents completed episodes plus
+            // the current episode's three-stage fraction, not one fixed GUID.
+            while !Task.isCancelled, !session.isCompleted {
+                let perEpisode: Int64
+                if let episode = state.episode {
+                    let value = pipeline.progress(for: episode.guid)?.value
+                        ?? Pipeline.forecast(for: episode)
+                    perEpisode = unitCount(for: value)
+                    task.updateTitle(episode.title, subtitle: value.currentLabel)
+                } else {
+                    perEpisode = 0
+                    task.updateTitle(
+                        "Preparing episodes", subtitle: "Checking pending work")
+                }
+                task.progress.totalUnitCount = Int64(max(1, state.total) * 100)
+                task.progress.completedUnitCount = min(
+                    task.progress.totalUnitCount - 1,
+                    Int64(state.completed * 100) + perEpisode)
+                try? await Task.sleep(for: .milliseconds(500))
+            }
+        })
+
+        Task { @MainActor in
+            let result = await work.value
+            guard !session.isCompleted else { return }
+            let hasRemaining = result.remaining > 0
+            task.progress.completedUnitCount = hasRemaining
+                ? max(0, task.progress.totalUnitCount - 1)
+                : task.progress.totalUnitCount
+            let outcome = hasRemaining
+                ? "Continued drainer ended with work remaining"
+                : "Continued drainer completed"
+            BackgroundRunHistory.recordProcessing(
+                outcome: outcome, episodes: result.advanced)
+            logger.info("\(outcome, privacy: .public); advanced \(result.advanced) episodes")
+            // G3 — completing a scarce continued grant with work left always
+            // leaves the discretionary processor queued behind it.
+            chainRemainingPreparation(
+                remaining: result.remaining, submit: { submitProcessingSoon() })
+            session.complete(success: !hasRemaining)
         }
     }
 
@@ -966,8 +1308,8 @@ enum BackgroundWork {
         }
     }
 
-    /// Episodes that still need automated work, deduplicated across queue and
-    /// per-podcast latest-N rules.
+    /// Episodes that still need automated work, deduplicated across durable
+    /// preparation intent, queue, and per-podcast latest-N rules.
     static func pendingEpisodes(in context: ModelContext) -> [Episode] {
         let podcasts = (try? context.fetch(FetchDescriptor<Podcast>())) ?? []
         let autoPrepareQueued = UserDefaults.standard.bool(
@@ -978,6 +1320,14 @@ enum BackgroundWork {
         func eligible(_ episode: Episode) -> Bool { episode.needsPreparation() }
 
         var episodesByGUID: [String: Episode] = [:]
+        // Explicit intent is independent of current automation settings. A
+        // person who tapped Prepare must not lose that request merely because
+        // the episode is not queued and its show has latest-N disabled.
+        let requested = FetchDescriptor<Episode>(
+            predicate: #Predicate { $0.preparationRequestedAt != nil })
+        for episode in (try? context.fetch(requested)) ?? [] where eligible(episode) {
+            episodesByGUID[episode.guid] = episode
+        }
         if autoPrepareQueued {
             // The queue is a handful of rows; the episode table is the whole
             // library. Ask for the queue.
@@ -1017,6 +1367,11 @@ enum BackgroundWork {
                left.addedToQueueAt != right.addedToQueueAt {
                 return (left.addedToQueueAt ?? .distantPast) <
                     (right.addedToQueueAt ?? .distantPast)
+            }
+            if left.preparationRequestedAt != right.preparationRequestedAt,
+               let leftRequested = left.preparationRequestedAt,
+               let rightRequested = right.preparationRequestedAt {
+                return leftRequested < rightRequested
             }
             return left.pubDate > right.pubDate
         }

@@ -26,6 +26,7 @@ struct QueueView: View {
                         .onDelete { indexes in
                             for index in indexes {
                                 queued[index].addedToQueueAt = nil
+                                queued[index].preparationRequestedAt = nil
                             }
                             Persistence.save(
                                 context,

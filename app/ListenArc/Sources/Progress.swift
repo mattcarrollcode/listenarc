@@ -57,6 +57,7 @@ struct PipelineProgress: Sendable, Equatable {
     var analyze = StageState()
     var failure: String?
     var queuePosition: Int?
+    var isPaused = false
 
     var isWorking: Bool {
         failure == nil && (download.isActive || transcribe.isActive || analyze.isActive)
@@ -84,6 +85,7 @@ struct PipelineProgress: Sendable, Equatable {
         if transcribe.isActive { return "Transcribing" }
         if download.isActive { return "Downloading" }
         if isComplete { return "Ready" }
+        if isPaused { return "Paused — resumes in the background" }
         if let queuePosition { return "Queued · \(Self.ordinal(queuePosition)) in line" }
         return "Queued"
     }

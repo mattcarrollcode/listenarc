@@ -2,7 +2,17 @@ import Foundation
 import SwiftData
 
 enum ProcessingState: Int, Codable, Sendable {
-    case none = 0, queued, downloading, transcribing, analyzing, ready, failed
+    // Raw values are durable SwiftData state. Keep the shipped cases fixed and
+    // append paused so an existing library cannot reinterpret `ready` or
+    // `failed` after the lightweight migration.
+    case none = 0
+    case queued = 1
+    case downloading = 2
+    case transcribing = 3
+    case analyzing = 4
+    case ready = 5
+    case failed = 6
+    case paused = 7
 }
 
 enum SegmentSource: Int, Codable, Sendable { case detector = 0, user, model = 2 }
@@ -151,6 +161,11 @@ extension LockedPreference where Value == Bool {
     // starting point for an episode automation had already given up on.
     var lastFailedAt: Date?
     var preparationFailureCount: Int?
+    // Optional, nil-defaulted checkpoints and intent keep existing libraries
+    // lightweight-migratable. A nil checkpoint means transcriptJSON, when
+    // present, is complete; a non-nil value makes it explicitly resumable.
+    var transcriptCompleteThrough: Double?
+    var preparationRequestedAt: Date?
     var transcriptJSON: Data?
     var podcast: Podcast?
 
@@ -204,6 +219,8 @@ extension LockedPreference where Value == Bool {
         self.isPlayed = false
         self.playedAt = nil
         self.processingRaw = ProcessingState.none.rawValue
+        self.transcriptCompleteThrough = nil
+        self.preparationRequestedAt = nil
     }
 
     /// A durable played flag wins once it has been set. The position fallback
@@ -330,4 +347,13 @@ struct TranscriptSegment: Codable, Sendable, Hashable {
     var start: Double
     var end: Double
     var text: String
+
+    static func encode(_ segments: [TranscriptSegment]) throws -> Data {
+        let encoder = JSONEncoder()
+        // Checkpointed and uninterrupted runs must produce identical durable
+        // bytes, not merely equivalent decoded values. Stable key ordering
+        // makes that guarantee independent of encoder dictionary iteration.
+        encoder.outputFormatting = [.sortedKeys]
+        return try encoder.encode(segments)
+    }
 }

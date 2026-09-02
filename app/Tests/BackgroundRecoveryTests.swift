@@ -10,7 +10,7 @@ final class BackgroundRecoveryTests: XCTestCase {
     /// Held for the lifetime of the test: a `ModelContext` whose container has
     /// been released takes its store with it, and the next fetch traps inside
     /// SwiftData rather than failing.
-    private var container: ModelContainer?
+    private nonisolated(unsafe) var container: ModelContainer?
 
     private func makeContext() throws -> ModelContext {
         let schema = Schema([Podcast.self, Episode.self, AdSegment.self,

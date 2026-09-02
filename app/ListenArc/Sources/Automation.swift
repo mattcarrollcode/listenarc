@@ -98,6 +98,8 @@ enum EpisodeAutomation {
             for chapter in Array(episode.chapters) { context.delete(chapter) }
             episode.processing = .none
             episode.addedToQueueAt = nil
+            episode.transcriptCompleteThrough = nil
+            episode.preparationRequestedAt = nil
             changed = true
         }
 
@@ -110,14 +112,25 @@ enum EpisodeAutomation {
                       app: AppModel, pipeline: Pipeline?) {
         guard episode.addedToQueueAt == nil else { return }
         episode.addedToQueueAt = .now
+        // Only when the queue actually promises preparation. The durable
+        // intent marker is read by `pendingEpisodes` *outside* the
+        // `autoPrepareQueuedEpisodes` gate — that is the point of it, so an
+        // explicit tap cannot be forgotten — which means setting it here
+        // unconditionally would prepare every queued episode for someone who
+        // had deliberately turned that setting off.
+        if app.autoPrepareQueuedEpisodes {
+            episode.preparationRequestedAt = .now
+        }
         Persistence.save(context, operation: "Queue episode", pipeline: pipeline)
-        prepareIfNeeded(episode, app: app, pipeline: pipeline,
-                        userInitiated: true)
+        if prepareIfNeeded(episode, app: app, pipeline: pipeline) {
+            BackgroundWork.continueForegroundPreparations()
+        }
     }
 
     static func removeFromQueue(_ episode: Episode, context: ModelContext,
                                 pipeline: Pipeline? = nil) {
         episode.addedToQueueAt = nil
+        episode.preparationRequestedAt = nil
         Persistence.save(context, operation: "Remove episode from queue", pipeline: pipeline)
     }
 
@@ -150,14 +163,13 @@ enum EpisodeAutomation {
             let latest = (try? context.fetch(descriptor)) ?? []
             var startedAny = false
             for episode in latest where episode.needsPreparation() {
-                BackgroundDownloader.shared.start(
-                    guid: episode.guid, from: episode.enclosureURL)
-                pipeline.process(episode)
+                BackgroundWork.startPreparation(
+                    episode, pipeline: pipeline, scheduleContinuation: false)
                 startedAny = true
             }
             // A feed refresh that turns up new work is exactly when a
             // BGProcessing successor should be queued to finish it.
-            if startedAny { BackgroundWork.submitProcessingSoon() }
+            if startedAny { BackgroundWork.continueForegroundPreparations() }
         }
 
         if let app, let pipeline {
@@ -187,25 +199,34 @@ enum EpisodeAutomation {
         // One submission for the whole pass. `submit` is an XPC round trip on
         // the main actor and a repeat only replaces the pending request, so
         // submitting per episode costs a launch stutter and buys nothing.
-        if startedAny { BackgroundWork.submitProcessingSoon() }
+        if startedAny { BackgroundWork.continueForegroundPreparations() }
+    }
+
+    /// Foreground catch-up receives `BackgroundWork.pendingEpisodes`, which
+    /// includes explicit requests and latest-N work as well as queue rows. Do
+    /// not narrow that list back to the queue here: G2 promises that any
+    /// runtime grant works on everything pending.
+    static func preparePendingEpisodes(_ episodes: [Episode], pipeline: Pipeline) {
+        var startedAny = false
+        for episode in episodes where episode.needsPreparation() {
+            BackgroundWork.startPreparation(
+                episode, pipeline: pipeline, scheduleContinuation: false)
+            startedAny = true
+        }
+        if startedAny { BackgroundWork.continueForegroundPreparations() }
     }
 
     @discardableResult
     private static func prepareIfNeeded(_ episode: Episode, app: AppModel,
-                                        pipeline: Pipeline?,
-                                        userInitiated: Bool = false) -> Bool {
+                                        pipeline: Pipeline?) -> Bool {
         guard app.autoPrepareQueuedEpisodes,
               let pipeline,
               episode.needsPreparation() else { return false }
-        if userInitiated {
-            // `prepareNow` submits its own continued-processing task and a
-            // BGProcessing successor.
-            BackgroundWork.prepareNow(episode, pipeline: pipeline)
-        } else {
-            BackgroundDownloader.shared.start(
-                guid: episode.guid, from: episode.enclosureURL)
-            pipeline.process(episode)
-        }
+        // G2 — whenever the app has runtime, it works on everything pending.
+        // The common entry point gives this foreground-started preparation the
+        // slot-0 drainer; explicit Prepare taps add slot 1 in `prepareNow`.
+        BackgroundWork.startPreparation(
+            episode, pipeline: pipeline, scheduleContinuation: false)
         return true
     }
 }

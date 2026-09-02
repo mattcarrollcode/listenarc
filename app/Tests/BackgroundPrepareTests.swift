@@ -103,6 +103,7 @@ final class BackgroundPrepareTests: XCTestCase {
 
         BackgroundWork.prepareNow(episode, pipeline: pipeline)
 
+        XCTAssertNotNil(episode.preparationRequestedAt)
         XCTAssertTrue(pipeline.isRunning(episode.guid),
                       "the tap must hand the episode to the pipeline")
     }
@@ -119,6 +120,7 @@ final class BackgroundPrepareTests: XCTestCase {
                                 pipeline: pipeline)
 
         XCTAssertNotNil(episode.addedToQueueAt)
+        XCTAssertNotNil(episode.preparationRequestedAt)
         XCTAssertTrue(pipeline.isRunning(episode.guid),
                       "queueing with auto-prepare on must start preparation")
     }

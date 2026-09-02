@@ -159,7 +159,7 @@ struct RootView: View {
         // included. Faulting `podcasts.flatMap(\.episodes)` in first pulled the
         // entire library into memory to compute a subset of the same answer.
         let pending = BackgroundWork.pendingEpisodes(in: context)
-        EpisodeAutomation.prepareQueuedEpisodes(pending, app: app, pipeline: pipeline)
+        EpisodeAutomation.preparePendingEpisodes(pending, pipeline: pipeline)
         refreshStaleFeedsIfNeeded()
     }
 

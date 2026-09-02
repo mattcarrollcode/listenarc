@@ -116,6 +116,12 @@ final class Pipeline {
         lastError = nil
     }
 
+    func recordPreparationRequest(_ episode: Episode) {
+        episode.preparationRequestedAt = .now
+        Persistence.save(context, operation: "Remember preparation request",
+                         pipeline: self)
+    }
+
     func progress(for guid: String) -> EpisodeProgress? { progressObjects[guid] }
     func isRunning(_ guid: String) -> Bool {
         admission.isPending(guid) || redetecting.contains(guid)
@@ -140,13 +146,18 @@ final class Pipeline {
             // second of the download actually starting.
             p.download.eta = bytes > 0 ? bytes / 2_000_000 : nil
         }
-        if hasTranscript {
+        if hasTranscript && episode.transcriptCompleteThrough == nil {
             p.transcribe.phase = .done
             p.transcribe.fraction = 1
             p.transcribe.eta = nil
         } else {
+            if episode.duration > 0,
+               let checkpoint = episode.transcriptCompleteThrough {
+                p.transcribe.fraction = min(1, max(0, checkpoint / episode.duration))
+            }
             p.transcribe.eta = Estimates.transcriptionSeconds(
-                audioDuration: episode.duration)
+                audioDuration: max(
+                    0, episode.duration - (episode.transcriptCompleteThrough ?? 0)))
         }
         if hasAnalysis {
             p.analyze.phase = .done
@@ -169,6 +180,7 @@ final class Pipeline {
                 p.analyze.eta = nil
             }
         }
+        p.isPaused = episode.processing == .paused
         return p
     }
 
@@ -279,47 +291,96 @@ final class Pipeline {
                 try Task.checkCancellation()
 
                 // ── 2. Transcribe ──────────────────────────────────────────
-                await self.acquireTranscriptionSlot(guid)
-                let transcription: TranscriptionService.Result
-                do {
-                    // Inside the `do`, so the slot is released on every exit.
-                    // Cancelling between acquiring and here used to leak it,
-                    // and with one transcription slot a single leak stops
-                    // every later episode from ever transcribing.
-                    defer { self.releaseTranscriptionSlot(guid) }
-                    try Task.checkCancellation()
-                    self.mutate(guid, immediate: true) { $0.transcribe.phase = .active }
-                    episode.processing = .transcribing
+                let segments: [TranscriptSegment]
+                if episode.transcriptJSON?.isEmpty == false,
+                   episode.transcriptCompleteThrough == nil {
+                    // A nil checkpoint is the compatibility contract for
+                    // transcripts written before resumability existed: those
+                    // blobs are complete and must not be analyzed a second time.
+                    segments = transcriptSegments(episode)
+                } else {
+                    await self.acquireTranscriptionSlot(guid)
+                    let transcription: TranscriptionService.Result
+                    let resumeOffset = episode.transcriptCompleteThrough ?? 0
+                    do {
+                        // Inside the `do`, so the slot is released on every exit.
+                        // Cancelling between acquiring and here used to leak it,
+                        // and with one transcription slot a single leak stops
+                        // every later episode from ever transcribing.
+                        defer { self.releaseTranscriptionSlot(guid) }
+                        try Task.checkCancellation()
+                        self.mutate(guid, immediate: true) {
+                            $0.transcribe.phase = .active
+                            $0.transcribe.fraction = audioDuration > 0
+                                ? min(1, max(0, resumeOffset / audioDuration)) : 0
+                            $0.isPaused = false
+                        }
+                        episode.processing = .transcribing
 
-                    // Seed the estimator with the measured device rate so the
-                    // very first ETA is sane rather than blank.
-                    let estimator = RateBox(seed: Estimates.transcriptionRealtimeFactor)
-                    transcription = try await withBackgroundStage("transcribe") {
-                        try await TranscriptionService.transcribe(url: audioURL) {
-                            fraction in
-                            let handled = fraction * audioDuration
-                            let eta = estimator.tick(
-                                handled,
-                                remaining: max(0, audioDuration - handled))
-                            Task { @MainActor in
-                                self.mutate(guid) {
-                                    $0.transcribe.fraction = fraction
-                                    $0.transcribe.eta = eta
-                                    $0.transcribe.isEstimate = false
-                                }
-                            }
+                        // Seed the estimator with the measured device rate so the
+                        // very first ETA is sane rather than blank.
+                        let estimator = RateBox(seed: Estimates.transcriptionRealtimeFactor)
+                        transcription = try await withBackgroundStage("transcribe") {
+                            try await TranscriptionService.transcribe(
+                                url: audioURL,
+                                resumingFrom: resumeOffset,
+                                checkpoint: { batch, completeThrough in
+                                    // G1 — runtime loss never destroys work.
+                                    // Each batch and its boundary share one save,
+                                    // so no launch can observe an offset whose
+                                    // transcript prefix was not also committed.
+                                    let prior = episode.transcriptCompleteThrough
+                                        ?? resumeOffset
+                                    var saved = transcriptSegments(episode)
+                                    saved.append(contentsOf: batch.filter {
+                                        $0.end > prior
+                                    })
+                                    guard let encoded = try? TranscriptSegment.encode(saved) else {
+                                        return
+                                    }
+                                    episode.transcriptJSON = encoded
+                                    episode.transcriptCompleteThrough = completeThrough
+                                    Persistence.save(
+                                        self.context,
+                                        operation: "Checkpoint episode transcript",
+                                        pipeline: self)
+                                },
+                                progress: { fraction in
+                                    let handled = fraction * audioDuration
+                                    let eta = estimator.tick(
+                                        handled,
+                                        remaining: max(0, audioDuration - handled))
+                                    Task { @MainActor in
+                                        self.mutate(guid) {
+                                            $0.transcribe.fraction = fraction
+                                            $0.transcribe.eta = eta
+                                            $0.transcribe.isEstimate = false
+                                        }
+                                    }
+                                })
                         }
                     }
+                    // Rebuild from the prefix that existed on entry plus this
+                    // complete resumed pass. Checkpoint callbacks may already
+                    // have appended parts of the pass to the model, so using
+                    // the entry boundary is what prevents duplicate seams.
+                    segments = TranscriptionService.stitch(
+                        completed: transcriptSegments(episode),
+                        resumed: transcription.segments,
+                        after: resumeOffset)
+                    episode.transcriptJSON = try TranscriptSegment.encode(segments)
+                    episode.transcriptCompleteThrough = nil
+                    if transcription.duration > 0 {
+                        // AVAudioFile is the decoded file's authority. Feed
+                        // metadata can omit dynamically inserted audio, so save
+                        // this measured value before detection starts.
+                        episode.duration = transcription.duration
+                    }
+                    Persistence.save(
+                        self.context,
+                        operation: "Complete episode transcript",
+                        pipeline: self)
                 }
-                let segments = transcription.segments
-                if transcription.duration > 0 {
-                    // AVAudioFile is the decoded file's authority. Feed
-                    // metadata can omit dynamically inserted audio, so save
-                    // this measured value before detection starts.
-                    episode.duration = transcription.duration
-                    Persistence.save(self.context, operation: "Save measured episode duration", pipeline: self)
-                }
-                episode.transcriptJSON = try? JSONEncoder().encode(segments)
                 self.mutate(guid, immediate: true) {
                     $0.transcribe.phase = .done
                     $0.transcribe.fraction = 1
@@ -357,12 +418,7 @@ final class Pipeline {
                     await self?.generateChaptersIfNeeded(episode)
                 }
             } catch is CancellationError {
-                // Every completed stage has already checkpointed. Mark this as
-                // resumable rather than failed; the next foreground/background
-                // pass skips artifacts that are already present.
-                episode.processing = .none
-                Persistence.save(self.context, operation: "Pause cancelled pipeline",
-                                 pipeline: self)
+                self.pauseAfterCancellation(episode)
             } catch {
                 episode.processing = .failed
                 // Timestamped, so automation retries this episode after a
@@ -506,6 +562,7 @@ final class Pipeline {
                 context.delete(chapter)
             }
             episode.transcriptJSON = nil
+            episode.transcriptCompleteThrough = nil
             episode.processing = .none
 
             if stage == .download {
@@ -910,6 +967,9 @@ final class Pipeline {
 
     private func finishDetection(for episode: Episode) {
         episode.processing = .ready
+        // Reaching ready fulfils the durable request; leaving the marker set
+        // would make the queue drainer rediscover work that is already done.
+        episode.preparationRequestedAt = nil
         // A run that reached the end clears any backoff an earlier attempt
         // left behind, so a later unrelated failure starts from one attempt
         // rather than inheriting a long wait.
@@ -926,6 +986,15 @@ final class Pipeline {
         }
         NotificationCenter.default.post(
             name: .listenArcEpisodeSegmentsDidChange, object: episode.guid)
+    }
+
+    /// Cancellation is ordinary runtime loss, not a failed preparation. It
+    /// preserves both the durable transcript prefix and the retry budget so a
+    /// background or foreground pass can immediately resume it.
+    func pauseAfterCancellation(_ episode: Episode) {
+        episode.processing = .paused
+        Persistence.save(context, operation: "Pause cancelled pipeline",
+                         pipeline: self)
     }
 
     enum PipelineError: LocalizedError {
