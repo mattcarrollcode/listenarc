@@ -1,4 +1,6 @@
 import Foundation
+import SwiftData
+import UniformTypeIdentifiers
 
 struct OPMLSubscription: Hashable, Sendable {
     let title: String
@@ -38,5 +40,117 @@ final class OPMLParser: NSObject, XMLParserDelegate {
         let normalizedURL = feedURL.trimmingCharacters(in: .whitespacesAndNewlines)
         guard seen.insert(normalizedURL).inserted else { return }
         subscriptions.append(OPMLSubscription(title: title, feedURL: normalizedURL))
+    }
+}
+
+extension UTType {
+    /// Declared by the app's Info.plist (`UTImportedTypeDeclarations`), which
+    /// is also what lets another podcast app hand ListenArc an export.
+    static let opml = UTType(importedAs: "org.opml.opml")
+}
+
+enum OPMLImportError: LocalizedError, Equatable {
+    case noSubscriptions
+    case unreadable
+
+    var errorDescription: String? {
+        switch self {
+        case .noSubscriptions:
+            return "The selected file does not contain any podcast subscriptions."
+        case .unreadable:
+            return "ListenArc could not read that file."
+        }
+    }
+}
+
+/// Subscribing to every feed in an OPML export.
+///
+/// Lives here rather than in Settings because there are two ways in: the file
+/// picker in Settings, and another app handing us a file through the share
+/// sheet (`CFBundleDocumentTypes` in the Info.plist, delivered to
+/// `RootView.onOpenURL`). Both must behave identically, including the feed
+/// timeout and the "already subscribed" accounting, so neither owns it.
+@MainActor
+enum OPMLImport {
+    struct Summary: Equatable, Sendable {
+        var added = 0
+        var refreshed = 0
+        var unavailable = 0
+
+        var message: String {
+            "Added \(added) subscription\(added == 1 ? "" : "s"), "
+            + "refreshed \(refreshed), unavailable \(unavailable)."
+        }
+    }
+
+    /// Read a file that arrived from outside the app.
+    ///
+    /// A file picked in Files is security-scoped and unreadable without the
+    /// claim; one handed over by another app lands in `Documents/Inbox` and is
+    /// already ours. `startAccessingSecurityScopedResource` returning false is
+    /// therefore not an error — it is the second case — so the read is
+    /// attempted either way.
+    static func read(_ url: URL) throws -> Data {
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        guard let data = try? Data(contentsOf: url) else {
+            throw OPMLImportError.unreadable
+        }
+        // A file handed over by another app is copied into our own
+        // Documents/Inbox (LSSupportsOpeningDocumentsInPlace is false). Those
+        // copies are ours to clean up, and nothing else ever will — every
+        // OPML someone shares would otherwise stay on disk forever. A file
+        // still living in its own app's container is left alone.
+        if url.path.hasPrefix(URL.documentsDirectory.path) {
+            try? FileManager.default.removeItem(at: url)
+        }
+        return data
+    }
+
+    /// Subscribe to every feed in `data`, reporting `(completed, total)` as it
+    /// goes. Each feed is fetched with a timeout, so a large export takes
+    /// minutes and the caller needs something to put on screen.
+    static func run(
+        _ data: Data,
+        context: ModelContext,
+        app: AppModel?,
+        pipeline: Pipeline?,
+        progress: @MainActor (Int, Int) -> Void = { _, _ in }
+    ) async throws -> Summary {
+        let subscriptions = OPMLParser.parse(data)
+        guard !subscriptions.isEmpty else { throw OPMLImportError.noSubscriptions }
+
+        var summary = Summary()
+        var completed = 0
+        progress(0, subscriptions.count)
+
+        for subscription in subscriptions {
+            completed += 1
+            progress(completed, subscriptions.count)
+            let feedURL = subscription.feedURL
+            let existing = try? context.fetch(
+                FetchDescriptor<Podcast>(predicate: #Predicate {
+                    $0.feedURL == feedURL
+                })).first
+
+            if var parsed = try? await FeedService.fetch(feedURL),
+               !parsed.items.isEmpty {
+                if parsed.title.isEmpty { parsed.title = subscription.title }
+                let podcast = addPodcast(
+                    feed: feedURL, parsed: parsed, context: context,
+                    app: app, pipeline: pipeline)
+                if podcast != nil {
+                    if existing == nil { summary.added += 1 }
+                    else { summary.refreshed += 1 }
+                    continue
+                }
+            }
+
+            summary.unavailable += 1
+        }
+
+        Persistence.save(context, operation: "Import subscriptions",
+                         pipeline: pipeline)
+        return summary
     }
 }

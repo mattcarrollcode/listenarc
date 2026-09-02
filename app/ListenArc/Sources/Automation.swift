@@ -108,10 +108,69 @@ enum EpisodeAutomation {
         }
     }
 
+    /// Whether a newly queued episode lands at the head of the queue.
+    ///
+    /// Read from `UserDefaults` rather than `AppModel` because feed refresh
+    /// queues episodes from a background task, where no `AppModel` exists.
+    static var addsToQueueTop: Bool {
+        UserDefaults.standard.bool(forKey: AppDefaults.addToQueueTopKey)
+    }
+
+    /// Place episodes in the queue according to that setting.
+    ///
+    /// `addedToQueueAt` is the queue's ordering key — drag-to-reorder rewrites
+    /// exactly these timestamps — so "top" means a timestamp earlier than
+    /// everything already queued rather than a second index column that the
+    /// two mechanisms would then have to agree about.
+    ///
+    /// A batch keeps its episodes adjacent and in date order: newest first
+    /// when it goes to the top, so the freshest episode is the one reached
+    /// first, and oldest first when it is appended, which is the same thing
+    /// seen from the other end.
+    static func placeInQueue(_ episodes: [Episode], context: ModelContext) {
+        let fresh = episodes.filter { $0.addedToQueueAt == nil }
+        guard !fresh.isEmpty else { return }
+        let atTop = addsToQueueTop
+        let ordered = fresh.sorted {
+            atTop ? $0.pubDate > $1.pubDate : $0.pubDate < $1.pubDate
+        }
+
+        if atTop {
+            // One second per episode counting back from the current head, so
+            // the whole batch clears it without colliding with each other.
+            let head = queueBoundary(in: context, earliest: true) ?? .now
+            for (offset, episode) in ordered.enumerated() {
+                episode.addedToQueueAt = head.addingTimeInterval(
+                    -Double(ordered.count - offset))
+            }
+        } else {
+            // `.now` alone is not enough: drag-to-reorder writes timestamps
+            // relative to the moment it ran, so a queue reordered a second ago
+            // has a tail in the future of nothing but itself.
+            let tail = queueBoundary(in: context, earliest: false)
+            let base = max(Date.now, (tail ?? .distantPast).addingTimeInterval(1))
+            for (offset, episode) in ordered.enumerated() {
+                episode.addedToQueueAt = base.addingTimeInterval(Double(offset))
+            }
+        }
+    }
+
+    /// The first or last queued timestamp, asked of the store rather than
+    /// computed by reading the queue into memory.
+    private static func queueBoundary(in context: ModelContext,
+                                      earliest: Bool) -> Date? {
+        var descriptor = FetchDescriptor<Episode>(
+            predicate: #Predicate { $0.addedToQueueAt != nil },
+            sortBy: [SortDescriptor(\Episode.addedToQueueAt,
+                                    order: earliest ? .forward : .reverse)])
+        descriptor.fetchLimit = 1
+        return (try? context.fetch(descriptor))?.first?.addedToQueueAt
+    }
+
     static func queue(_ episode: Episode, context: ModelContext,
                       app: AppModel, pipeline: Pipeline?) {
         guard episode.addedToQueueAt == nil else { return }
-        episode.addedToQueueAt = .now
+        placeInQueue([episode], context: context)
         // Only when the queue actually promises preparation. The durable
         // intent marker is read by `pendingEpisodes` *outside* the
         // `autoPrepareQueuedEpisodes` gate — that is the point of it, so an
@@ -147,9 +206,7 @@ enum EpisodeAutomation {
                                   context: ModelContext, app: AppModel?,
                                   pipeline: Pipeline?) {
         if podcast.queuesNewEpisodes {
-            for episode in newEpisodes where episode.addedToQueueAt == nil {
-                episode.addedToQueueAt = .now
-            }
+            placeInQueue(newEpisodes, context: context)
         }
 
         Persistence.save(context, operation: "Apply podcast automation", pipeline: pipeline)

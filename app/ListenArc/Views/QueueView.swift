@@ -67,6 +67,15 @@ private struct QueueRow: View {
 
     private var live: EpisodeProgress? { pipeline.progress(for: episode.guid) }
 
+    /// Ad count rather than a bare "Ready": the queue is where someone decides
+    /// what to play next, and "3 ads will be skipped" is the fact that makes
+    /// the preparation worth having.
+    private var readyLabel: String {
+        let count = episode.activeAdSegments.count
+        guard count > 0 else { return "Ready · no ads found" }
+        return "Ready · \(count) ad\(count == 1 ? "" : "s")"
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 12) {
@@ -89,7 +98,16 @@ private struct QueueRow: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel("Play \(episode.title)")
             }
-            if episode.processing != .ready {
+            if episode.processing == .ready {
+                // A prepared episode otherwise showed nothing at all here, so
+                // "ready to play, ads already found" and "not started yet"
+                // were indistinguishable at a glance. Same green check the
+                // feed uses, so the two screens agree on what it means.
+                Label(readyLabel, systemImage: "checkmark.circle.fill")
+                    .font(.caption2.weight(.medium))
+                    .foregroundStyle(.green)
+                    .labelStyle(.titleAndIcon)
+            } else {
                 PipelineStepsView(
                     progress: live?.value ?? Pipeline.forecast(for: episode),
                     compact: true)

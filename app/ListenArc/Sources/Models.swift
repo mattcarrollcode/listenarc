@@ -39,6 +39,7 @@ enum AppDefaults {
     static let autoPrepareQueuedEpisodesKey = "autoPrepareQueuedEpisodes"
     static let prepareOnlyWhileChargingKey = "prepareOnlyWhileCharging"
     static let transcriptChapterIndexExpandedKey = "transcriptChapterIndexExpanded"
+    static let addToQueueTopKey = "addToQueueTop"
 
     /// Register the product defaults before any model or view reads them.
     ///
@@ -54,7 +55,12 @@ enum AppDefaults {
         AdModelSettings.registerDefaults(defaults)
         defaults.register(defaults: [
             autoPrepareQueuedEpisodesKey: true,
-            prepareOnlyWhileChargingKey: false
+            prepareOnlyWhileChargingKey: false,
+            // Newly queued episodes go to the top. The queue is a "play this
+            // next" list far more often than a backlog, and an episode added
+            // to the bottom of a long queue is one the person will not reach
+            // for days. The setting exists for people who use it the other way.
+            addToQueueTopKey: true
         ])
     }
 }

@@ -79,11 +79,17 @@ struct SettingsView: View {
                            isOn: Binding(
                             get: { app.prepareOnlyWhileCharging },
                             set: { app.prepareOnlyWhileCharging = $0 }))
+                    Picker("Add new episodes", selection: Binding(
+                        get: { app.addsToQueueTop },
+                        set: { app.addsToQueueTop = $0 })) {
+                        Text("To the top").tag(true)
+                        Text("To the bottom").tag(false)
+                    }
                     LabeledContent("Queued episodes", value: "\(queuedEpisodes.count)")
                 } header: {
                     Text("Queue")
                 } footer: {
-                    Text("When enabled, any episode added to the queue is downloaded, transcribed, and analyzed automatically.")
+                    Text("When automatic preparation is enabled, any episode added to the queue is downloaded, transcribed, and analyzed automatically. New episodes join the queue at the position chosen above; dragging a row still overrides it.")
                 }
 
                 Section {
@@ -169,9 +175,11 @@ struct SettingsView: View {
             }
             .fileImporter(
                 isPresented: $showingOPMLImporter,
-                // `.opml` has no system UTI and commonly resolves beneath
-                // public.data, so both types are intentional.
-                allowedContentTypes: [.xml, .data]
+                // The app now declares `org.opml.opml` itself, but a file
+                // that reached the device before that declaration existed can
+                // still resolve as plain XML or beneath public.data, so all
+                // three stay listed.
+                allowedContentTypes: [.opml, .xml, .data]
             ) { result in
                 importOPML(result)
             }
@@ -248,48 +256,16 @@ struct SettingsView: View {
                 importedCount = 0
                 importTotal = 0
             }
-            let scoped = url.startAccessingSecurityScopedResource()
-            defer {
-                if scoped { url.stopAccessingSecurityScopedResource() }
-            }
-
             do {
-                let subscriptions = OPMLParser.parse(try Data(contentsOf: url))
-                guard !subscriptions.isEmpty else {
-                    throw OPMLImportError.noSubscriptions
+                let summary = try await OPMLImport.run(
+                    OPMLImport.read(url), context: context, app: app,
+                    pipeline: pipeline
+                ) { completed, total in
+                    importedCount = completed
+                    importTotal = total
                 }
-
-                var added = 0
-                var refreshed = 0
-                var unavailable = 0
-                importTotal = subscriptions.count
-
-                for subscription in subscriptions {
-                    importedCount += 1
-                    let feedURL = subscription.feedURL
-                    let existing = try? context.fetch(
-                        FetchDescriptor<Podcast>(predicate: #Predicate {
-                            $0.feedURL == feedURL
-                        })).first
-
-                    if var parsed = try? await FeedService.fetch(feedURL),
-                       !parsed.items.isEmpty {
-                        if parsed.title.isEmpty { parsed.title = subscription.title }
-                        let podcast = addPodcast(
-                            feed: feedURL, parsed: parsed, context: context,
-                            app: app, pipeline: pipeline)
-                        if podcast != nil {
-                            if existing == nil { added += 1 } else { refreshed += 1 }
-                            continue
-                        }
-                    }
-
-                    unavailable += 1
-                }
-
-                Persistence.save(context, operation: "Import subscriptions", pipeline: pipeline)
                 refreshStorageCounts()
-                importMessage = "Added \(added) subscription\(added == 1 ? "" : "s"), refreshed \(refreshed), unavailable \(unavailable)."
+                importMessage = summary.message
             } catch {
                 importMessage = error.localizedDescription
             }
@@ -353,13 +329,5 @@ private struct BackgroundStatusSnapshot {
         guard let date else { return "Never" }
         let when = date.formatted(date: .abbreviated, time: .shortened)
         return "\(outcome ?? "Unknown") · \(count) \(unit)\(count == 1 ? "" : "s") · \(when)"
-    }
-}
-
-private enum OPMLImportError: LocalizedError {
-    case noSubscriptions
-
-    var errorDescription: String? {
-        "The selected file does not contain any podcast subscriptions."
     }
 }

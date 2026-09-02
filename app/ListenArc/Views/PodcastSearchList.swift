@@ -1,12 +1,19 @@
 import SwiftUI
 import SwiftData
 
-struct SearchView: View {
+/// The podcast-search results list, hosted by `LibraryView`'s search field.
+///
+/// It owns finding and subscribing; the search *field* belongs to the screen
+/// above, which is what lets one field switch between subscriptions and search
+/// results. `query` therefore arrives as a value rather than a binding — this
+/// view never writes it.
+struct PodcastSearchList: View {
+    let query: String
+
     @Environment(\.modelContext) private var context
     @Environment(AppModel.self) private var app
     @Environment(Pipeline.self) private var pipeline
     @Query private var podcasts: [Podcast]
-    @State private var query = ""
     @State private var results: [SearchResult] = []
     @State private var top: [SearchResult] = []
     @State private var busy = false
@@ -22,40 +29,42 @@ struct SearchView: View {
     private var shown: [SearchResult] { showingTop ? top : results }
 
     var body: some View {
-        NavigationStack {
-            List {
-                if showingTop {
-                    if !top.isEmpty { Section("Popular") { rows } }
-                } else if !shown.isEmpty {
-                    rows
-                } else if hasSearched && !busy {
-                    ContentUnavailableView.search(text: trimmed)
-                        .listRowSeparator(.hidden)
-                }
+        List {
+            if showingTop {
+                if !top.isEmpty { Section("Popular") { rows } }
+            } else if !shown.isEmpty {
+                rows
+            } else if hasSearched && !busy {
+                ContentUnavailableView.search(text: trimmed)
+                    .listRowSeparator(.hidden)
             }
-            .listStyle(.plain)
-            .navigationTitle("Search")
-            .searchable(text: $query, prompt: "Podcasts")
-            .onChange(of: query) { _, newValue in scheduleSearch(newValue) }
-            .onSubmit(of: .search) { runNow() }
-            .overlay {
-                if busy && shown.isEmpty { ProgressView() }
-            }
-            .task {
-                subscribed = Set(podcasts.map(\.feedURL))
-                await loadTop()
-            }
-            .onChange(of: podcasts.map(\.feedURL)) { _, feeds in
-                subscribed = Set(feeds)
-            }
-            .alert("Search unavailable", isPresented: Binding(
-                get: { errorMessage != nil },
-                set: { if !$0 { errorMessage = nil } }
-            )) {
-                Button("OK", role: .cancel) { errorMessage = nil }
-            } message: {
-                Text(errorMessage ?? "Please try again.")
-            }
+        }
+        .listStyle(.plain)
+        .onChange(of: query) { _, newValue in scheduleSearch(newValue) }
+        .onSubmit(of: .search) { runNow() }
+        .overlay {
+            if busy && shown.isEmpty { ProgressView() }
+        }
+        .task {
+            subscribed = Set(podcasts.map(\.feedURL))
+            // The list is torn down and rebuilt every time search is
+            // dismissed and re-entered, so an uncached chart fetch would be a
+            // network round trip per visit.
+            await loadTop()
+            // Search is entered with text already typed when the field is
+            // reactivated, and `onChange` does not fire for that.
+            scheduleSearch(query)
+        }
+        .onChange(of: podcasts.map(\.feedURL)) { _, feeds in
+            subscribed = Set(feeds)
+        }
+        .alert("Search unavailable", isPresented: Binding(
+            get: { errorMessage != nil },
+            set: { if !$0 { errorMessage = nil } }
+        )) {
+            Button("OK", role: .cancel) { errorMessage = nil }
+        } message: {
+            Text(errorMessage ?? "Please try again.")
         }
     }
 
@@ -87,12 +96,22 @@ struct SearchView: View {
 
     private func loadTop() async {
         guard top.isEmpty else { return }
+        if let cached = Self.cachedTop {
+            top = cached
+            return
+        }
         do {
-            top = try await PodcastSearch.top()
+            let loaded = try await PodcastSearch.top()
+            Self.cachedTop = loaded
+            top = loaded
         } catch {
             errorMessage = "Popular podcasts couldn't be loaded. \(error.localizedDescription)"
         }
     }
+
+    /// The chart is the same for everyone and changes daily. Holding it for
+    /// the life of the process keeps re-entering search instant.
+    @MainActor private static var cachedTop: [SearchResult]?
 
     /// Type-ahead with a debounce. Cancelling the in-flight task on every
     /// keystroke keeps us from racing responses out of order — the last query

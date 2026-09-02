@@ -30,6 +30,14 @@ final class AppModel {
                 forKey: AppDefaults.prepareOnlyWhileChargingKey)
         }
     }
+
+    var addsToQueueTop = UserDefaults.standard.bool(
+        forKey: AppDefaults.addToQueueTopKey) {
+        didSet {
+            UserDefaults.standard.set(addsToQueueTop,
+                                      forKey: AppDefaults.addToQueueTopKey)
+        }
+    }
 }
 
 struct RootView: View {
@@ -44,6 +52,8 @@ struct RootView: View {
     @State private var sampleEpisode: Episode?
     @State private var refreshingStaleFeeds = false
     @State private var lastSweepAt: Date?
+    @State private var openedImportProgress: String?
+    @State private var openedImportMessage: String?
 
     private var tabs: some View {
         TabView(selection: $tab) {
@@ -56,9 +66,11 @@ struct RootView: View {
             Tab("Queue", systemImage: "list.bullet", value: 2) {
                 QueueView()
             }
-            Tab("Search", systemImage: "magnifyingglass", value: 3) {
-                SearchView()
-            }
+            // Search is no longer a tab; it is the search field at the top of
+            // Library. Settings deliberately keeps tag 4 rather than sliding
+            // down to 3 — `startTab` is persisted, and renumbering would send
+            // anyone whose last tab was Settings to a tab that no longer
+            // exists. `migrateStartTab` handles the people who were left on 3.
             Tab("Settings", systemImage: "gearshape.fill", value: 4) {
                 SettingsView()
             }
@@ -91,6 +103,7 @@ struct RootView: View {
         .environment(app)
         .environment(pipeline)
         .task {
+            migrateStartTab()
             player.attach(modelContext: context)
             #if DEBUG
             seedQueueIfRequested()
@@ -126,6 +139,37 @@ struct RootView: View {
                 .environment(pipeline)
                 .modelContext(context)
         }
+        .onOpenURL { url in importSharedOPML(url) }
+        .overlay {
+            if let openedImportProgress {
+                // A share-sheet import fetches every feed with a timeout, so
+                // it runs for minutes. Blocking interaction is deliberate:
+                // subscriptions are appearing underneath, and letting someone
+                // drive the app through that is how you get two importers.
+                ZStack {
+                    Color.black.opacity(0.35).ignoresSafeArea()
+                    VStack(spacing: 12) {
+                        ProgressView()
+                        Text(openedImportProgress)
+                            .font(.callout)
+                            .multilineTextAlignment(.center)
+                    }
+                    .padding(24)
+                    .background(.regularMaterial,
+                                in: RoundedRectangle(cornerRadius: 16,
+                                                     style: .continuous))
+                }
+                .transition(.opacity)
+            }
+        }
+        .alert("Import subscriptions", isPresented: Binding(
+            get: { openedImportMessage != nil },
+            set: { if !$0 { openedImportMessage = nil } }
+        )) {
+            Button("OK", role: .cancel) { openedImportMessage = nil }
+        } message: {
+            Text(openedImportMessage ?? "")
+        }
         .alert("ListenArc couldn't save a change", isPresented: Binding(
             get: { pipeline.lastError != nil },
             set: { if !$0 { pipeline.clearLastError() } }
@@ -134,6 +178,38 @@ struct RootView: View {
         } message: {
             Text(pipeline.lastError ?? "Please try again.")
         }
+    }
+
+    /// An OPML file handed to us by another app — Overcast's "Export OPML"
+    /// share sheet is the case this exists for. The Info.plist claims
+    /// `org.opml.opml`, which is what puts ListenArc in that sheet; this is
+    /// where the file actually arrives.
+    private func importSharedOPML(_ url: URL) {
+        guard url.isFileURL, openedImportProgress == nil else { return }
+        openedImportProgress = "Reading subscriptions…"
+        Task { @MainActor in
+            defer { openedImportProgress = nil }
+            do {
+                let summary = try await OPMLImport.run(
+                    OPMLImport.read(url), context: context, app: app,
+                    pipeline: pipeline
+                ) { completed, total in
+                    openedImportProgress = total > 0
+                        ? "Importing \(completed) of \(total)…"
+                        : "Reading subscriptions…"
+                }
+                openedImportMessage = summary.message
+            } catch {
+                openedImportMessage = error.localizedDescription
+            }
+        }
+    }
+
+    /// The Search tab was tag 3 and is gone. Anyone whose last session ended
+    /// there would otherwise launch into a `TabView` whose selection matches
+    /// nothing. Library is where search now lives, so that is where they land.
+    private func migrateStartTab() {
+        if tab == 3 { tab = 0 }
     }
 
     @MainActor

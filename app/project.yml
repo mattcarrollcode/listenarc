@@ -78,6 +78,34 @@ targets:
               NSExceptionAllowsInsecureHTTPLoads: false
               NSExceptionMinimumTLSVersion: TLSv1.2
               NSIncludesSubdomains: true
+        # Makes ListenArc a destination for an OPML export from another
+        # podcast app. Two halves are both required: the type declaration
+        # teaches the system what a .opml file *is* — there is no built-in
+        # UTI for it, which is why the file picker also has to accept
+        # public.xml and public.data — and CFBundleDocumentTypes is what
+        # actually places the app in the share sheet and Files' "Open With".
+        # Imported rather than exported: OPML is somebody else's format.
+        # False, explicitly. ListenArc reads an export once and never writes
+        # it back, so there is nothing to edit in place; the system copies the
+        # file into Documents/Inbox instead, and `OPMLImport.read` deletes it
+        # once the bytes are in memory. Omitting the key entirely is a build
+        # warning, not a default.
+        LSSupportsOpeningDocumentsInPlace: false
+        UTImportedTypeDeclarations:
+          - UTTypeIdentifier: org.opml.opml
+            UTTypeDescription: OPML Subscription List
+            UTTypeConformsTo: [public.xml]
+            UTTypeTagSpecification:
+              public.filename-extension: [opml]
+              public.mime-type: [text/x-opml, text/x-opml+xml]
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: OPML Subscription List
+            CFBundleTypeRole: Viewer
+            # Alternate, not Owner: ListenArc consumes these files, it does
+            # not author them, and claiming to own the type would put it ahead
+            # of the app the export came from.
+            LSHandlerRank: Alternate
+            LSItemContentTypes: [org.opml.opml, public.xml]
         NSSpeechRecognitionUsageDescription: Transcribes episodes on your device to find ads.
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
     settings:
