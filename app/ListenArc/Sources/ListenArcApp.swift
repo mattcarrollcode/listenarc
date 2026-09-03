@@ -100,6 +100,12 @@ enum AppVersion {
     static var commit: String {
         Bundle.main.infoDictionary?["ListenArcGitCommit"] as? String ?? "dev"
     }
+    /// Identifies the *source*, where `commit` identifies the history. A build
+    /// made from an edited working tree shares its commit with the build
+    /// before it and cannot be told apart by that alone.
+    static var sourceHash: String {
+        Bundle.main.infoDictionary?["ListenArcSourceHash"] as? String ?? "dev"
+    }
     static var display: String { "\(marketing) (\(build))" }
 }
 

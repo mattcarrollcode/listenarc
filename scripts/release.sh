@@ -8,16 +8,17 @@
 #
 # Versioning
 # ----------
-# CFBundleVersion accepts only digits and periods (max 18 characters), so a
-# git hash cannot go in it — App Store Connect rejects the build outright.
-# Instead:
+# The build number comes from the source, not the clock — see
+# scripts/build-number.sh for why it has the shape it does.
 #
-#   CFBundleVersion         20260824.1655   UTC date and time, always increasing
-#   CFBundleShortVersionString  1.0         marketing version
-#   ListenArcGitCommit      0de2059         custom key, shown in Settings
+#   CFBundleVersion             1284.734920118  commits.source-digest
+#   CFBundleShortVersionString  1.0             marketing version
+#   ListenArcGitCommit          0de2059         custom key, shown in Settings
+#   ListenArcSourceHash         8efc085ad6dd    custom key, shown in Settings
 #
-# So a build still identifies as "1.0 (20260824.1655)" with 0de2059 attached,
-# which is the same information in a form Apple accepts.
+# So a build identifies as "1.0 (1284.734920118)", and rebuilding the same
+# source produces that same number rather than a new one — which is what makes
+# "is this the build I tested?" answerable.
 #
 # Authentication
 # --------------
@@ -48,7 +49,7 @@ while [[ $# -gt 0 ]]; do
   case "$1" in
     --no-upload) UPLOAD=0; shift ;;
     --version) MARKETING_VERSION="${2:?--version needs a value}"; shift 2 ;;
-    -h|--help) sed -n '2,30p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,33p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "error: unknown option '$1' (try --help)" >&2; exit 2 ;;
   esac
 done
@@ -61,11 +62,16 @@ fail() { printf '\033[31merror:\033[0m %s\n' "$1" >&2; exit 1; }
 command -v xcodegen >/dev/null || fail "xcodegen not found (brew install xcodegen)"
 [[ -d "$APP_DIR" ]] || fail "app directory missing at $APP_DIR"
 
-COMMIT="$(git -C "$REPO_ROOT" rev-parse --short HEAD)"
-BUILD_NUMBER="$(date -u +%Y%m%d.%H%M)"
+eval "$("$REPO_ROOT/scripts/build-number.sh")"
 
-if ! git -C "$REPO_ROOT" diff --quiet HEAD -- "$APP_DIR"; then
-  echo "warning: uncommitted changes under app/ — $COMMIT will not describe this build"
+# Refused, not warned. The build number's first field is the commit count, so
+# two dirty builds at the same commit are ordered only by their hash — which
+# can fall as easily as rise, and App Store Connect rejects a build number
+# that does not increase. A clean tree is what makes the ordering a guarantee
+# instead of a coin flip. It also means the commit in Settings is true.
+if [[ $UPLOAD -eq 1 ]] \
+   && ! git -C "$REPO_ROOT" diff --quiet HEAD -- "$APP_DIR" "$REPO_ROOT/app/project.yml"; then
+  fail "uncommitted changes under app/ — commit them, or use --no-upload"
 fi
 
 if [[ $UPLOAD -eq 1 ]]; then
@@ -78,6 +84,7 @@ fi
 echo "version      $MARKETING_VERSION"
 echo "build        $BUILD_NUMBER"
 echo "commit       $COMMIT"
+echo "source       $SOURCE_HASH"
 echo "upload       $([[ $UPLOAD -eq 1 ]] && echo yes || echo 'no (--no-upload)')"
 
 # ------------------------------------------------------------------ archive
@@ -98,6 +105,7 @@ xcodebuild archive \
   MARKETING_VERSION="$MARKETING_VERSION" \
   CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
   LISTENARC_GIT_COMMIT="$COMMIT" \
+  LISTENARC_SOURCE_HASH="$SOURCE_HASH" \
   | grep -E '^(.*(error|warning):|\*\* )' || true
 
 [[ -d "$ARCHIVE" ]] || fail "archive was not produced"
@@ -106,7 +114,8 @@ xcodebuild archive \
 PLIST="$ARCHIVE/Products/Applications/ListenArc.app/Info.plist"
 echo "archived as $(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$PLIST") \
 ($(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$PLIST")) \
-commit $(/usr/libexec/PlistBuddy -c 'Print ListenArcGitCommit' "$PLIST")"
+commit $(/usr/libexec/PlistBuddy -c 'Print ListenArcGitCommit' "$PLIST") \
+source $(/usr/libexec/PlistBuddy -c 'Print ListenArcSourceHash' "$PLIST")"
 
 # ------------------------------------------------------------------- export
 
@@ -146,7 +155,7 @@ xcodebuild "${EXPORT_ARGS[@]}" | grep -E '^(.*(error|warning):|\*\* |Upload)' ||
 
 if [[ $UPLOAD -eq 1 ]]; then
   step "Uploaded"
-  echo "$MARKETING_VERSION ($BUILD_NUMBER) — commit $COMMIT"
+  echo "$MARKETING_VERSION ($BUILD_NUMBER) — commit $COMMIT, source $SOURCE_HASH"
   echo "Processing takes a few minutes; watch App Store Connect → TestFlight."
 else
   step "Exported"

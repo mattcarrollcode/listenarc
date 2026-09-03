@@ -49,6 +49,8 @@
 	<false/>
 	<key>ListenArcGitCommit</key>
 	<string>$(LISTENARC_GIT_COMMIT)</string>
+	<key>ListenArcSourceHash</key>
+	<string>$(LISTENARC_SOURCE_HASH)</string>
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<key>NSAllowsArbitraryLoads</key>

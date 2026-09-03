@@ -135,6 +135,7 @@ struct SettingsView: View {
                 Section("About") {
                     LabeledContent("Version", value: AppVersion.display)
                     LabeledContent("Commit", value: AppVersion.commit)
+                    LabeledContent("Source", value: AppVersion.sourceHash)
                         .textSelection(.enabled)
                     LabeledContent("Background refresh",
                                    value: backgroundStatus.refresh)

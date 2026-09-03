@@ -20,12 +20,19 @@ settings:
     ENABLE_USER_SCRIPT_SANDBOXING: YES
     STRING_CATALOG_GENERATE_SYMBOLS: YES
     LOCALIZATION_PREFERS_STRING_CATALOGS: YES
-    # Overridden per build by scripts/release.sh. CFBundleVersion accepts only
-    # digits and periods, so the git hash cannot live there — it goes in
-    # ListenArcGitCommit below instead.
+    # Overridden per build by scripts/build-number.sh, via release.sh and
+    # install_listenarc.sh. CFBundleVersion accepts only digits and periods
+    # (max three fields, 18 characters), so neither the git hash nor the full
+    # source digest can live there — the build number carries nine digits of
+    # the digest and the rest goes in the two custom keys below.
+    #
+    # These defaults are what a bare `xcodebuild` in Xcode produces. They are
+    # deliberately not real values: a build that did not go through the script
+    # should say so rather than claim a build number it did not earn.
     MARKETING_VERSION: "1.0"
     CURRENT_PROJECT_VERSION: "1"
     LISTENARC_GIT_COMMIT: dev
+    LISTENARC_SOURCE_HASH: dev
     DEVELOPMENT_TEAM: DDVFBD62K8
     CODE_SIGN_STYLE: Automatic
 targets:
@@ -41,6 +48,10 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         ListenArcGitCommit: $(LISTENARC_GIT_COMMIT)
+        # SHA-256 over every file that becomes part of the app. Unlike the
+        # commit, this distinguishes a build made from an edited working tree
+        # from one made at that commit.
+        ListenArcSourceHash: $(LISTENARC_SOURCE_HASH)
         CFBundleIconName: AppIcon
         UILaunchScreen: {}
         UIBackgroundModes: [audio, fetch, processing]

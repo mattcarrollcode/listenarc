@@ -51,7 +51,14 @@ if [[ -z "$DEVICE_ID" ]]; then
     exit 2
 fi
 
+# The same source-derived build number a release gets. A device build is the
+# one most likely to be sitting on a phone next to a build from a different
+# working tree, so "which of these two is which" has to be answerable in
+# Settings rather than by remembering.
+eval "$("$ROOT_DIR/scripts/build-number.sh")"
+
 print "Building $SCHEME for device $DEVICE_ID"
+print "  build $BUILD_NUMBER · commit $COMMIT · source $SOURCE_HASH"
 xcodebuild \
     -project "$PROJECT_PATH" \
     -scheme "$SCHEME" \
@@ -61,6 +68,9 @@ xcodebuild \
     -allowProvisioningUpdates \
     CODE_SIGN_STYLE=Automatic \
     DEVELOPMENT_TEAM=DDVFBD62K8 \
+    CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
+    LISTENARC_GIT_COMMIT="$COMMIT" \
+    LISTENARC_SOURCE_HASH="$SOURCE_HASH" \
     build
 
 APP_PATH="$DERIVED_DATA_PATH/Build/Products/Debug-iphoneos/ListenArc.app"
