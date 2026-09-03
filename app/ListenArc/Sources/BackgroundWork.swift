@@ -951,7 +951,7 @@ enum BackgroundWork {
         let request = BGContinuedProcessingTaskRequest(
             identifier: identifier,
             title: "Preparing episode",
-            subtitle: episode.title)
+            subtitle: continuedTaskText(episode.title))
         request.strategy = .queue
         // Foreground pipeline work and its durable download proceed either
         // way, so a refusal here is only ever a log line.
@@ -1168,7 +1168,8 @@ enum BackgroundWork {
                 let value = pipeline.progress(for: episode.guid)?.value
                     ?? Pipeline.forecast(for: episode)
                 task.progress.completedUnitCount = unitCount(for: value)
-                task.updateTitle("Preparing episode", subtitle: value.currentLabel)
+                task.updateTitle(continuedTaskText(value.currentLabel),
+                                 subtitle: continuedTaskText(episode.title))
                 try? await Task.sleep(for: .milliseconds(500))
             }
         })
@@ -1243,7 +1244,8 @@ enum BackgroundWork {
                     let value = pipeline.progress(for: episode.guid)?.value
                         ?? Pipeline.forecast(for: episode)
                     perEpisode = unitCount(for: value)
-                    task.updateTitle(episode.title, subtitle: value.currentLabel)
+                    task.updateTitle(continuedTaskText(value.currentLabel),
+                                     subtitle: continuedTaskText(episode.title))
                 } else {
                     perEpisode = 0
                     task.updateTitle(
@@ -1276,6 +1278,25 @@ enum BackgroundWork {
                 remaining: result.remaining, submit: { submitProcessingSoon() })
             session.complete(success: !hasRemaining)
         }
+    }
+
+    /// Text handed to `BGContinuedProcessingTask`.
+    ///
+    /// Two rules, both about the system's layout rather than ours:
+    ///
+    /// * The **title slot stays short and stable** — the stage, not the
+    ///   episode. It is a single line, and iOS lays the title/subtitle block
+    ///   out from the space the title asks for; an episode title long enough
+    ///   to overflow leaves the visible text sitting low in the panel with a
+    ///   band of empty space above it in the expanded (unlocked) presentation.
+    ///   The lock-screen banner is narrower and shows the same strings without
+    ///   the gap, which is why this looked like a per-presentation bug.
+    /// * Both strings are **whitespace-normalised**. A feed title is trimmed
+    ///   when it is parsed, but nothing collapses a newline *inside* one, and
+    ///   an embedded newline in a system label is another way to buy a blank
+    ///   line nobody asked for.
+    static func continuedTaskText(_ value: String) -> String {
+        value.split(whereSeparator: \.isWhitespace).joined(separator: " ")
     }
 
     /// Mean stage progress as the system's 0...100 units.
