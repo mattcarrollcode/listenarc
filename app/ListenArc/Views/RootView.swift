@@ -1,45 +1,6 @@
 import SwiftUI
 import SwiftData
 
-@MainActor
-@Observable
-final class AppModel {
-    var showingPlayer = false
-
-    var autoPrepareQueuedEpisodes = UserDefaults.standard.bool(
-        forKey: AppDefaults.autoPrepareQueuedEpisodesKey) {
-        didSet {
-            UserDefaults.standard.set(autoPrepareQueuedEpisodes,
-                                       forKey: AppDefaults.autoPrepareQueuedEpisodesKey)
-        }
-    }
-
-    var skipModelBlocks = AdModelSettings.skipModelBlocks {
-        didSet { AdModelSettings.skipModelBlocks = skipModelBlocks }
-    }
-
-    var playedRetention = PlayedRetention.current {
-        didSet { PlayedRetention.current = playedRetention }
-    }
-
-    var prepareOnlyWhileCharging = UserDefaults.standard.bool(
-        forKey: AppDefaults.prepareOnlyWhileChargingKey) {
-        didSet {
-            UserDefaults.standard.set(
-                prepareOnlyWhileCharging,
-                forKey: AppDefaults.prepareOnlyWhileChargingKey)
-        }
-    }
-
-    var addsToQueueTop = UserDefaults.standard.bool(
-        forKey: AppDefaults.addToQueueTopKey) {
-        didSet {
-            UserDefaults.standard.set(addsToQueueTop,
-                                      forKey: AppDefaults.addToQueueTopKey)
-        }
-    }
-}
-
 struct RootView: View {
     @Environment(\.modelContext) private var context
     @Environment(\.scenePhase) private var scenePhase
@@ -229,7 +190,7 @@ struct RootView: View {
         lastSweepAt = now
 
         EpisodeAutomation.cleanupPlayed(context: context,
-                                        keeping: player.current?.guid,
+                                        keeping: player.current?.episodeID,
                                         pipeline: pipeline)
         // `pendingEpisodes` already answers "what needs work", queue rules
         // included. Faulting `podcasts.flatMap(\.episodes)` in first pulled the

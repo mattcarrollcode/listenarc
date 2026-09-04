@@ -10,6 +10,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from .artifacts import atomic_write_json, file_sha256
+
 
 def git_sha(project_root: str | os.PathLike[str]) -> str:
     try:
@@ -25,14 +27,6 @@ def git_sha(project_root: str | os.PathLike[str]) -> str:
 def stable_hash(value: Any) -> str:
     payload = json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
-
-
-def file_sha256(path: str | os.PathLike[str]) -> str:
-    digest = hashlib.sha256()
-    with open(path, "rb") as handle:
-        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
 
 
 def manifest_hash(project_root: str | os.PathLike[str]) -> str:
@@ -74,6 +68,5 @@ def write_sidecar(
     payload: dict[str, Any] = metadata(project_root, config)
     if extra:
         payload.update(extra)
-    sidecar.parent.mkdir(parents=True, exist_ok=True)
-    sidecar.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    atomic_write_json(sidecar, payload)
     return sidecar

@@ -95,3 +95,21 @@ def test_curve_thresholds_must_be_open_probabilities(
             output_dir=root / "curves",
             thresholds=(1.0,),
         )
+
+
+def test_engine_source_digest_covers_relative_paths_and_bytes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repository = tmp_path / "repository"
+    first = repository / "Package.swift"
+    second = repository / "Sources/Engine.swift"
+    first.parent.mkdir(parents=True)
+    second.parent.mkdir(parents=True)
+    first.write_text("// package\n", encoding="utf-8")
+    second.write_text("// engine\n", encoding="utf-8")
+    monkeypatch.setattr(bridge, "_swift_sources", lambda _: [first, second])
+
+    initial = bridge.engine_source_sha256(repository)
+    assert len(initial) == 64
+    second.write_text("// changed engine\n", encoding="utf-8")
+    assert bridge.engine_source_sha256(repository) != initial

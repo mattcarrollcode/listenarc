@@ -23,7 +23,7 @@ struct AnnotationView: View {
     @State private var transcriptRows: [AnnotationDisplayRow] = []
 
     private var documentKey: String {
-        "\(episode.guid):\(episode.transcriptJSON?.count ?? 0):\(adSegmentRevision)"
+        "\(episode.episodeID):\(episode.transcriptJSON?.count ?? 0):\(adSegmentRevision)"
     }
 
     var body: some View {
@@ -59,7 +59,8 @@ struct AnnotationView: View {
             }
         }
         .onAppear {
-            if capturedPlayhead == nil, player.current?.guid == episode.guid {
+            if capturedPlayhead == nil,
+               player.current?.episodeID == episode.episodeID {
                 capturedPlayhead = player.time
             }
             updateCurrentLine()
@@ -74,7 +75,7 @@ struct AnnotationView: View {
         }
         .onReceive(NotificationCenter.default.publisher(
             for: .listenArcEpisodeSegmentsDidChange)) { note in
-                guard note.object as? String == episode.guid else { return }
+                guard note.object as? String == episode.episodeID else { return }
                 adSegmentRevision &+= 1
                 rebuildPresentation()
             }
@@ -209,15 +210,15 @@ struct AnnotationView: View {
         TranscriptScrollBehavior.shouldShowJump(
             currentLine: currentLineIndex,
             visibleLines: visibleLineIndices,
-            episodeGUID: episode.guid,
-            playingGUID: player.current?.guid)
+            episodeGUID: episode.episodeID,
+            playingGUID: player.current?.episodeID)
     }
 
     private func updateCurrentLine(at time: Double? = nil) {
         let next = TranscriptScrollBehavior.currentLine(
             in: document,
-            episodeGUID: episode.guid,
-            playingGUID: player.current?.guid,
+            episodeGUID: episode.episodeID,
+            playingGUID: player.current?.episodeID,
             time: time ?? player.time)
         if next != currentLineIndex { currentLineIndex = next }
     }
@@ -225,8 +226,8 @@ struct AnnotationView: View {
     private func restoreScrollIfNeeded(using proxy: ScrollViewProxy) {
         guard let index = TranscriptScrollBehavior.restorationIndex(
             in: document,
-            episodeGUID: episode.guid,
-            playingGUID: player.current?.guid,
+            episodeGUID: episode.episodeID,
+            playingGUID: player.current?.episodeID,
             playhead: capturedPlayhead ?? player.time,
             didRestore: &didRestoreScroll) else { return }
         scrollToLine(index, using: proxy)
@@ -286,7 +287,7 @@ struct AnnotationView: View {
         Persistence.save(context, operation: "Save ad annotation", pipeline: pipeline)
         player.refreshSegments()
         NotificationCenter.default.post(
-            name: .listenArcEpisodeSegmentsDidChange, object: episode.guid)
+            name: .listenArcEpisodeSegmentsDidChange, object: episode.episodeID)
         selection = []
     }
 
@@ -303,7 +304,7 @@ struct AnnotationView: View {
         Persistence.save(context, operation: "Save not-an-ad annotation", pipeline: pipeline)
         player.refreshSegments()
         NotificationCenter.default.post(
-            name: .listenArcEpisodeSegmentsDidChange, object: episode.guid)
+            name: .listenArcEpisodeSegmentsDidChange, object: episode.episodeID)
     }
 }
 

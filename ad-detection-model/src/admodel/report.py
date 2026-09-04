@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 import argparse
-import json
 from pathlib import Path
 from typing import Any, Mapping
 
+from .artifacts import atomic_write_json, atomic_write_text, read_json
 from .provenance import write_sidecar
 
 
@@ -53,11 +53,10 @@ def write_report(
     payload: Mapping[str, Any] | None = None,
 ) -> Path:
     path = Path(path)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(render_report(title, results, notes=notes), encoding="utf-8")
+    atomic_write_text(path, render_report(title, results, notes=notes))
     if payload is not None:
         json_path = path.with_suffix(".json")
-        json_path.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        atomic_write_json(json_path, payload)
         write_sidecar(json_path, project_root, config)
     write_sidecar(path, project_root, config)
     return path
@@ -69,7 +68,7 @@ def main() -> None:
     parser.add_argument("--output", required=True, help="markdown output")
     parser.add_argument("--project-root", default=".")
     args = parser.parse_args()
-    payload = json.loads(Path(args.input).read_text(encoding="utf-8"))
+    payload = read_json(args.input)
     if isinstance(payload, Mapping) and "results" in payload:
         results = payload["results"]
     elif isinstance(payload, Mapping) and "detector" in payload:

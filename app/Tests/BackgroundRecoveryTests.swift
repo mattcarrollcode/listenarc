@@ -139,7 +139,7 @@ final class BackgroundRecoveryTests: XCTestCase {
         let url = try XCTUnwrap(URL(string: episode.enclosureURL))
         let name = BackgroundDownloader.fileName(for: episode.guid, url: url)
         let destination = BackgroundDownloader.audioDirectory.appending(path: name)
-        try Data("audio".utf8).write(to: destination)
+        try Data("ID3audio".utf8).write(to: destination)
         defer {
             try? FileManager.default.removeItem(at: destination)
             BackgroundDownloader.clearInFlight(episode.guid)
@@ -161,6 +161,78 @@ final class BackgroundRecoveryTests: XCTestCase {
 
         // Nothing left to attach, so no second pass gets scheduled.
         XCTAssertFalse(BackgroundWork.reconcileDownloads(in: context))
+    }
+
+    func testReconciliationRetainsMarkerAndRestoresFieldsWhenSaveFails() throws {
+        struct Injected: Error { }
+        let context = try makeContext()
+        let episode = makeEpisode("reconcile-save-failure")
+        context.insert(episode)
+        try context.save()
+        let url = try XCTUnwrap(URL(string: episode.enclosureURL))
+        let name = BackgroundDownloader.fileName(for: episode.guid, url: url)
+        let destination = BackgroundDownloader.audioDirectory.appending(path: name)
+        try Data("ID3audio".utf8).write(to: destination)
+        BackgroundDownloader.markInFlight(episode.guid)
+        defer {
+            try? FileManager.default.removeItem(at: destination)
+            BackgroundDownloader.clearInFlight(episode.guid)
+            Persistence.requiredSaveOverride = nil
+        }
+        Persistence.requiredSaveOverride = { _ in throw Injected() }
+
+        XCTAssertFalse(BackgroundWork.reconcileDownloads(in: context))
+        XCTAssertNil(episode.localFileName)
+        XCTAssertNil(episode.downloadedEnclosureURL)
+        XCTAssertTrue(BackgroundDownloader.inFlightGUIDs.contains(episode.guid))
+
+        Persistence.requiredSaveOverride = nil
+        XCTAssertTrue(BackgroundWork.reconcileDownloads(in: context))
+        XCTAssertEqual(episode.localFileName, name)
+        XCTAssertFalse(BackgroundDownloader.inFlightGUIDs.contains(episode.guid))
+    }
+
+    func testLegacyTransferMappingPreventsCrossFeedGUIDAmbiguity() throws {
+        let context = try makeContext()
+        let first = makeEpisode("shared-guid")
+        let second = makeEpisode("shared-guid")
+        first.enclosureURL = "https://one.example/episode.mp3"
+        second.enclosureURL = "https://two.example/episode.mp3"
+        _ = first.ensureIdentity()
+        _ = second.ensureIdentity()
+        context.insert(first)
+        context.insert(second)
+        try context.save()
+
+        let transferID = first.guid
+        let url = try XCTUnwrap(URL(string: first.enclosureURL))
+        let name = BackgroundDownloader.fileName(for: transferID, url: url)
+        let destination = BackgroundDownloader.audioDirectory.appending(path: name)
+        try Data("ID3audio".utf8).write(to: destination)
+        defer {
+            try? FileManager.default.removeItem(at: destination)
+            BackgroundDownloader.clearInFlight(transferID)
+        }
+        BackgroundDownloader.markInFlight(transferID)
+
+        XCTAssertFalse(BackgroundWork.reconcileDownloads(in: context),
+                       "a raw GUID collision must never choose an arbitrary feed")
+        XCTAssertNil(first.localFileName)
+        XCTAssertNil(second.localFileName)
+
+        BackgroundDownloader.bindTransfer(transferID, toEpisodeID: first.episodeID)
+        XCTAssertTrue(BackgroundWork.reconcileDownloads(in: context))
+        XCTAssertEqual(first.localFileName, name)
+        XCTAssertNil(second.localFileName)
+    }
+
+    func testResumedTaskMatchesLegacyDescriptionWithoutCreatingANewIdentity() {
+        XCTAssertTrue(BackgroundDownloader.taskDescription(
+            "legacy-guid", matches: "internal-id", legacyGUID: "legacy-guid"))
+        XCTAssertTrue(BackgroundDownloader.taskDescription(
+            "internal-id", matches: "internal-id", legacyGUID: "legacy-guid"))
+        XCTAssertFalse(BackgroundDownloader.taskDescription(
+            "other", matches: "internal-id", legacyGUID: "legacy-guid"))
     }
 
     func testTheBackgroundSessionIsConfiguredToActuallyTransfer() {

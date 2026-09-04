@@ -47,7 +47,10 @@ cd "$REPO_ROOT"
 # because an untracked new source file is very much part of the build.
 source_paths() {
   git ls-files -z --cached --others --exclude-standard \
-    -- app/ListenArc app/project.yml
+    -- app/ListenArc \
+       app/Packages/AdDetectionCore/Package.swift \
+       app/Packages/AdDetectionCore/Sources/AdDetectionCore \
+       app/project.yml
 }
 
 # Hash content and path, never mtime — a fresh clone or a `touch` must not

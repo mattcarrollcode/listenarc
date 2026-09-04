@@ -40,7 +40,7 @@ struct ShowDetailView: View {
 
             Section("Episodes") {
                 ForEach(sortedEpisodes) { episode in
-                    EpisodeRow(episode: episode, adSummary: adSummaries[episode.guid])
+                    EpisodeRow(episode: episode, adSummary: adSummaries[episode.episodeID])
                 }
             }
         }
@@ -70,17 +70,18 @@ struct ShowDetailView: View {
         sortedEpisodes = podcast.episodes.sorted { $0.pubDate > $1.pubDate }
         adSummaries = Dictionary(uniqueKeysWithValues: sortedEpisodes.map { episode in
             let ads = episode.activeAdSegments
-            return (episode.guid, EpisodeAdSummary(
+            return (episode.episodeID, EpisodeAdSummary(
                 count: ads.count, duration: ads.reduce(0) { $0 + $1.duration }))
         })
     }
 
-    private func refreshAdSummary(for guid: String) {
-        guard let episode = sortedEpisodes.first(where: { $0.guid == guid }) else {
+    private func refreshAdSummary(for episodeID: String) {
+        guard let episode = sortedEpisodes.first(
+            where: { $0.episodeID == episodeID }) else {
             return
         }
         let ads = episode.activeAdSegments
-        adSummaries[guid] = EpisodeAdSummary(
+        adSummaries[episodeID] = EpisodeAdSummary(
             count: ads.count, duration: ads.reduce(0) { $0 + $1.duration })
     }
 }
@@ -93,7 +94,7 @@ private struct EpisodeRow: View {
     @Environment(AppModel.self) private var app
     @Environment(\.modelContext) private var context
 
-    private var live: EpisodeProgress? { pipeline.progress(for: episode.guid) }
+    private var live: EpisodeProgress? { pipeline.progress(for: episode.episodeID) }
     private var isQueued: Bool { episode.addedToQueueAt != nil }
 
     var body: some View {

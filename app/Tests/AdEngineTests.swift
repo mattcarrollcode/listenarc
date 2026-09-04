@@ -369,25 +369,43 @@ final class AdEngineTests: XCTestCase {
     }
 
     func testPolicyStorePrefersAnImportedValidatedPolicy() async throws {
-        let url = FileManager.default.temporaryDirectory
-            .appending(path: "listenarc-engine-policy-\(UUID().uuidString).json")
-        defer { try? FileManager.default.removeItem(at: url) }
+        let directory = FileManager.default.temporaryDirectory
+            .appending(path: "listenarc-engine-policy-\(UUID().uuidString)")
+        let url = directory.appending(path: "engine-policy.json")
+        defer { try? FileManager.default.removeItem(at: directory) }
 
         let imported = policy(version: "imported-test")
-        try JSONEncoder().encode(imported).write(to: url, options: .atomic)
+        try makeStructurallyCompleteRelease(at: directory, policy: imported)
         let store = AdEnginePolicyStore(importedURL: url, bundle: Bundle(for: Self.self))
 
         let loaded = try await store.load()
         XCTAssertEqual(loaded.policyVersion, "imported-test")
     }
 
-    func testPolicyStoreInvalidatesCacheWhenImportedFileChanges() async throws {
-        let url = FileManager.default.temporaryDirectory
-            .appending(path: "listenarc-engine-policy-cache-\(UUID().uuidString).json")
-        defer { try? FileManager.default.removeItem(at: url) }
-
-        try JSONEncoder().encode(policy(version: "cache-one"))
+    func testPolicyStoreDoesNotMixAStandaloneImportedPolicyWithBundle() async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appending(path: "listenarc-stray-policy-\(UUID().uuidString)")
+        let url = directory.appending(path: "engine-policy.json")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try FileManager.default.createDirectory(
+            at: directory, withIntermediateDirectories: true)
+        try JSONEncoder().encode(policy(version: "stray-import"))
             .write(to: url, options: .atomic)
+
+        let store = AdEnginePolicyStore(
+            importedURL: url, bundle: Bundle(for: Self.self))
+        let loaded = try await store.load()
+        XCTAssertNotEqual(loaded.policyVersion, "stray-import")
+    }
+
+    func testPolicyStoreInvalidatesCacheWhenImportedFileChanges() async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appending(path: "listenarc-engine-policy-cache-\(UUID().uuidString)")
+        let url = directory.appending(path: "engine-policy.json")
+        defer { try? FileManager.default.removeItem(at: directory) }
+
+        try makeStructurallyCompleteRelease(
+            at: directory, policy: policy(version: "cache-one"))
         let store = AdEnginePolicyStore(importedURL: url, bundle: Bundle(for: Self.self))
         let first = try await store.load()
         XCTAssertEqual(first.policyVersion, "cache-one")
@@ -401,7 +419,7 @@ final class AdEngineTests: XCTestCase {
         XCTAssertEqual(second.policyVersion, "cache-two")
     }
 
-    func testPolicyStoreRejectsAnInvalidImportedPolicyInsteadOfFallingBack() async throws {
+    func testPolicyStoreFallsBackAsAUnitFromInvalidImportedPolicy() async throws {
         let url = FileManager.default.temporaryDirectory
             .appending(path: "listenarc-engine-invalid-policy-\(UUID().uuidString).json")
         defer { try? FileManager.default.removeItem(at: url) }
@@ -415,16 +433,28 @@ final class AdEngineTests: XCTestCase {
         try data.write(to: url, options: .atomic)
 
         let store = AdEnginePolicyStore(importedURL: url, bundle: Bundle(for: Self.self))
-        do {
-            _ = try await store.load()
-            XCTAssertTrue(false, "an invalid imported policy must fail closed")
-        } catch let error as AdEnginePolicyError {
-            // Expected: imported policy errors must not silently select a
-            // different bundled policy.
-            XCTAssertEqual(error, .invalidValues)
-        } catch {
-            XCTAssertTrue(false, "unexpected policy-store error: \(error)")
-        }
+        let loaded = try await store.load()
+        XCTAssertNotEqual(loaded.policyVersion, "invalid-test")
+    }
+
+    private func makeStructurallyCompleteRelease(
+        at directory: URL, policy: AdEnginePolicy
+    ) throws {
+        let manager = FileManager.default
+        try manager.createDirectory(
+            at: directory.appending(path: "AdClassifier.mlpackage"),
+            withIntermediateDirectories: true)
+        try manager.createDirectory(
+            at: directory.appending(path: "tokenizer"),
+            withIntermediateDirectories: true)
+        try Data("test-model".utf8).write(
+            to: directory.appending(path: "AdClassifier.mlpackage/weights.bin"))
+        try Data(#"{"schemaVersion":2,"modelVersion":"test","experimental":true,"gatePassed":false,"failedCriteria":[],"windowTokens":512,"strideTokens":256}"#.utf8)
+            .write(to: directory.appending(path: "config.json"))
+        try Data("[PAD]\n[UNK]\n".utf8).write(
+            to: directory.appending(path: "tokenizer/vocab.txt"))
+        try JSONEncoder().encode(policy).write(
+            to: directory.appending(path: "engine-policy.json"), options: .atomic)
     }
 
     // MARK: - Pass-through

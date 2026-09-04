@@ -78,4 +78,147 @@ final class AdModelAdapterTests: XCTestCase {
         XCTAssertEqual(values, [])
     }
 
+    func testIncompleteInstalledReleaseCannotContributeAStrayVocabulary() throws {
+        let directory = temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try FileManager.default.createDirectory(
+            at: directory.appending(path: "tokenizer"),
+            withIntermediateDirectories: true)
+        try Data("stray-token\n".utf8).write(
+            to: directory.appending(path: "tokenizer/vocab.txt"))
+
+        XCTAssertThrowsError(try AdModelReleaseLayout.validateInstalled(at: directory))
+    }
+
+    func testReleaseIdentityChangesWhenPackageBytesChangeWithoutMTimeContract() throws {
+        let directory = temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try makeLegacyRelease(at: directory, modelBytes: "model-one")
+        let first = try AdModelReleaseLayout.validateInstalled(at: directory)
+
+        try Data("model-two".utf8).write(
+            to: directory.appending(path: "AdClassifier.mlpackage/weights.bin"),
+            options: .atomic)
+        let second = try AdModelReleaseLayout.validateInstalled(at: directory)
+        XCTAssertNotEqual(first.identity, second.identity)
+    }
+
+    func testDescriptorRejectsWrongVocabularyAndConfigBytes() throws {
+        for changedPath in ["tokenizer/vocab.txt", "config.json"] {
+            let directory = temporaryDirectory()
+            defer { try? FileManager.default.removeItem(at: directory) }
+            try makeLegacyRelease(at: directory, modelBytes: "model")
+            let validated = try AdModelReleaseLayout.validateInstalled(at: directory)
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.sortedKeys]
+            try encoder.encode(validated.descriptor).write(
+                to: directory.appending(path: "release.json"), options: .atomic)
+            try Data("changed-component".utf8).write(
+                to: directory.appending(path: changedPath), options: .atomic)
+
+            XCTAssertThrowsError(
+                try AdModelReleaseLayout.validateInstalled(at: directory)) {
+                    guard case AdModelReleaseError.hashMismatch = $0 else {
+                        return XCTFail("expected hash mismatch for \(changedPath), got \($0)")
+                    }
+                }
+        }
+    }
+
+    func testCompiledCacheInvalidatesForMissingOrDifferentPackageIdentity() {
+        XCTAssertTrue(AdModelStore.needsCompilation(
+            compiledExists: false, compiledIdentity: "same",
+            packageIdentity: "same"))
+        XCTAssertTrue(AdModelStore.needsCompilation(
+            compiledExists: true, compiledIdentity: "old",
+            packageIdentity: "new"))
+        XCTAssertFalse(AdModelStore.needsCompilation(
+            compiledExists: true, compiledIdentity: "same",
+            packageIdentity: "same"))
+    }
+
+    func testInvalidActivationPreservesLastWorkingRelease() throws {
+        let parent = temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: parent) }
+        try FileManager.default.createDirectory(at: parent,
+                                                withIntermediateDirectories: true)
+        let active = parent.appending(path: "models")
+        let invalid = parent.appending(path: "invalid")
+        try makeLegacyRelease(at: active, modelBytes: "working")
+        try FileManager.default.createDirectory(at: invalid,
+                                                withIntermediateDirectories: true)
+        let original = try AdModelReleaseLayout.validateInstalled(at: active).identity
+
+        XCTAssertThrowsError(try AdModelReleaseLayout.activate(
+            stagedDirectory: invalid, activeDirectory: active))
+        XCTAssertEqual(try AdModelReleaseLayout.validateInstalled(at: active).identity,
+                       original)
+    }
+
+    func testUnusableModelActivationPreservesLastWorkingRelease() throws {
+        enum ProbeFailure: Error { case corruptModel }
+        let parent = temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: parent) }
+        let active = parent.appending(path: "models")
+        let staged = parent.appending(path: "staged")
+        try makeLegacyRelease(at: active, modelBytes: "working")
+        try makeLegacyRelease(at: staged, modelBytes: "hash-valid-but-corrupt")
+        let original = try AdModelReleaseLayout.validateInstalled(at: active).identity
+
+        XCTAssertThrowsError(try AdModelReleaseLayout.activate(
+            stagedDirectory: staged,
+            activeDirectory: active,
+            validateUsability: { _ in throw ProbeFailure.corruptModel }))
+        XCTAssertEqual(try AdModelReleaseLayout.validateInstalled(at: active).identity,
+                       original)
+    }
+
+    func testInterruptedActivationRecoversPreviousRelease() throws {
+        let parent = temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: parent) }
+        try FileManager.default.createDirectory(
+            at: parent, withIntermediateDirectories: true)
+        let active = parent.appending(path: "models")
+        let previous = parent.appending(path: "models.previous")
+        try makeLegacyRelease(at: active, modelBytes: "working")
+        let identity = try AdModelReleaseLayout.validateInstalled(at: active).identity
+
+        // This is the only crash-sensitive window in directory activation:
+        // the old release has moved aside and the new candidate is not active.
+        try FileManager.default.moveItem(at: active, to: previous)
+        try AdModelReleaseLayout.recoverInterruptedActivation(
+            activeDirectory: active)
+
+        XCTAssertEqual(try AdModelReleaseLayout.validateInstalled(at: active).identity,
+                       identity)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: previous.path))
+    }
+
+    private func temporaryDirectory() -> URL {
+        FileManager.default.temporaryDirectory.appending(
+            path: "AdModelReleaseTests-\(UUID().uuidString)")
+    }
+
+    private func makeLegacyRelease(at directory: URL, modelBytes: String) throws {
+        let manager = FileManager.default
+        try manager.createDirectory(
+            at: directory.appending(path: "AdClassifier.mlpackage"),
+            withIntermediateDirectories: true)
+        try manager.createDirectory(
+            at: directory.appending(path: "tokenizer"),
+            withIntermediateDirectories: true)
+        try Data(modelBytes.utf8).write(
+            to: directory.appending(path: "AdClassifier.mlpackage/weights.bin"))
+        try Data(#"{"schemaVersion":2,"modelVersion":"test","experimental":true,"gatePassed":false,"failedCriteria":[],"windowTokens":512,"strideTokens":256}"#.utf8)
+            .write(to: directory.appending(path: "config.json"))
+        try Data("[PAD]\n[UNK]\n".utf8).write(
+            to: directory.appending(path: "tokenizer/vocab.txt"))
+        let policy = try XCTUnwrap(
+            Bundle.main.url(forResource: "engine-policy", withExtension: "json",
+                            subdirectory: "AdModel")
+            ?? Bundle.main.url(forResource: "engine-policy", withExtension: "json"))
+        try manager.copyItem(
+            at: policy, to: directory.appending(path: "engine-policy.json"))
+    }
+
 }

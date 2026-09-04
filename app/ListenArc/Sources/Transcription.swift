@@ -52,12 +52,16 @@ enum TranscriptionService {
         case unavailable(String)
     }
 
-    static func resolveLocale() async -> Locale? {
-        if let l = await SpeechTranscriber.supportedLocale(equivalentTo: Locale.current) {
-            return l
+    static func resolveLocale(
+        languageCode: String? = nil,
+        deviceLocale: Locale = .current
+    ) async -> Locale? {
+        await TranscriptLanguagePreference.resolveSupportedLocale(
+            languageCode: languageCode,
+            deviceLocale: deviceLocale
+        ) { candidate in
+            await SpeechTranscriber.supportedLocale(equivalentTo: candidate)
         }
-        return await SpeechTranscriber.supportedLocale(
-            equivalentTo: Locale(identifier: "en_US"))
     }
 
     static func availability() async -> Availability {
@@ -77,14 +81,15 @@ enum TranscriptionService {
     static func transcribe(
         url: URL,
         resumingFrom requestedOffset: TimeInterval = 0,
+        languageCode: String? = nil,
         checkpoint: @MainActor @Sendable @escaping
-            ([TranscriptSegment], TimeInterval) -> Void = { _, _ in },
+            ([TranscriptSegment], TimeInterval) throws -> Void = { _, _ in },
         progress: @Sendable @escaping (Double) -> Void
     ) async throws -> Result {
         if await SpeechTranscriber.supportedLocales.isEmpty {
             throw TranscriptionError.noSpeechModels
         }
-        guard let locale = await resolveLocale() else {
+        guard let locale = await resolveLocale(languageCode: languageCode) else {
             throw TranscriptionError.unsupportedLocale
         }
 
@@ -149,7 +154,7 @@ enum TranscriptionService {
                     // Awaited rather than spawned, so checkpoints commit in
                     // the order they were produced. A later offset must never
                     // land before the transcript prefix that justifies it.
-                    await checkpoint(emitted.batch, emitted.completeThrough)
+                    try await checkpoint(emitted.batch, emitted.completeThrough)
                 }
             }
             return accumulator.segments

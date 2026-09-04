@@ -38,9 +38,13 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 APP_DIR="$REPO_ROOT/app"
 PROJECT="$APP_DIR/ListenArc.xcodeproj"
 SCHEME="ListenArc"
-BUILD_DIR="$APP_DIR/.build-release"
+RUN_ID="${LISTENARC_RELEASE_RUN_ID:-$(date -u +%Y%m%dT%H%M%SZ)-$$}"
+BUILD_ROOT="${LISTENARC_RELEASE_BUILD_ROOT:-$APP_DIR/.build-release}"
+mkdir -p "$BUILD_ROOT"
+BUILD_DIR="$(mktemp -d "$BUILD_ROOT/$RUN_ID.XXXXXX")"
 ARCHIVE="$BUILD_DIR/ListenArc.xcarchive"
 EXPORT_DIR="$BUILD_DIR/export"
+PLIST_BUDDY="${LISTENARC_PLIST_BUDDY:-/usr/libexec/PlistBuddy}"
 
 MARKETING_VERSION="1.0"
 UPLOAD=1
@@ -69,9 +73,17 @@ eval "$("$REPO_ROOT/scripts/build-number.sh")"
 # can fall as easily as rise, and App Store Connect rejects a build number
 # that does not increase. A clean tree is what makes the ordering a guarantee
 # instead of a coin flip. It also means the commit in Settings is true.
-if [[ $UPLOAD -eq 1 ]] \
-   && ! git -C "$REPO_ROOT" diff --quiet HEAD -- "$APP_DIR" "$REPO_ROOT/app/project.yml"; then
-  fail "uncommitted changes under app/ — commit them, or use --no-upload"
+if [[ $UPLOAD -eq 1 ]]; then
+  CURRENT_BRANCH="$(git -C "$REPO_ROOT" branch --show-current)"
+  RELEASE_BRANCH="${LISTENARC_RELEASE_BRANCH:-main}"
+  [[ "$CURRENT_BRANCH" == "$RELEASE_BRANCH" ]] \
+    || fail "uploads must be made from $RELEASE_BRANCH (currently $CURRENT_BRANCH)"
+  # This exact path set is also what build-number.sh hashes. Porcelain reports
+  # staged, unstaged, deleted, and untracked build inputs while allowing an
+  # unrelated documentation or plan edit.
+  if [[ -n "$(git -C "$REPO_ROOT" status --porcelain=v1 --untracked-files=all -- app/ListenArc app/Packages/AdDetectionCore/Package.swift app/Packages/AdDetectionCore/Sources/AdDetectionCore app/project.yml)" ]]; then
+    fail "uncommitted app inputs — commit them, or use --no-upload"
+  fi
 fi
 
 if [[ $UPLOAD -eq 1 ]]; then
@@ -93,8 +105,9 @@ step "Generating project"
 ( cd "$APP_DIR" && xcodegen generate >/dev/null )
 
 step "Archiving"
-rm -rf "$BUILD_DIR"
 mkdir -p "$BUILD_DIR"
+ARCHIVE_LOG="$BUILD_DIR/archive.log"
+set +e
 xcodebuild archive \
   -project "$PROJECT" \
   -scheme "$SCHEME" \
@@ -105,17 +118,24 @@ xcodebuild archive \
   MARKETING_VERSION="$MARKETING_VERSION" \
   CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
   LISTENARC_GIT_COMMIT="$COMMIT" \
-  LISTENARC_SOURCE_HASH="$SOURCE_HASH" \
-  | grep -E '^(.*(error|warning):|\*\* )' || true
+  LISTENARC_SOURCE_HASH="$SOURCE_HASH" 2>&1 \
+  | tee "$ARCHIVE_LOG" \
+  | grep -E '^(.*(error|warning):|\*\* )'
+ARCHIVE_STATUS=${PIPESTATUS[0]}
+set -e
+if [[ $ARCHIVE_STATUS -ne 0 ]]; then
+  fail "archive failed (complete log: $ARCHIVE_LOG)"
+fi
 
 [[ -d "$ARCHIVE" ]] || fail "archive was not produced"
 
 # Confirm what actually landed in the bundle rather than trusting the flags.
 PLIST="$ARCHIVE/Products/Applications/ListenArc.app/Info.plist"
-echo "archived as $(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$PLIST") \
-($(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$PLIST")) \
-commit $(/usr/libexec/PlistBuddy -c 'Print ListenArcGitCommit' "$PLIST") \
-source $(/usr/libexec/PlistBuddy -c 'Print ListenArcSourceHash' "$PLIST")"
+[[ -f "$PLIST" ]] || fail "archive is missing ListenArc.app/Info.plist"
+echo "archived as $("$PLIST_BUDDY" -c 'Print CFBundleShortVersionString' "$PLIST") \
+($("$PLIST_BUDDY" -c 'Print CFBundleVersion' "$PLIST")) \
+commit $("$PLIST_BUDDY" -c 'Print ListenArcGitCommit' "$PLIST") \
+source $("$PLIST_BUDDY" -c 'Print ListenArcSourceHash' "$PLIST")"
 
 # ------------------------------------------------------------------- export
 
@@ -151,13 +171,25 @@ if [[ $UPLOAD -eq 1 ]]; then
   )
 fi
 
-xcodebuild "${EXPORT_ARGS[@]}" | grep -E '^(.*(error|warning):|\*\* |Upload)' || true
+EXPORT_LOG="$BUILD_DIR/export.log"
+set +e
+xcodebuild "${EXPORT_ARGS[@]}" 2>&1 \
+  | tee "$EXPORT_LOG" \
+  | grep -E '^(.*(error|warning):|\*\* |Upload)'
+EXPORT_STATUS=${PIPESTATUS[0]}
+set -e
+if [[ $EXPORT_STATUS -ne 0 ]]; then
+  fail "export failed (complete log: $EXPORT_LOG)"
+fi
 
 if [[ $UPLOAD -eq 1 ]]; then
   step "Uploaded"
   echo "$MARKETING_VERSION ($BUILD_NUMBER) — commit $COMMIT, source $SOURCE_HASH"
   echo "Processing takes a few minutes; watch App Store Connect → TestFlight."
 else
+  shopt -s nullglob
+  IPA_FILES=("$EXPORT_DIR"/*.ipa)
+  [[ ${#IPA_FILES[@]} -gt 0 ]] || fail "export succeeded without producing an .ipa"
   step "Exported"
   echo "$EXPORT_DIR"
 fi

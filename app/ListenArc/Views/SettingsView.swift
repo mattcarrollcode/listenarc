@@ -220,17 +220,23 @@ struct SettingsView: View {
     }
 
     private var annotatedEpisodeCount: Int {
-        Set(annotations.compactMap { $0.episode?.guid }).count
+        Set(annotations.compactMap { $0.episode?.episodeID }).count
     }
 
     private func prepareExport() {
         let episodes = fetchEpisodes()
         let annotated = episodes.filter { !$0.annotations.isEmpty }
-        let contents = AnnotationExport.build(episodes: annotated)
-        let count = annotated.reduce(0) { $0 + $1.annotations.count }
-        exportSummary = "\(annotated.count) episodes · \(count) annotations"
-        exportURL = AnnotationExport.write(contents)
-        showingShare = exportURL != nil
+        do {
+            let contents = try AnnotationExport.buildChecked(episodes: annotated)
+            let count = annotated.reduce(0) { $0 + $1.annotations.count }
+            exportSummary = "\(annotated.count) episodes · \(count) annotations"
+            exportURL = try AnnotationExport.write(contents)
+            showingShare = true
+        } catch {
+            exportURL = nil
+            importMessage = "The annotation export failed. \(error.localizedDescription)"
+            showingImportResult = true
+        }
     }
 
     private func importOPML(_ result: Result<URL, Error>) {

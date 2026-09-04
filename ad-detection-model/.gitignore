@@ -14,6 +14,8 @@ coreml-bench/.build/
 data/*
 !data/manifests/
 !data/manifests/**
+!data/source-lists/
+!data/source-lists/**
 !data/README.md
 
 # Model checkpoints and generated Core ML bundles are local build products.

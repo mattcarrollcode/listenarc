@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
-"""Compile and score the exact production Swift ad engine on the corpus.
+"""Build and score the shared production Swift ad engine on the corpus.
 
 The runner intentionally does not reimplement the engine in Python.  It
-compiles the checked-in production sources (with only value-type compatibility
-definitions in :mod:`ad_engine_w7_compat.swift`), executes them against all 99
+builds the checked-in AdDetectionCore package, executes it against all 99
 top-100 transcripts and four gold transcripts, and then applies the canonical
 Python benchmark scorer to the resulting intervals.
 
@@ -29,6 +28,11 @@ from typing import Any, Mapping, Sequence
 SCRIPT_DIR = Path(__file__).resolve().parent
 REPOSITORY_ROOT = SCRIPT_DIR.parents[1]
 MODEL_ROOT = REPOSITORY_ROOT / "ad-detection-model"
+MODEL_SOURCE = MODEL_ROOT / "src"
+if str(MODEL_SOURCE) not in sys.path:
+    sys.path.insert(0, str(MODEL_SOURCE))
+
+from admodel.v3_engine_bridge import _compile_engine, engine_package_inputs  # noqa: E402
 DEFAULT_MANIFEST = MODEL_ROOT / "data" / "manifests" / "episodes.json"
 DEFAULT_LABELS = MODEL_ROOT / "data" / "manifests" / "labels-v2.json"
 DEFAULT_NOVELTY = MODEL_ROOT / "data" / "manifests" / "novelty-v2.json"
@@ -37,15 +41,7 @@ DEFAULT_TOP100_LEXICAL = REPOSITORY_ROOT / "benchmarks" / "data" / "analysis" / 
 DEFAULT_GOLD_LEXICAL = REPOSITORY_ROOT / "benchmarks" / "data" / "analysis" / "lexical_baseline.json"
 DEFAULT_OUTPUT = REPOSITORY_ROOT / "benchmarks" / "data" / "analysis" / "ad_engine_w7_replay.json"
 
-SWIFT_SOURCES = (
-    SCRIPT_DIR / "ad_engine_w7_compat.swift",
-    REPOSITORY_ROOT / "app" / "ListenArc" / "Sources" / "AdDetector.swift",
-    REPOSITORY_ROOT / "app" / "ListenArc" / "Sources" / "AdModel" / "AdFusion.swift",
-    REPOSITORY_ROOT / "app" / "ListenArc" / "Sources" / "AdRules.swift",
-    REPOSITORY_ROOT / "app" / "ListenArc" / "Sources" / "AdEnginePolicy.swift",
-    REPOSITORY_ROOT / "app" / "ListenArc" / "Sources" / "AdEngine.swift",
-    SCRIPT_DIR / "ad_engine_w7_main.swift",
-)
+ENGINE_PACKAGE_INPUTS = tuple(engine_package_inputs(REPOSITORY_ROOT))
 
 
 def _read_json(path: Path) -> Any:
@@ -99,27 +95,11 @@ def _compile_and_run(
     model_calibrated: bool = False,
     emit_model_only: bool = False,
 ) -> None:
-    """Compile exact production files and write the Swift replay output."""
-
-    missing = [str(path) for path in SWIFT_SOURCES if not path.exists()]
-    if missing:
-        raise FileNotFoundError("missing Swift source(s): " + ", ".join(missing))
+    """Build the shared SwiftPM replay executable and write its output."""
 
     with tempfile.TemporaryDirectory(prefix="dop-ad-engine-w7-", dir="/private/tmp") as build:
         build_dir = Path(build)
-        executable = build_dir / "ad-engine-w7"
-        module_cache = build_dir / "module-cache"
-        module_cache.mkdir()
-        command = [
-            "swiftc",
-            "-O",
-            "-module-cache-path",
-            str(module_cache),
-            *(str(path) for path in SWIFT_SOURCES),
-            "-o",
-            str(executable),
-        ]
-        subprocess.run(command, cwd=root, check=True)
+        executable = _compile_engine(root, build_dir)
         run_command = [str(executable), "--root", str(root)]
         if policy is not None:
             run_command.extend(["--policy", str(policy)])
@@ -628,15 +608,9 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
             "allLabelBlocks": sum(len(value) for value in selected_labels.values()),
         },
         "engine": {
-            "sources": [
-                "app/ListenArc/Sources/AdDetector.swift",
-                "app/ListenArc/Sources/AdModel/AdFusion.swift",
-                "app/ListenArc/Sources/AdRules.swift",
-                "app/ListenArc/Sources/AdEnginePolicy.swift",
-                "app/ListenArc/Sources/AdEngine.swift",
+            "packageInputs": [
+                str(path.relative_to(root)) for path in ENGINE_PACKAGE_INPUTS
             ],
-            "compatSource": "benchmarks/scripts/ad_engine_w7_compat.swift",
-            "runnerSource": "benchmarks/scripts/ad_engine_w7_main.swift",
             "policyVersion": raw.get("policyVersion"),
             "modelProbabilities": raw.get("modelProbabilities"),
             "modelIsCalibrated": raw.get("modelIsCalibrated"),

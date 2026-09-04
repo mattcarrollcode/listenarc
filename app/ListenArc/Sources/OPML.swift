@@ -101,10 +101,35 @@ enum OPMLImport {
         // copies are ours to clean up, and nothing else ever will — every
         // OPML someone shares would otherwise stay on disk forever. A file
         // still living in its own app's container is left alone.
-        if url.path.hasPrefix(URL.documentsDirectory.path) {
+        if isOwnedInboxCopy(url) {
             try? FileManager.default.removeItem(at: url)
         }
         return data
+    }
+
+    static func isOwnedInboxCopy(
+        _ url: URL,
+        documentsDirectory: URL = .documentsDirectory
+    ) -> Bool {
+        let inbox = documentsDirectory.appending(
+            path: "Inbox", directoryHint: .isDirectory).standardizedFileURL
+        let candidate = url.standardizedFileURL
+        let inboxComponents = inbox.pathComponents
+        guard candidate.pathComponents.starts(with: inboxComponents),
+              candidate.pathComponents.count > inboxComponents.count else {
+            return false
+        }
+        // Never follow a link while deciding what app-owned input to dispose.
+        guard (try? candidate.resourceValues(
+            forKeys: [.isSymbolicLinkKey]).isSymbolicLink) != true else {
+            return false
+        }
+        let resolvedInbox = inbox.resolvingSymlinksInPath().standardizedFileURL
+        let resolvedCandidate = candidate.resolvingSymlinksInPath().standardizedFileURL
+        return resolvedCandidate.pathComponents.starts(
+            with: resolvedInbox.pathComponents)
+            && resolvedCandidate.pathComponents.count
+                > resolvedInbox.pathComponents.count
     }
 
     /// Subscribe to every feed in `data`, reporting `(completed, total)` as it
@@ -136,7 +161,7 @@ enum OPMLImport {
             if var parsed = try? await FeedService.fetch(feedURL),
                !parsed.items.isEmpty {
                 if parsed.title.isEmpty { parsed.title = subscription.title }
-                let podcast = addPodcast(
+                let podcast = try? addPodcast(
                     feed: feedURL, parsed: parsed, context: context,
                     app: app, pipeline: pipeline)
                 if podcast != nil {
@@ -149,8 +174,8 @@ enum OPMLImport {
             summary.unavailable += 1
         }
 
-        Persistence.save(context, operation: "Import subscriptions",
-                         pipeline: pipeline)
+        try Persistence.saveRequired(
+            context, operation: "Import subscriptions", pipeline: pipeline)
         return summary
     }
 }

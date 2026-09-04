@@ -33,11 +33,15 @@ dependencies = [
     { name = "accelerate" },
     { name = "coremltools" },
     { name = "datasets" },
-    { name = "pytest" },
     { name = "pyyaml" },
     { name = "scikit-learn" },
     { name = "torch" },
     { name = "transformers" },
+]
+
+[package.dev-dependencies]
+dev = [
+    { name = "pytest" },
 ]
 
 [package.metadata]
@@ -45,11 +49,15 @@ requires-dist = [
     { name = "accelerate", specifier = ">=1.1.0" },
     { name = "coremltools", specifier = ">=8.0" },
     { name = "datasets", specifier = ">=3.0" },
-    { name = "pytest", specifier = ">=8.0" },
     { name = "pyyaml", specifier = ">=6.0" },
     { name = "scikit-learn", specifier = ">=1.5" },
     { name = "torch", specifier = ">=2.5,<2.8" },
     { name = "transformers", specifier = ">=4.48,<5" },
+]
+
+[package.metadata.requires-dev]
+dev = [
+    { name = "pytest", specifier = ">=8.0" },
 ]
 
 [[package]]

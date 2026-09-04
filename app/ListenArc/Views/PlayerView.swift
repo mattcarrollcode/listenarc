@@ -21,10 +21,10 @@ struct MiniPlayer: View {
                 }
                 .buttonStyle(.plain)
                 Button { player.toggle() } label: {
-                    Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
+                    Image(systemName: player.playbackRequested ? "pause.fill" : "play.fill")
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel(player.isPlaying ? "Pause" : "Play")
+                .accessibilityLabel(player.playbackRequested ? "Pause" : "Play")
             }
             .padding(.horizontal, 12)
             .simultaneousGesture(
@@ -51,7 +51,7 @@ struct PlayerView: View {
 
     private var episode: Episode? { player.current }
     private var chapterKey: String {
-        "\(episode?.guid ?? ""):\(episode?.chapters.count ?? 0)"
+        "\(episode?.episodeID ?? ""):\(episode?.chapters.count ?? 0)"
     }
 
     var body: some View {
@@ -101,6 +101,25 @@ struct PlayerView: View {
 
                     controls
 
+                    if player.isBuffering {
+                        HStack(spacing: 8) {
+                            ProgressView()
+                            Text("Buffering…")
+                        }
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    }
+                    if let playbackError = player.playbackError {
+                        VStack(spacing: 8) {
+                            Text(playbackError)
+                                .font(.caption)
+                                .foregroundStyle(.red)
+                                .multilineTextAlignment(.center)
+                            Button("Try again") { player.play() }
+                                .buttonStyle(.bordered)
+                        }
+                    }
+
                     speedRow
 
                     if let episode {
@@ -139,7 +158,7 @@ struct PlayerView: View {
         }
         .onReceive(NotificationCenter.default.publisher(
             for: .listenArcEpisodeChaptersDidChange)) { note in
-                guard note.object as? String == episode?.guid else { return }
+                guard note.object as? String == episode?.episodeID else { return }
                 sortedChapters = episode?.chapters.sorted { $0.start < $1.start } ?? []
                 chapterRevision += 1
             }
@@ -147,7 +166,7 @@ struct PlayerView: View {
 
     @ViewBuilder
     private func statusBlock(for episode: Episode) -> some View {
-        let live = pipeline.progress(for: episode.guid)
+        let live = pipeline.progress(for: episode.episodeID)
         let progress = live?.value ?? Pipeline.forecast(for: episode)
 
         VStack(alignment: .leading, spacing: 10) {
@@ -206,10 +225,10 @@ struct PlayerView: View {
             }
             .accessibilityLabel("Go back 15 seconds")
             Button { player.toggle() } label: {
-                Image(systemName: player.isPlaying ? "pause.circle.fill" : "play.circle.fill")
+                Image(systemName: player.playbackRequested ? "pause.circle.fill" : "play.circle.fill")
                     .font(.system(size: 64))
             }
-            .accessibilityLabel(player.isPlaying ? "Pause" : "Play")
+            .accessibilityLabel(player.playbackRequested ? "Pause" : "Play")
             Button { player.skip(30) } label: {
                 Image(systemName: "goforward.30").font(.title2)
             }

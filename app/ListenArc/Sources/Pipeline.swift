@@ -9,68 +9,6 @@ enum ReprocessStage: Equatable {
     case download
 }
 
-@MainActor
-@Observable
-final class EpisodeProgress {
-    var value: PipelineProgress
-
-    init(value: PipelineProgress = PipelineProgress()) {
-        self.value = value
-    }
-}
-
-/// Admission is deliberately a value type so ordering and promotion can be
-/// tested without SwiftData, tasks, or a simulator.
-struct PipelineAdmission: Sendable, Equatable {
-    enum Decision: Equatable {
-        case duplicate
-        case started
-        case queued(position: Int)
-    }
-
-    private(set) var running: Set<String> = []
-    private(set) var waiting: [String] = []
-
-    mutating func admit(_ guid: String, capacity: Int) -> Decision {
-        guard !running.contains(guid), !waiting.contains(guid) else { return .duplicate }
-        if running.count < max(1, capacity) {
-            running.insert(guid)
-            return .started
-        }
-        waiting.append(guid)
-        return .queued(position: waiting.count)
-    }
-
-    mutating func finish(_ guid: String, capacity: Int) -> String? {
-        guard running.remove(guid) != nil else { return nil }
-        guard running.count < max(1, capacity), !waiting.isEmpty else { return nil }
-        let promoted = waiting.removeFirst()
-        running.insert(promoted)
-        return promoted
-    }
-
-    mutating func cancel(_ guid: String, capacity: Int) -> String? {
-        if let index = waiting.firstIndex(of: guid) {
-            waiting.remove(at: index)
-            return nil
-        }
-        guard running.remove(guid) != nil else { return nil }
-        guard running.count < max(1, capacity), !waiting.isEmpty else { return nil }
-        let promoted = waiting.removeFirst()
-        running.insert(promoted)
-        return promoted
-    }
-
-    func isPending(_ guid: String) -> Bool {
-        running.contains(guid) || waiting.contains(guid)
-    }
-
-    func position(of guid: String) -> Int? {
-        guard let index = waiting.firstIndex(of: guid) else { return nil }
-        return index + 1
-    }
-}
-
 /// download → transcribe → find ads, in that order.
 ///
 /// Ads come before chapters because ads gate playback and chapters don't
@@ -84,21 +22,17 @@ struct PipelineAdmission: Sendable, Equatable {
 @Observable
 final class Pipeline {
     private(set) var lastError: String?
-    @ObservationIgnored private var progressObjects: [String: EpisodeProgress] = [:]
-    @ObservationIgnored private var admission = PipelineAdmission()
+    @ObservationIgnored private let progressPresenter = PipelineProgressPresenter()
+    @ObservationIgnored private var admission = PreparationCoordinator()
     @ObservationIgnored private var redetecting: Set<String> = []
     @ObservationIgnored private var generatingChapters: Set<String> = []
     private let context: ModelContext
     @ObservationIgnored private var episodesByGUID: [String: Episode] = [:]
-    @ObservationIgnored private var transcribing = 0
-    @ObservationIgnored private var transcriptionWaiters: [(guid: String,
-                                                               continuation: CheckedContinuation<Void, Never>?)] = []
+    @ObservationIgnored private let transcriptionCapacity =
+        TranscriptionCapacityCoordinator(capacity: maxConcurrentTranscriptions)
     @ObservationIgnored private var completionWaiters: [String: [CheckedContinuation<Void, Never>]] = [:]
     @ObservationIgnored private var jobs: [String: Task<Void, Never>] = [:]
-    @ObservationIgnored private var pendingProgress: [String: PipelineProgress] = [:]
-    @ObservationIgnored private var progressFlushTasks: [String: Task<Void, Never>] = [:]
-    @ObservationIgnored private var lastProgressWrite: [String: Date] = [:]
-    private static let progressWriteInterval: TimeInterval = 0.25
+    @ObservationIgnored private var generations = PreparationGenerationRegistry()
     private let logger = Logger(
         subsystem: Bundle.main.bundleIdentifier ?? "ListenArc",
         category: "Pipeline")
@@ -116,13 +50,23 @@ final class Pipeline {
         lastError = nil
     }
 
-    func recordPreparationRequest(_ episode: Episode) {
+    @discardableResult
+    func recordPreparationRequest(_ episode: Episode) -> Bool {
+        let prior = episode.preparationRequestedAt
         episode.preparationRequestedAt = .now
-        Persistence.save(context, operation: "Remember preparation request",
-                         pipeline: self)
+        do {
+            try Persistence.saveRequired(
+                context, operation: "Remember preparation request", pipeline: self)
+            return true
+        } catch {
+            episode.preparationRequestedAt = prior
+            return false
+        }
     }
 
-    func progress(for guid: String) -> EpisodeProgress? { progressObjects[guid] }
+    func progress(for guid: String) -> EpisodeProgress? {
+        progressPresenter.progress(for: guid)
+    }
     func isRunning(_ guid: String) -> Bool {
         admission.isPending(guid) || redetecting.contains(guid)
     }
@@ -130,65 +74,14 @@ final class Pipeline {
     /// What the whole pipeline will cost, before any of it has started.
     /// Lets the UI show "about 3 min" on an episode nobody has touched yet.
     static func forecast(for episode: Episode) -> PipelineProgress {
-        var p = PipelineProgress()
-        let bytes = Estimates.downloadBytes(duration: episode.duration,
-                                            declared: episode.enclosureLength ?? 0)
-        let hasTranscript = episode.transcriptJSON?.isEmpty == false
-        let hasAnalysis = episode.processing == .ready
-
-        if episode.isDownloaded {
-            p.download.phase = .done
-            p.download.fraction = 1
-            p.download.eta = nil
-        } else {
-            // No measured network rate yet, so assume a modest 2 MB/s. This is
-            // the weakest of the three estimates and is replaced within a
-            // second of the download actually starting.
-            p.download.eta = bytes > 0 ? bytes / 2_000_000 : nil
-        }
-        if hasTranscript && episode.transcriptCompleteThrough == nil {
-            p.transcribe.phase = .done
-            p.transcribe.fraction = 1
-            p.transcribe.eta = nil
-        } else {
-            if episode.duration > 0,
-               let checkpoint = episode.transcriptCompleteThrough {
-                p.transcribe.fraction = min(1, max(0, checkpoint / episode.duration))
-            }
-            p.transcribe.eta = Estimates.transcriptionSeconds(
-                audioDuration: max(
-                    0, episode.duration - (episode.transcriptCompleteThrough ?? 0)))
-        }
-        if hasAnalysis {
-            p.analyze.phase = .done
-            p.analyze.fraction = 1
-            p.analyze.eta = nil
-        } else {
-            p.analyze.eta = Estimates.analysisSeconds(
-                audioDuration: episode.duration)
-        }
-
-        if episode.processing == .failed {
-            if p.download.phase != .done {
-                p.download.phase = .failed
-                p.download.eta = nil
-            } else if p.transcribe.phase != .done {
-                p.transcribe.phase = .failed
-                p.transcribe.eta = nil
-            } else if p.analyze.phase != .done {
-                p.analyze.phase = .failed
-                p.analyze.eta = nil
-            }
-        }
-        p.isPaused = episode.processing == .paused
-        return p
+        PipelineProgressPresenter.forecast(for: episode)
     }
 
     /// Same work as `process`, but awaitable so a background task can hold its
     /// time slice until the episode is actually finished.
     func processAndWait(_ episode: Episode) async {
         process(episode)
-        let guid = episode.guid
+        let guid = episode.episodeID
         await withTaskCancellationHandler {
             if isRunning(guid) {
                 await withCheckedContinuation { continuation in
@@ -209,7 +102,7 @@ final class Pipeline {
     }
 
     func process(_ episode: Episode) {
-        let guid = episode.guid
+        let guid = episode.episodeID
         // Detection-only reprocessing does not occupy the download/transcribe
         // admission queue, but it still owns this episode until its shared
         // detection task completes.
@@ -225,7 +118,16 @@ final class Pipeline {
                 $0.queuePosition = position
             }
             episode.processing = .queued
-            Persistence.save(context, operation: "Queue pipeline job", pipeline: self)
+            do {
+                try Persistence.saveRequired(
+                    context, operation: "Queue pipeline job", pipeline: self)
+            } catch {
+                episode.processing = .none
+                _ = admission.cancel(guid, capacity: Self.maxConcurrentJobs)
+                episodesByGUID.removeValue(forKey: guid)
+                mutate(guid, immediate: true) { $0.failure = error.localizedDescription }
+                return
+            }
             renumberWaiting()
             return
         case .started:
@@ -234,7 +136,9 @@ final class Pipeline {
     }
 
     private func start(_ episode: Episode) {
-        let guid = episode.guid
+        let guid = episode.episodeID
+        let generation = generations.begin(guid)
+        episode.preparationGeneration = generation
         episodesByGUID[guid] = episode
         var value = Self.forecast(for: episode)
         value.queuePosition = nil
@@ -246,18 +150,37 @@ final class Pipeline {
 
         let job = Task { [weak self] in
             guard let self else { return }
-            defer { self.finish(guid) }
+            defer { self.finish(guid, generation: generation) }
             do {
                 try Task.checkCancellation()
                 // ── 1. Download ────────────────────────────────────────────
                 if episode.verifiedLocalURL == nil {
+                    if episode.localFileName != nil {
+                        // A known-invalid cache may never block a later valid
+                        // transfer or remain a durable successful reference.
+                        let priorFileName = episode.localFileName
+                        let priorEnclosureURL = episode.downloadedEnclosureURL
+                        episode.localFileName = nil
+                        episode.downloadedEnclosureURL = nil
+                        do {
+                            try Persistence.saveRequired(
+                                self.context,
+                                operation: "Clear invalid cached audio",
+                                pipeline: self)
+                        } catch {
+                            episode.localFileName = priorFileName
+                            episode.downloadedEnclosureURL = priorEnclosureURL
+                            throw error
+                        }
+                    }
                     self.mutate(guid) { $0.download.phase = .active }
                     episode.processing = .downloading
 
                     let estimator = RateBox()
                     let fileName = try await withBackgroundStage("download") {
-                        try await BackgroundDownloader.shared.download(
-                            guid: guid, from: enclosure
+                        try await PreparationStageServices.download(
+                            episodeID: guid, legacyID: episode.guid,
+                            from: enclosure
                         ) { received, total in
                             let expected = total > 0
                                 ? Double(total)
@@ -267,6 +190,8 @@ final class Pipeline {
                                 Double(received),
                                 remaining: max(0, expected - Double(received)))
                             Task { @MainActor in
+                                guard self.isCurrentGeneration(
+                                    generation, episodeID: guid) else { return }
                                 self.mutate(guid) {
                                     $0.download.fraction = expected > 0
                                         ? min(1, Double(received) / expected) : 0
@@ -276,8 +201,15 @@ final class Pipeline {
                             }
                         }
                     }
-                    episode.localFileName = fileName
-                    Persistence.save(self.context, operation: "Save downloaded episode", pipeline: self)
+                    try self.requireCurrentGeneration(generation, episode: episode)
+                    do {
+                        try EpisodeRepository(
+                            context: self.context, pipeline: self)
+                            .commitDownload(
+                                episode, fileName: fileName,
+                                enclosureURL: enclosure)
+                        BackgroundDownloader.clearInFlight(guid)
+                    } catch { throw error }
                 }
                 self.mutate(guid) {
                     $0.download.phase = .done
@@ -299,7 +231,18 @@ final class Pipeline {
                     // blobs are complete and must not be analyzed a second time.
                     segments = transcriptSegments(episode)
                 } else {
-                    await self.acquireTranscriptionSlot(guid)
+                    let acquired = await self.transcriptionCapacity.acquire(guid) {
+                        position in
+                        self.mutate(guid, immediate: true) {
+                            $0.transcribe.phase = .waiting
+                            $0.transcribe.eta = Estimates.transcriptionSeconds(
+                                audioDuration: self.episodesByGUID[guid]?.duration ?? 0)
+                            $0.queuePosition = position
+                        }
+                    }
+                    guard acquired else { throw CancellationError() }
+                    self.mutate(guid, immediate: true) { $0.queuePosition = nil }
+                    self.renumberTranscriptionWaiters()
                     let transcription: TranscriptionService.Result
                     let resumeOffset = episode.transcriptCompleteThrough ?? 0
                     do {
@@ -307,7 +250,10 @@ final class Pipeline {
                         // Cancelling between acquiring and here used to leak it,
                         // and with one transcription slot a single leak stops
                         // every later episode from ever transcribing.
-                        defer { self.releaseTranscriptionSlot(guid) }
+                        defer {
+                            self.transcriptionCapacity.release(guid)
+                            self.renumberTranscriptionWaiters()
+                        }
                         try Task.checkCancellation()
                         self.mutate(guid, immediate: true) {
                             $0.transcribe.phase = .active
@@ -321,10 +267,13 @@ final class Pipeline {
                         // very first ETA is sane rather than blank.
                         let estimator = RateBox(seed: Estimates.transcriptionRealtimeFactor)
                         transcription = try await withBackgroundStage("transcribe") {
-                            try await TranscriptionService.transcribe(
+                            try await PreparationStageServices.transcribe(
                                 url: audioURL,
                                 resumingFrom: resumeOffset,
+                                languageCode: episode.podcast?.transcriptLanguageCode,
                                 checkpoint: { batch, completeThrough in
+                                    try self.requireCurrentGeneration(
+                                        generation, episode: episode)
                                     // G1 — runtime loss never destroys work.
                                     // Each batch and its boundary share one save,
                                     // so no launch can observe an offset whose
@@ -335,15 +284,12 @@ final class Pipeline {
                                     saved.append(contentsOf: batch.filter {
                                         $0.end > prior
                                     })
-                                    guard let encoded = try? TranscriptSegment.encode(saved) else {
-                                        return
-                                    }
-                                    episode.transcriptJSON = encoded
-                                    episode.transcriptCompleteThrough = completeThrough
-                                    Persistence.save(
-                                        self.context,
-                                        operation: "Checkpoint episode transcript",
-                                        pipeline: self)
+                                    let encoded = try TranscriptSegment.encode(saved)
+                                    try EpisodeRepository(
+                                        context: self.context, pipeline: self)
+                                        .commitTranscriptCheckpoint(
+                                            episode, data: encoded,
+                                            completeThrough: completeThrough)
                                 },
                                 progress: { fraction in
                                     let handled = fraction * audioDuration
@@ -351,6 +297,8 @@ final class Pipeline {
                                         handled,
                                         remaining: max(0, audioDuration - handled))
                                     Task { @MainActor in
+                                        guard self.isCurrentGeneration(
+                                            generation, episodeID: guid) else { return }
                                         self.mutate(guid) {
                                             $0.transcribe.fraction = fraction
                                             $0.transcribe.eta = eta
@@ -368,18 +316,41 @@ final class Pipeline {
                         completed: transcriptSegments(episode),
                         resumed: transcription.segments,
                         after: resumeOffset)
+                    try self.requireCurrentGeneration(generation, episode: episode)
+                    let priorTranscript = episode.transcriptJSON
+                    let priorCheckpoint = episode.transcriptCompleteThrough
+                    let priorRevision = episode.transcriptRevision
+                    let priorDuration = episode.duration
+                    let priorAnalysisRevision = episode.analysisRevision
+                    let priorAnalysisTranscriptRevision = episode.analysisTranscriptRevision
+                    let priorChapterInputRevision = episode.chapterInputRevision
                     episode.transcriptJSON = try TranscriptSegment.encode(segments)
                     episode.transcriptCompleteThrough = nil
+                    episode.transcriptRevision = UUID().uuidString
+                    episode.analysisRevision = nil
+                    episode.analysisTranscriptRevision = nil
+                    episode.chapterInputRevision = nil
                     if transcription.duration > 0 {
                         // AVAudioFile is the decoded file's authority. Feed
                         // metadata can omit dynamically inserted audio, so save
                         // this measured value before detection starts.
                         episode.duration = transcription.duration
                     }
-                    Persistence.save(
-                        self.context,
-                        operation: "Complete episode transcript",
-                        pipeline: self)
+                    do {
+                        try Persistence.saveRequired(
+                            self.context,
+                            operation: "Complete episode transcript",
+                            pipeline: self)
+                    } catch {
+                        episode.transcriptJSON = priorTranscript
+                        episode.transcriptCompleteThrough = priorCheckpoint
+                        episode.transcriptRevision = priorRevision
+                        episode.duration = priorDuration
+                        episode.analysisRevision = priorAnalysisRevision
+                        episode.analysisTranscriptRevision = priorAnalysisTranscriptRevision
+                        episode.chapterInputRevision = priorChapterInputRevision
+                        throw error
+                    }
                 }
                 self.mutate(guid, immediate: true) {
                     $0.transcribe.phase = .done
@@ -402,11 +373,16 @@ final class Pipeline {
                 // cannot disagree with a later re-run.
                 let analysisEstimator = RateBox()
                 try await withBackgroundStage("detect") {
+                    try self.requireCurrentGeneration(generation, episode: episode)
                     try await self.detectAndPersist(
-                        episode: episode, transcript: segments
+                        episode: episode, transcript: segments,
+                        generation: generation
                     ) { [weak self] fraction in
-                        self?.reportAnalysis(guid, fraction: fraction,
-                                             estimator: analysisEstimator)
+                        guard let self,
+                              self.isCurrentGeneration(
+                                generation, episodeID: guid) else { return }
+                        self.reportAnalysis(guid, fraction: fraction,
+                                            estimator: analysisEstimator)
                     }
                 }
                 self.mutate(guid, immediate: true) {
@@ -418,13 +394,17 @@ final class Pipeline {
                     await self?.generateChaptersIfNeeded(episode)
                 }
             } catch is CancellationError {
-                self.pauseAfterCancellation(episode)
+                if episode.preparationGeneration == generation {
+                    self.pauseAfterCancellation(episode)
+                }
             } catch {
+                guard episode.preparationGeneration == generation else { return }
                 episode.processing = .failed
                 // Timestamped, so automation retries this episode after a
                 // backoff instead of excluding it permanently.
                 episode.recordPreparationFailure()
-                Persistence.save(self.context, operation: "Mark pipeline failure", pipeline: self)
+                _ = Persistence.save(
+                    self.context, operation: "Mark pipeline failure", pipeline: self)
                 self.lastError = error.localizedDescription
                 self.mutate(guid, immediate: true) {
                     $0.failure = error.localizedDescription
@@ -440,6 +420,8 @@ final class Pipeline {
     private func cancel(_ guid: String) {
         let job = jobs.removeValue(forKey: guid)
         job?.cancel()
+        transcriptionCapacity.cancel(guid)
+        renumberTranscriptionWaiters()
         let waiters = completionWaiters.removeValue(forKey: guid) ?? []
         for waiter in waiters { waiter.resume() }
         let promoted = admission.cancel(guid, capacity: Self.maxConcurrentJobs)
@@ -475,16 +457,18 @@ final class Pipeline {
         guard let data = episode.transcriptJSON,
               let segments = try? JSONDecoder().decode([TranscriptSegment].self, from: data)
         else { return }
-        guard !redetecting.contains(episode.guid),
-              !admission.isPending(episode.guid) else { return }
-        redetecting.insert(episode.guid)
-        episodesByGUID[episode.guid] = episode
+        let episodeID = episode.episodeID
+        guard !redetecting.contains(episodeID),
+              !admission.isPending(episodeID) else { return }
+        redetecting.insert(episodeID)
+        episodesByGUID[episodeID] = episode
+        let priorProcessing = episode.processing
+        let hadCurrentAnalysis = episode.artifactState.analysisIsCurrent
 
-        // Remove stale detector/model output synchronously so the UI and
-        // callers never observe the previous pass while the async model stage
-        // is running. `detectAndPersist` repeats this idempotently immediately
-        // before inserting the new engine result.
-        deleteDetectorSegments(from: episode)
+        // Keep the last durable detector result visible while the replacement
+        // is computed. EpisodeRepository swaps derived rows and provenance in
+        // one required save, so cancellation or inference/persistence failure
+        // cannot turn a previously usable episode into a partial result.
         episode.processing = .analyzing
         var redetectProgress = Self.forecast(for: episode)
         redetectProgress.queuePosition = nil
@@ -492,15 +476,9 @@ final class Pipeline {
         redetectProgress.analyze.fraction = 0
         redetectProgress.analyze.eta = Estimates.analysisSeconds(
             audioDuration: episode.duration)
-        setProgress(episode.guid, value: redetectProgress)
+        setProgress(episodeID, value: redetectProgress)
         Persistence.save(context, operation: "Start ad redetection", pipeline: self)
-        // Redetection intentionally clears the old derived rows before the
-        // async pass starts. Notify playback and transcript views now so they
-        // cannot keep skipping a stale block while the replacement is being
-        // computed; `finishDetection` posts again for the final result.
-        NotificationCenter.default.post(
-            name: .listenArcEpisodeSegmentsDidChange, object: episode.guid)
-        let guid = episode.guid
+        let guid = episodeID
         let analysisEstimator = RateBox()
         let task = Task { @MainActor [weak self] in
             guard let self else { return }
@@ -522,26 +500,36 @@ final class Pipeline {
                 }
                 try Task.checkCancellation()
             } catch is CancellationError {
-                episode.processing = .none
+                episode.processing = hadCurrentAnalysis ? priorProcessing : .none
                 Persistence.save(
                     self.context,
                     operation: "Cancel ad redetection",
                     pipeline: self)
+                self.discardSuccessfulProgress(guid)
                 return
             } catch {
-                episode.processing = .failed
-                episode.recordPreparationFailure()
+                if hadCurrentAnalysis {
+                    episode.processing = priorProcessing
+                } else {
+                    episode.processing = .failed
+                    episode.recordPreparationFailure()
+                }
                 self.lastError = error.localizedDescription
                 Persistence.save(
                     self.context,
                     operation: "Fail ad redetection",
                     pipeline: self)
+                self.mutate(guid, immediate: true) {
+                    $0.failure = error.localizedDescription
+                    $0.analyze.phase = .failed
+                    $0.analyze.eta = nil
+                }
                 return
             }
             if episode.chapters.isEmpty {
                 await self.generateChaptersIfNeeded(episode)
             }
-            self.discardSuccessfulProgress(episode.guid)
+            self.discardSuccessfulProgress(episodeID)
         }
         jobs[guid] = task
     }
@@ -549,7 +537,7 @@ final class Pipeline {
     /// Re-run a selected stage while keeping user-created ad segments and all
     /// annotations as durable ground truth.
     func reprocess(_ episode: Episode, from stage: ReprocessStage) {
-        let guid = episode.guid
+        let guid = episode.episodeID
         guard !isRunning(guid) else { return }
 
         switch stage {
@@ -557,22 +545,16 @@ final class Pipeline {
             redetect(episode)
 
         case .transcription, .download:
-            deleteDetectorSegments(from: episode)
-            for chapter in Array(episode.chapters) {
-                context.delete(chapter)
+            let oldAudioURL: URL?
+            do {
+                oldAudioURL = try EpisodeRepository(
+                    context: context, pipeline: self)
+                    .resetForReprocess(episode, from: stage)
+            } catch {
+                lastError = error.localizedDescription
+                return
             }
-            episode.transcriptJSON = nil
-            episode.transcriptCompleteThrough = nil
-            episode.processing = .none
-
-            if stage == .download {
-                if let audioURL = episode.localURL {
-                    try? FileManager.default.removeItem(at: audioURL)
-                }
-                episode.localFileName = nil
-            }
-
-            Persistence.save(context, operation: "Reset episode processing", pipeline: self)
+            if let oldAudioURL { try? FileManager.default.removeItem(at: oldAudioURL) }
             NotificationCenter.default.post(
                 name: .listenArcEpisodeSegmentsDidChange, object: guid)
             NotificationCenter.default.post(
@@ -588,9 +570,11 @@ final class Pipeline {
         guard episode.processing == .ready,
               episode.chapters.isEmpty,
               let _ = episode.transcriptJSON,
-              !generatingChapters.contains(episode.guid) else { return }
-        generatingChapters.insert(episode.guid)
-        defer { generatingChapters.remove(episode.guid) }
+              !generatingChapters.contains(episode.episodeID) else { return }
+        generatingChapters.insert(episode.episodeID)
+        defer { generatingChapters.remove(episode.episodeID) }
+        let snapshot = ChapterGenerationSnapshot(episode: episode)
+        let inputModelID = episode.persistentModelID
         guard await ChapterService.isAvailable() else { return }
 
         let segments = transcriptSegments(episode)
@@ -599,24 +583,35 @@ final class Pipeline {
         guard let generated = try? await ChapterService.generate(
             segments: segments, adSpans: ads) else { return }
 
-        for chapter in Array(episode.chapters) { context.delete(chapter) }
+        // Foundation Models is asynchronous and may finish after deletion,
+        // retranscription, or redetection. Only the exact input revision owns
+        // this result.
+        guard let storedEpisode = context.model(for: inputModelID) as? Episode,
+              storedEpisode === episode,
+              snapshot.accepts(storedEpisode) else { return }
+
+        var inserted: [Chapter] = []
         for candidate in generated {
             let chapter = Chapter(start: candidate.start, title: candidate.title)
             chapter.episode = episode
             context.insert(chapter)
+            inserted.append(chapter)
         }
-        Persistence.save(context, operation: "Save generated chapters", pipeline: self)
+        episode.chapterInputRevision = snapshot.analysisRevision
+        do {
+            try Persistence.saveRequired(
+                context, operation: "Save generated chapters", pipeline: self)
+        } catch {
+            for chapter in inserted { context.delete(chapter) }
+            episode.chapterInputRevision = nil
+            return
+        }
         NotificationCenter.default.post(
-            name: .listenArcEpisodeChaptersDidChange, object: episode.guid)
+            name: .listenArcEpisodeChaptersDidChange, object: episode.episodeID)
     }
 
     private func setProgress(_ guid: String, value: PipelineProgress) {
-        let object = progressObjects[guid] ?? EpisodeProgress()
-        progressObjects[guid] = object
-        progressFlushTasks.removeValue(forKey: guid)?.cancel()
-        pendingProgress.removeValue(forKey: guid)
-        object.value = value
-        lastProgressWrite[guid] = .now
+        progressPresenter.set(guid, value: value)
     }
 
     /// Byte and transcription callbacks can arrive much faster than a human
@@ -625,31 +620,7 @@ final class Pipeline {
     /// behind the limiter.
     private func mutate(_ guid: String, immediate: Bool = false,
                         _ body: (inout PipelineProgress) -> Void) {
-        let object = progressObjects[guid] ?? EpisodeProgress()
-        progressObjects[guid] = object
-        var current = pendingProgress[guid] ?? object.value
-        body(&current)
-
-        if immediate {
-            progressFlushTasks.removeValue(forKey: guid)?.cancel()
-            pendingProgress.removeValue(forKey: guid)
-            object.value = current
-            lastProgressWrite[guid] = .now
-            return
-        }
-
-        pendingProgress[guid] = current
-        let elapsed = Date.now.timeIntervalSince(lastProgressWrite[guid] ?? .distantPast)
-        if elapsed >= Self.progressWriteInterval {
-            flushProgress(guid)
-        } else if progressFlushTasks[guid] == nil {
-            let delay = Self.progressWriteInterval - elapsed
-            progressFlushTasks[guid] = Task { @MainActor [weak self] in
-                try? await Task.sleep(for: .seconds(delay))
-                guard !Task.isCancelled else { return }
-                self?.flushProgress(guid)
-            }
-        }
+        progressPresenter.mutate(guid, immediate: immediate, body)
     }
 
     /// Publishes an ad-stage checkpoint and converts the measured
@@ -663,7 +634,7 @@ final class Pipeline {
         // finished and `discardSuccessfulProgress` dropped the job's progress.
         // `mutate` would recreate the object, resurrecting a ready episode as
         // "analyzing", so only report into one that is still live.
-        guard progressObjects[guid] != nil else { return }
+        guard progressPresenter.contains(guid) else { return }
         let clamped = min(max(fraction, 0), 1)
         let eta = estimator.tick(clamped, remaining: 1 - clamped)
         mutate(guid) {
@@ -677,49 +648,15 @@ final class Pipeline {
     }
 
     private func flushProgress(_ guid: String) {
-        progressFlushTasks.removeValue(forKey: guid)
-        guard let value = pendingProgress.removeValue(forKey: guid) else { return }
-        let object = progressObjects[guid] ?? EpisodeProgress()
-        progressObjects[guid] = object
-        object.value = value
-        lastProgressWrite[guid] = .now
+        progressPresenter.flush(guid)
     }
 
-    private func acquireTranscriptionSlot(_ guid: String) async {
-        guard transcribing >= Self.maxConcurrentTranscriptions else {
-            transcribing += 1
-            return
-        }
-
-        transcriptionWaiters.append((guid: guid, continuation: nil))
-        let position = transcriptionWaiters.count
-        mutate(guid, immediate: true) {
-            $0.transcribe.phase = .waiting
-            $0.transcribe.eta = Estimates.transcriptionSeconds(
-                audioDuration: episodesByGUID[guid]?.duration ?? 0)
-            $0.queuePosition = position
-        }
-
-        await withCheckedContinuation { continuation in
-            guard let index = transcriptionWaiters.firstIndex(where: { $0.guid == guid && $0.continuation == nil }) else {
-                continuation.resume()
-                return
+    private func renumberTranscriptionWaiters() {
+        for (index, episodeID) in
+            transcriptionCapacity.waitingEpisodeIDs.enumerated() {
+            mutate(episodeID, immediate: true) {
+                $0.queuePosition = index + 1
             }
-            transcriptionWaiters[index].continuation = continuation
-        }
-        mutate(guid, immediate: true) { $0.queuePosition = nil }
-    }
-
-    private func releaseTranscriptionSlot(_ guid: String) {
-        transcribing = max(0, transcribing - 1)
-        guard transcribing < Self.maxConcurrentTranscriptions,
-              !transcriptionWaiters.isEmpty else { return }
-
-        let waiter = transcriptionWaiters.removeFirst()
-        transcribing += 1
-        waiter.continuation?.resume()
-        for (index, pending) in transcriptionWaiters.enumerated() {
-            mutate(pending.guid, immediate: true) { $0.queuePosition = index + 1 }
         }
     }
 
@@ -729,7 +666,8 @@ final class Pipeline {
         }
     }
 
-    private func finish(_ guid: String) {
+    private func finish(_ guid: String, generation: String) {
+        guard generations.finish(generation, for: guid) else { return }
         jobs.removeValue(forKey: guid)
         flushProgress(guid)
         let promoted = admission.finish(guid, capacity: Self.maxConcurrentJobs)
@@ -748,16 +686,13 @@ final class Pipeline {
     }
 
     private func discardSuccessfulProgress(_ guid: String) {
-        guard progressObjects[guid]?.value.failure == nil else { return }
-        progressObjects.removeValue(forKey: guid)
-        pendingProgress.removeValue(forKey: guid)
-        progressFlushTasks.removeValue(forKey: guid)?.cancel()
-        lastProgressWrite.removeValue(forKey: guid)
+        progressPresenter.discardIfSuccessful(guid)
     }
 
     private func deleteDetectorSegments(from episode: Episode) {
         for segment in Array(episode.adSegments)
-        where segment.source == .detector || segment.source == .model {
+        where (segment.source == .detector || segment.source == .model)
+            && segment.override == .none {
             context.delete(segment)
         }
     }
@@ -781,33 +716,30 @@ final class Pipeline {
     private func detectAndPersist(
         episode: Episode,
         transcript: [TranscriptSegment],
+        generation: String? = nil,
         progress: @escaping @MainActor @Sendable (Double) -> Void = { _ in }
     ) async throws {
         try Task.checkCancellation()
-        guard let policy = await loadDetectionPolicy(for: episode.guid) else {
-            // A missing or malformed imported policy must never make the
-            // lexical detector disappear. `loadDetectionPolicy` makes one
-            // direct bundled-policy attempt before giving up; this final
-            // failure means the bundle itself is unavailable or invalid.
-            finishDetection(for: episode)
-            return
+        let release: AdDetectionReleaseSnapshot
+        do {
+            // This single actor call binds policy, model/tokenizer/config and
+            // provenance to one release for the whole run. Activation cannot
+            // interleave and produce a mixed-release result.
+            release = try await AdModelStore.shared.detectionReleaseSnapshot()
+        } catch {
+            logger.error(
+                "Ad detection release unavailable for \(episode.guid, privacy: .public): \(error.localizedDescription, privacy: .public)")
+            throw PipelineError.missingDetectionPolicy
         }
+        let policy = release.policy
         try Task.checkCancellation()
         progress(Self.analysisPolicyLoaded)
 
         // Do not let model availability determine whether the lexical pass
         // runs. The adapter is an optional enhancement to the same engine
         // invocation, never a second producer of SwiftData segments.
-        var adapter: (any AdModelAdapter)?
-        do {
-            adapter = try await AdModelStore.shared.makeAdapter()
-        } catch is CancellationError {
-            throw CancellationError()
-        } catch {
-            logger.error(
-                "Ad model unavailable for \(episode.guid, privacy: .public): \(error.localizedDescription, privacy: .public)")
-            adapter = nil
-        }
+        let adapter = release.adapter
+        let modelReleaseIdentity = release.identity
         // Compiling or loading the Core ML release is the one part of this
         // stage the first episode after launch pays for and later ones don't.
         progress(Self.analysisModelReady)
@@ -866,26 +798,33 @@ final class Pipeline {
         try Task.checkCancellation()
         let result = detection.result
         progress(Self.analysisFusionDone)
+        if let generation {
+            try requireCurrentGeneration(generation, episode: episode)
+        }
 
         let mayPersistModelOnly = modelIsCalibrated && emitModelOnly
 
-        deleteDetectorSegments(from: episode)
+        var committedSegments: [DetectionSegmentCommit] = []
         for block in result.blocks {
             // Keep this persistence-side guard even though uncalibrated scores
             // are withheld from the engine above. It protects this boundary
             // if a future engine policy exposes a diagnostic model-only block.
             guard block.source != .model || mayPersistModelOnly else { continue }
 
-            let segment = AdSegment(
-                start: block.start,
-                end: block.end,
-                evidence: block.evidence,
-                source: block.source)
-            segment.episode = episode
-            context.insert(segment)
+            committedSegments.append(DetectionSegmentCommit(
+                start: block.start, end: block.end,
+                evidence: block.evidence, source: block.source))
         }
 
-        finishDetection(for: episode)
+        try EpisodeRepository(context: context, pipeline: self)
+            .replaceDetectionResults(
+                episode, segments: committedSegments,
+                policyVersion: policy.policyVersion,
+                modelVersion: modelProbabilities == nil
+                    ? "model-none" : (adapter?.version ?? "model-unknown"),
+                buildIdentity: AppVersion.sourceHash,
+                releaseIdentity: modelReleaseIdentity)
+        completeDetectionPresentation(episode)
     }
 
     struct DetectionExecution: Sendable {
@@ -914,78 +853,30 @@ final class Pipeline {
         emitModelOnly: Bool,
         showTitle: String?
     ) async -> DetectionExecution {
-        let detectionTask = Task.detached(priority: .userInitiated) {
-            let ranOnMainThread = currentThreadIsMain()
-            let signals = AdDetector.signals(for: transcript)
-            let lexical = AdDetector.detect(transcript, signals: signals)
-            let result = AdEngine.detect(
-                transcript: transcript,
-                episodeDuration: episodeDuration,
-                lexical: lexical,
-                modelProbabilities: modelProbabilities,
-                policy: policy,
-                modelIsCalibrated: modelIsCalibrated,
-                emitModelOnly: emitModelOnly,
-                showTitle: showTitle,
-                signals: signals)
-            return DetectionExecution(result: result, ranOnMainThread: ranOnMainThread)
-        }
-        return await withTaskCancellationHandler {
-            await detectionTask.value
-        } onCancel: {
-            detectionTask.cancel()
-        }
+        let output = await PreparationStageServices.detect(DetectionStageInput(
+            transcript: transcript,
+            episodeDuration: episodeDuration,
+            modelProbabilities: modelProbabilities,
+            policy: policy,
+            modelIsCalibrated: modelIsCalibrated,
+            emitModelOnly: emitModelOnly,
+            showTitle: showTitle))
+        return DetectionExecution(
+            result: output.result, ranOnMainThread: output.ranOnMainThread)
     }
 
-    /// Synchronous shim because Foundation marks `Thread.isMainThread`
-    /// unavailable directly from async contexts.
-    private nonisolated static func currentThreadIsMain() -> Bool {
-        Thread.isMainThread
-    }
-
-    /// Imported policy files are user-provided runtime data and can be stale,
-    /// truncated, or otherwise invalid. Keep the store's normal precedence,
-    /// but recover to the shipped policy for this production path so a bad
-    /// import cannot suppress lexical detection. The shared store remains
-    /// strict for callers that need to report an invalid imported file; this
-    /// boundary is deliberately fail-open to the known-good bundle.
-    private func loadDetectionPolicy(for guid: String) async -> AdEnginePolicy? {
-        do {
-            return try await AdEnginePolicyStore.shared.load()
-        } catch {
-            logger.error(
-                "Imported ad engine policy unavailable for \(guid, privacy: .public): \(error.localizedDescription, privacy: .public); falling back to bundle")
-            do {
-                return try AdEnginePolicy.loadBundled()
-            } catch {
-                logger.error(
-                    "Bundled ad engine policy unavailable for \(guid, privacy: .public): \(error.localizedDescription, privacy: .public)")
-                return nil
-            }
-        }
-    }
-
-    private func finishDetection(for episode: Episode) {
-        episode.processing = .ready
-        // Reaching ready fulfils the durable request; leaving the marker set
-        // would make the queue drainer rediscover work that is already done.
-        episode.preparationRequestedAt = nil
-        // A run that reached the end clears any backoff an earlier attempt
-        // left behind, so a later unrelated failure starts from one attempt
-        // rather than inheriting a long wait.
-        episode.clearPreparationFailures()
-        Persistence.save(context, operation: "Save detected ad segments", pipeline: self)
+    private func completeDetectionPresentation(_ episode: Episode) {
         // Initial processing updates this stage immediately after the shared
         // helper returns; redetection has no outer stage wrapper, so complete
         // the progress object here as well. The assignment is idempotent for
         // the first-run path and keeps both paths observably equivalent.
-        mutate(episode.guid, immediate: true) {
+        mutate(episode.episodeID, immediate: true) {
             $0.analyze.phase = .done
             $0.analyze.fraction = 1
             $0.analyze.eta = nil
         }
         NotificationCenter.default.post(
-            name: .listenArcEpisodeSegmentsDidChange, object: episode.guid)
+            name: .listenArcEpisodeSegmentsDidChange, object: episode.episodeID)
     }
 
     /// Cancellation is ordinary runtime loss, not a failed preparation. It
@@ -999,33 +890,32 @@ final class Pipeline {
 
     enum PipelineError: LocalizedError {
         case missingAudio
+        case missingDetectionPolicy
+        case supersededGeneration
         var errorDescription: String? {
             switch self {
             case .missingAudio: return "The episode audio couldn't be found after downloading."
+            case .missingDetectionPolicy:
+                return "Ad analysis could not run because no valid engine policy is available."
+            case .supersededGeneration:
+                return "A newer preparation replaced this work."
             }
         }
     }
-}
 
-/// Thread-safe wrapper so progress callbacks (which arrive off the main actor)
-/// can share one estimator.
-final class RateBox: @unchecked Sendable {
-    private let lock = NSLock()
-    private var estimator: RateEstimator
-
-    init(seed: Double? = nil) {
-        estimator = RateEstimator(seed: seed)
+    private func requireCurrentGeneration(
+        _ generation: String, episode: Episode
+    ) throws {
+        guard isCurrentGeneration(
+            generation, episodeID: episode.episodeID) else {
+            throw PipelineError.supersededGeneration
+        }
     }
 
-    func tick(_ value: Double, remaining: Double) -> Double? {
-        lock.lock()
-        defer { lock.unlock() }
-        estimator.update(value)
-        return estimator.eta(remaining: remaining)
+    private func isCurrentGeneration(
+        _ generation: String, episodeID: String
+    ) -> Bool {
+        generations.accepts(generation, for: episodeID)
+            && episodesByGUID[episodeID]?.preparationGeneration == generation
     }
-}
-
-func transcriptSegments(_ episode: Episode) -> [TranscriptSegment] {
-    guard let data = episode.transcriptJSON else { return [] }
-    return (try? JSONDecoder().decode([TranscriptSegment].self, from: data)) ?? []
 }

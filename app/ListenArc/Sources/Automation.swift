@@ -1,6 +1,15 @@
 import Foundation
 import SwiftData
 
+/// One durable eligibility rule for manual, queue, latest-N, foreground, and
+/// background preparation. Adapters select candidates; they do not reinterpret
+/// processing or artifact state.
+enum PreparationEligibility {
+    static func allows(_ episode: Episode, now: Date = .now) -> Bool {
+        episode.needsPreparation(now: now)
+    }
+}
+
 enum PlayedRetention: String, CaseIterable, Sendable {
     static let defaultsKey = "playedRetention"
     case immediately
@@ -65,7 +74,7 @@ enum EpisodeAutomation {
 
     /// Remove local artifacts for played episodes whose retention window has
     /// elapsed. Annotations intentionally remain as durable ground truth.
-    static func cleanupPlayed(context: ModelContext, keeping currentGUID: String?,
+    static func cleanupPlayed(context: ModelContext, keeping currentEpisodeID: String?,
                               pipeline: Pipeline? = nil) {
         // Both passes below only ever act on an episode somebody has listened
         // to. Unstarted episodes are the bulk of a library and reading them
@@ -85,7 +94,7 @@ enum EpisodeAutomation {
             changed = true
         }
 
-        for episode in episodes where episode.guid != currentGUID &&
+        for episode in episodes where episode.episodeID != currentEpisodeID &&
             retentionLapsed(episode, now: now) {
             if let fileName = episode.localFileName {
                 let url = URL.documentsDirectory.appending(path: "audio/\(fileName)")
@@ -219,7 +228,7 @@ enum EpisodeAutomation {
             descriptor.fetchLimit = podcast.preparesLatestCount
             let latest = (try? context.fetch(descriptor)) ?? []
             var startedAny = false
-            for episode in latest where episode.needsPreparation() {
+            for episode in latest where PreparationEligibility.allows(episode) {
                 BackgroundWork.startPreparation(
                     episode, pipeline: pipeline, scheduleContinuation: false)
                 startedAny = true
@@ -265,7 +274,7 @@ enum EpisodeAutomation {
     /// runtime grant works on everything pending.
     static func preparePendingEpisodes(_ episodes: [Episode], pipeline: Pipeline) {
         var startedAny = false
-        for episode in episodes where episode.needsPreparation() {
+        for episode in episodes where PreparationEligibility.allows(episode) {
             BackgroundWork.startPreparation(
                 episode, pipeline: pipeline, scheduleContinuation: false)
             startedAny = true
@@ -278,7 +287,7 @@ enum EpisodeAutomation {
                                         pipeline: Pipeline?) -> Bool {
         guard app.autoPrepareQueuedEpisodes,
               let pipeline,
-              episode.needsPreparation() else { return false }
+              PreparationEligibility.allows(episode) else { return false }
         // G2 — whenever the app has runtime, it works on everything pending.
         // The common entry point gives this foreground-started preparation the
         // slot-0 drainer; explicit Prepare taps add slot 1 in `prepareNow`.

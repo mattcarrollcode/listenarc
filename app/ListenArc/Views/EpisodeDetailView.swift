@@ -8,15 +8,15 @@ struct EpisodeDetailView: View {
     @State private var showingTranscriptionConfirmation = false
     @State private var showingDownloadConfirmation = false
 
-    private var live: EpisodeProgress? { pipeline.progress(for: episode.guid) }
+    private var live: EpisodeProgress? { pipeline.progress(for: episode.episodeID) }
     private var isQueued: Bool { episode.addedToQueueAt != nil }
-    private var isReprocessing: Bool { pipeline.isRunning(episode.guid) }
+    private var isReprocessing: Bool { pipeline.isRunning(episode.episodeID) }
     private var transcriptionEstimate: String {
         Estimates.format(Estimates.transcriptionSeconds(audioDuration: episode.duration))
             ?? "a few minutes"
     }
     private var playbackWarning: String {
-        player.current?.guid == episode.guid ? " This will stop playback." : ""
+        player.current?.episodeID == episode.episodeID ? " This will stop playback." : ""
     }
 
     var body: some View {
@@ -131,7 +131,7 @@ struct EpisodeDetailView: View {
     }
 
     private func startReprocess(_ stage: ReprocessStage) {
-        if stage != .adDetection, player.current?.guid == episode.guid {
+        if stage != .adDetection, player.current?.episodeID == episode.episodeID {
             player.stop()
         }
         pipeline.reprocess(episode, from: stage)

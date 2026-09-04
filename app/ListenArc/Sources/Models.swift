@@ -18,95 +18,11 @@ enum ProcessingState: Int, Codable, Sendable {
 enum SegmentSource: Int, Codable, Sendable { case detector = 0, user, model = 2 }
 enum UserOverride: Int, Codable, Sendable { case none = 0, notAnAd, adjusted }
 
-enum AdModelSettings {
-    static let skipModelBlocksKey = "skipModelBlocks"
-    private static let skipModelBlocksStore = LockedPreference<Bool>(
-        boolKey: skipModelBlocksKey)
-
-    /// Must run before anything reads the key — `LockedPreference` snapshots it
-    /// once, and `AppModel` mirrors that snapshot for SwiftUI to observe.
-    static func registerDefaults(_ defaults: UserDefaults = .standard) {
-        defaults.register(defaults: [skipModelBlocksKey: true])
-    }
-
-    static var skipModelBlocks: Bool {
-        get { skipModelBlocksStore.value }
-        set { skipModelBlocksStore.value = newValue }
-    }
-}
-
-enum AppDefaults {
-    static let autoPrepareQueuedEpisodesKey = "autoPrepareQueuedEpisodes"
-    static let prepareOnlyWhileChargingKey = "prepareOnlyWhileCharging"
-    static let transcriptChapterIndexExpandedKey = "transcriptChapterIndexExpanded"
-    static let addToQueueTopKey = "addToQueueTop"
-
-    /// Register the product defaults before any model or view reads them.
-    ///
-    /// Queue preparation defaults on because the queue promises preparation.
-    /// The charging requirement defaults *off*: it maps to
-    /// `BGProcessingTaskRequest.requiresExternalPower`, and iOS already runs
-    /// these tasks only when the device is idle and has power to spare.
-    /// Requiring external power on top of that meant a person who never plugs
-    /// in overnight got no background preparation at all — the queue simply
-    /// never advanced until they opened the app. The setting stays for people
-    /// who do want to hold bulk work back to charging time.
-    static func register(_ defaults: UserDefaults = .standard) {
-        AdModelSettings.registerDefaults(defaults)
-        defaults.register(defaults: [
-            autoPrepareQueuedEpisodesKey: true,
-            prepareOnlyWhileChargingKey: false,
-            // Newly queued episodes go to the top. The queue is a "play this
-            // next" list far more often than a backlog, and an episode added
-            // to the bottom of a long queue is one the person will not reach
-            // for days. The setting exists for people who use it the other way.
-            addToQueueTopKey: true
-        ])
-    }
-}
-
-/// `activeAdSegments` is read while constructing transcript snapshots and on
-/// playback paths. Keep the preference lookup out of those per-segment loops.
-final class LockedPreference<Value>: @unchecked Sendable {
-    private let key: String
-    private let lock = NSLock()
-    private let save: @Sendable (Value, UserDefaults, String) -> Void
-    private var cachedValue: Value
-
-    init(key: String,
-         load: @Sendable (UserDefaults, String) -> Value,
-         save: @escaping @Sendable (Value, UserDefaults, String) -> Void) {
-        self.key = key
-        self.save = save
-        cachedValue = load(.standard, key)
-    }
-
-    var value: Value {
-        get {
-            lock.lock()
-            defer { lock.unlock() }
-            return cachedValue
-        }
-        set {
-            lock.lock()
-            cachedValue = newValue
-            lock.unlock()
-            save(newValue, .standard, key)
-        }
-    }
-}
-
-extension LockedPreference where Value == Bool {
-    convenience init(boolKey key: String) {
-        self.init(
-            key: key,
-            load: { $0.bool(forKey: $1) },
-            save: { $1.set($0, forKey: $2) })
-    }
-}
-
 @Model final class Podcast {
     @Attribute(.unique) var feedURL: String
+    /// Stable across publisher feed-URL changes. Optional for lightweight
+    /// migration; `LibraryMigration` backfills old stores before work starts.
+    var stableID: String?
     var title: String
     var author: String
     var artworkURL: String?
@@ -123,12 +39,16 @@ extension LockedPreference where Value == Bool {
     // libraries created before per-podcast automation existed.
     var autoQueueNewEpisodes: Bool?
     var autoPrepareEpisodeCount: Int?
+    /// Explicit BCP-47 transcription language. Nil means the device locale
+    /// with the existing English fallback.
+    var transcriptLanguageCode: String?
     @Relationship(deleteRule: .cascade, inverse: \Episode.podcast)
     var episodes: [Episode] = []
 
     init(feedURL: String, title: String, author: String = "",
          artworkURL: String? = nil, summary: String = "") {
         self.feedURL = feedURL
+        self.stableID = UUID().uuidString
         self.title = title
         self.author = author
         self.artworkURL = artworkURL
@@ -140,14 +60,31 @@ extension LockedPreference where Value == Bool {
         self.autoDownload = false
         self.autoQueueNewEpisodes = nil
         self.autoPrepareEpisodeCount = nil
+        self.transcriptLanguageCode = nil
     }
 
     var queuesNewEpisodes: Bool { autoQueueNewEpisodes ?? false }
     var preparesLatestCount: Int { max(0, autoPrepareEpisodeCount ?? 0) }
+    var podcastID: String { stableID ?? feedURL }
+
+    @discardableResult
+    func ensureStableID() -> String {
+        if let stableID, !stableID.isEmpty { return stableID }
+        let value = UUID().uuidString
+        stableID = value
+        return value
+    }
 }
 
 @Model final class Episode {
-    @Attribute(.unique) var guid: String
+    /// Publisher GUID retained verbatim for RSS interoperability. It is only
+    /// unique within a podcast, not across the library.
+    var guid: String
+    /// Internal identity for jobs, queue exclusions, notifications, and new
+    /// audio filenames. Optional only to migrate pre-identity stores.
+    var internalID: String?
+    /// Durable feed-scoped deduplication key (`podcast stable ID + GUID`).
+    var publisherIdentity: String?
     var title: String
     var subtitle: String
     var pubDate: Date
@@ -156,6 +93,15 @@ extension LockedPreference where Value == Bool {
     // Optional so adding this RSS hint remains a lightweight migration for
     // libraries created before the field existed.
     var enclosureLength: Int64?
+    /// New publisher enclosure held for an explicit download reprocess while
+    /// the current audio/transcript remain internally consistent.
+    var replacementEnclosureURL: String?
+    /// Enclosure represented by `localFileName`; lets feed refresh adopt a new
+    /// remote URL without pairing an old transcript with different audio.
+    var downloadedEnclosureURL: String?
+    /// True after AVFoundation measured the actual asset duration. Feed hints
+    /// must never overwrite it.
+    var assetDurationMeasured: Bool?
     var localFileName: String?
     var playPosition: Double
     var isPlayed: Bool
@@ -172,7 +118,20 @@ extension LockedPreference where Value == Bool {
     // present, is complete; a non-nil value makes it explicitly resumable.
     var transcriptCompleteThrough: Double?
     var preparationRequestedAt: Date?
+    /// Rejects callbacks from a superseded preparation run.
+    var preparationGeneration: String?
     var transcriptJSON: Data?
+    var transcriptRevision: String?
+    var analysisRevision: String?
+    var analysisTranscriptRevision: String?
+    var analysisPolicyVersion: String?
+    var analysisModelVersion: String?
+    var analysisAssetIdentity: String?
+    var analysisBuildIdentity: String?
+    /// Content hash of the bound model/config/tokenizer/policy release.
+    var analysisReleaseIdentity: String?
+    var analysisGeneratedAt: Date?
+    var chapterInputRevision: String?
     var podcast: Podcast?
 
     @Relationship(deleteRule: .cascade, inverse: \AdSegment.episode)
@@ -197,7 +156,7 @@ extension LockedPreference where Value == Bool {
     }
     var verifiedLocalURL: URL? {
         guard let localURL,
-              FileManager.default.fileExists(atPath: localURL.path) else { return nil }
+              DownloadStore.isValidCachedFile(localURL) else { return nil }
         return localURL
     }
     var isDownloaded: Bool { localFileName != nil }
@@ -215,18 +174,73 @@ extension LockedPreference where Value == Bool {
     init(guid: String, title: String, subtitle: String = "", pubDate: Date,
          duration: Double, enclosureURL: String, enclosureLength: Int64 = 0) {
         self.guid = guid
+        self.internalID = nil
+        self.publisherIdentity = nil
         self.title = title
         self.subtitle = subtitle
         self.pubDate = pubDate
         self.duration = duration
         self.enclosureURL = enclosureURL
         self.enclosureLength = enclosureLength
+        self.replacementEnclosureURL = nil
+        self.downloadedEnclosureURL = nil
+        self.assetDurationMeasured = nil
         self.playPosition = 0
         self.isPlayed = false
         self.playedAt = nil
         self.processingRaw = ProcessingState.none.rawValue
         self.transcriptCompleteThrough = nil
         self.preparationRequestedAt = nil
+        self.preparationGeneration = nil
+        self.transcriptRevision = nil
+        self.analysisRevision = nil
+        self.analysisTranscriptRevision = nil
+        self.analysisPolicyVersion = nil
+        self.analysisModelVersion = nil
+        self.analysisAssetIdentity = nil
+        self.analysisBuildIdentity = nil
+        self.analysisReleaseIdentity = nil
+        self.analysisGeneratedAt = nil
+        self.chapterInputRevision = nil
+    }
+
+    /// Compatibility fallback keeps un-migrated standalone/test rows usable;
+    /// subscribed episodes are assigned a UUID before they are committed.
+    var episodeID: String { internalID ?? guid }
+
+    @discardableResult
+    func ensureIdentity(podcast: Podcast? = nil) -> String {
+        if internalID?.isEmpty != false { internalID = UUID().uuidString }
+        if let podcast = podcast ?? self.podcast {
+            publisherIdentity = Self.publisherKey(
+                podcastID: podcast.ensureStableID(), guid: guid)
+        }
+        return internalID ?? guid
+    }
+
+    static func publisherKey(podcastID: String, guid: String) -> String {
+        "\(podcastID)\u{1f}\(guid)"
+    }
+
+    var artifactState: EpisodeArtifactState {
+        EpisodeArtifactState(
+            hasAudio: localFileName != nil,
+            transcriptComplete: transcriptJSON?.isEmpty == false
+                && transcriptCompleteThrough == nil,
+            transcriptRevision: transcriptRevision,
+            analysisRevision: analysisRevision,
+            analysisTranscriptRevision: analysisTranscriptRevision,
+            analysisAssetIdentity: analysisAssetIdentity,
+            currentAssetIdentity: currentAssetIdentity,
+            chapterInputRevision: chapterInputRevision,
+            preparationRequested: preparationRequestedAt != nil)
+    }
+
+    var currentAssetIdentity: String {
+        if let localFileName {
+            return "file:\(localFileName):\(downloadedEnclosureURL ?? enclosureURL)"
+        }
+        return "remote:\(enclosureURL)"
     }
 
     /// A durable played flag wins once it has been set. The position fallback
@@ -282,6 +296,28 @@ extension LockedPreference where Value == Bool {
     func recordPreparationFailure(now: Date = .now) {
         lastFailedAt = now
         preparationFailureCount = (preparationFailureCount ?? 0) + 1
+    }
+}
+
+struct EpisodeArtifactState: Equatable, Sendable {
+    let hasAudio: Bool
+    let transcriptComplete: Bool
+    let transcriptRevision: String?
+    let analysisRevision: String?
+    let analysisTranscriptRevision: String?
+    let analysisAssetIdentity: String?
+    let currentAssetIdentity: String
+    let chapterInputRevision: String?
+    let preparationRequested: Bool
+
+    var analysisIsCurrent: Bool {
+        transcriptComplete && analysisRevision != nil
+            && analysisTranscriptRevision == transcriptRevision
+            && analysisAssetIdentity == currentAssetIdentity
+    }
+
+    var chaptersAreCurrent: Bool {
+        analysisIsCurrent && chapterInputRevision == analysisRevision
     }
 }
 

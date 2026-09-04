@@ -109,7 +109,7 @@ final class AdFusionTests: XCTestCase {
         XCTAssertEqual(predictions[1]["source"] as? String, "model")
     }
 
-    func testReprocessingDeletesModelRowsBeforeTheNewPass() throws {
+    func testReprocessingKeepsLastDurableRowsUntilReplacementCommits() throws {
         let configuration = ModelConfiguration(isStoredInMemoryOnly: true)
         let container = try ModelContainer(
             for: Schema([
@@ -130,10 +130,11 @@ final class AdFusionTests: XCTestCase {
         context.insert(stale)
         try context.save()
 
-        Pipeline(context: context).reprocess(episode, from: .adDetection)
+        let pipeline = Pipeline(context: context)
+        pipeline.reprocess(episode, from: .adDetection)
 
         let rows = try context.fetch(FetchDescriptor<AdSegment>())
-        XCTAssertEqual(rows.filter { $0.source == .model }.count, 0)
+        XCTAssertEqual(rows.filter { $0.source == .model }.count, 1)
     }
 
     private func makeEpisode() -> Episode {

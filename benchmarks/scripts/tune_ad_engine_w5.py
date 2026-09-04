@@ -21,6 +21,7 @@ import argparse
 import copy
 import json
 import math
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -45,7 +46,7 @@ from replay_ad_engine import (  # noqa: E402
     load_dev_inputs,
     novel_recall,
 )
-from run_ad_engine_w7 import DEFAULT_EXPECTED_GOLD, SWIFT_SOURCES  # noqa: E402
+from run_ad_engine_w7 import DEFAULT_EXPECTED_GOLD, _compile_engine  # noqa: E402
 
 
 CONTENT_FLOOR = 0.9959
@@ -54,11 +55,8 @@ SHORT_BANDS = ("under60s", "60to120s")
 
 
 def _compile(root: Path, executable: Path, module_cache: Path) -> None:
-    command = [
-        "swiftc", "-O", "-module-cache-path", str(module_cache),
-        *(str(path) for path in SWIFT_SOURCES), "-o", str(executable),
-    ]
-    subprocess.run(command, cwd=root, check=True)
+    built = _compile_engine(root, module_cache.parent / "swiftpm")
+    shutil.copyfile(built, executable)
 
 
 def _write_policy(base: Mapping[str, Any], path: Path, changes: Mapping[str, Any]) -> None:

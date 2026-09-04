@@ -173,7 +173,12 @@ struct PodcastSearchList: View {
         var feed = parsed
         if feed.title.isEmpty { feed.title = result.title }
         if feed.author.isEmpty { feed.author = result.author }
-        addPodcast(feed: result.feedURL, parsed: feed, context: context,
-                   artworkFallback: result.artworkURL, app: app, pipeline: pipeline)
+        do {
+            try addPodcast(feed: result.feedURL, parsed: feed, context: context,
+                           artworkFallback: result.artworkURL, app: app,
+                           pipeline: pipeline)
+        } catch {
+            errorMessage = "The podcast couldn't be saved. \(error.localizedDescription)"
+        }
     }
 }

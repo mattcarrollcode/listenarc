@@ -1,7 +1,4 @@
 import Foundation
-import AVFoundation
-import MediaPlayer
-import UIKit
 import Observation
 import SwiftData
 
@@ -12,386 +9,188 @@ extension Notification.Name {
         "ListenArc.EpisodeChaptersDidChange")
 }
 
-/// Playback plus the skip logic.
-///
-/// Skipping is deliberately conservative: we only jump a segment when the
-/// playhead enters it, we never skip a segment shorter than `minSkip`, and
-/// every skip is undoable. Skipping real content is far worse than playing an
-/// ad (plans/PLAN.md §3).
+/// Coordinates playback policy. Framework transport, storage, queue lookup,
+/// skip decisions, and MediaPlayer publication live behind focused boundaries
+/// so their behavior can be tested without a network or audio device.
 @MainActor
 @Observable
 final class PlayerService: NSObject {
-    struct SkipEvent: Identifiable, Equatable {
-        let id = UUID()
-        let from: Double
-        let to: Double
-        var duration: Double { to - from }
-    }
-
-    struct PlaybackSegment: Equatable {
-        let start: Double
-        let end: Double
-
-        var duration: Double { end - start }
-    }
+    typealias SkipEvent = PlaybackSkipPolicy.Event
+    typealias PlaybackSegment = PlaybackSkipPolicy.Segment
 
     private(set) var current: Episode?
-    private(set) var isPlaying = false
     private(set) var time: Double = 0
     private(set) var duration: Double = 0
     private(set) var lastSkip: SkipEvent?
+    private(set) var transportState = PlaybackTransportState()
 
-    var rate: Double = 1.0 {
+    var isPlaying: Bool { transportState.isPlaying }
+    var playbackRequested: Bool { transportState.playbackRequested }
+    var playbackError: String? { transportState.error }
+    var isBuffering: Bool { transportState.isBuffering }
+
+    var rate: Double = 1 {
         didSet {
             UserDefaults.standard.set(rate, forKey: "defaultRate")
-            if isPlaying { player?.rate = Float(rate) }
+            if isPlaying { transport.setRate(Self.validRate(rate)) }
         }
     }
     var skipAdsEnabled: Bool = true {
         didSet { UserDefaults.standard.set(skipAdsEnabled, forKey: "skipAds") }
     }
 
-    private var player: AVPlayer?
-    private var observer: Any?
-    private var endObserverItem: AVPlayerItem?
-    private var endObserverGeneration = 0
-    private var artworkTask: Task<Void, Never>?
-    private var nowPlayingArtwork: MPMediaItemArtwork?
+    private let transport: PlaybackTransporting
+    private let publisher: PlaybackPublishing
+    private let positionPersistence: PlaybackPositionPersistence
+    private let queueStore: PlaybackQueueStore
+    private var eventGate = PlaybackEventGate()
+    private var interruptionPolicy = PlaybackInterruptionPolicy()
     private var playbackSegments: [PlaybackSegment] = []
     private var skipSuppressedUntil: Double = -1
     private var skipToastTask: Task<Void, Never>?
-    private var durationTask: Task<Void, Never>?
-    private var modelContext: ModelContext?
-    private var playbackGeneration = 0
     private var isAdvancing = false
-    private var wasPlayingBeforeInterruption = false
 
-    /// The decoded asset's real duration, once known.
-    ///
-    /// `Episode.duration` comes from the feed's `itunes:duration`, which
-    /// dynamic ad insertion makes wrong by construction: the file we downloaded
-    /// has ads stitched into it and is therefore longer than the publisher
-    /// declared. Trusting the feed value made the playhead freeze at the
-    /// declared end and — far worse — silently discarded every ad detected
-    /// past it, which is why post-rolls were never skipped. The asset is the
-    /// only authority; the feed value is a placeholder for display until this
-    /// resolves.
+    /// Feed duration is provisional. This value exists only after AVFoundation
+    /// measures the selected asset and is the sole clamping/timestamp authority.
     private var assetDuration: Double?
 
-    /// Position is written to SwiftData on a timer, not on every tick.
-    /// `tick` runs four times a second and each write invalidates the @Query
-    /// behind the library grid, which is what made scrolling choppy.
-    private var lastPositionWrite: Date = .distantPast
-    private static let positionWriteInterval: TimeInterval = 5
-
-    /// Holds the periodic-time-observer registration so it can be undone from
-    /// `deinit`, which is nonisolated and therefore cannot touch main-actor
-    /// state. AVPlayer raises if it is deallocated while an observer is still
-    /// registered, so this cannot rely on `load` being called again to clean up.
-    private final class ObserverBox: @unchecked Sendable {
-        private let lock = NSLock()
-        private var player: AVPlayer?
-        private var token: Any?
-
-        func store(player: AVPlayer, token: Any) {
-            lock.lock()
-            let oldPlayer = self.player
-            let oldToken = self.token
-            self.player = player
-            self.token = token
-            lock.unlock()
-
-            if let oldToken, let oldPlayer { oldPlayer.removeTimeObserver(oldToken) }
-        }
-
-        func cancel() {
-            lock.lock()
-            let player = self.player
-            let token = self.token
-            self.token = nil
-            self.player = nil
-            lock.unlock()
-
-            if let token, let player { player.removeTimeObserver(token) }
-        }
-    }
-
-    private let observerBox = ObserverBox()
-
-    deinit {
-        observerBox.cancel()
-        NotificationCenter.default.removeObserver(self)
-    }
-
     override init() {
+        transport = AVPlayerTransport()
+        publisher = SystemPlaybackPublisher()
+        positionPersistence = PlaybackPositionPersistence()
+        queueStore = PlaybackQueueStore()
         super.init()
-        let defaults = UserDefaults.standard
-        rate = Self.validRate(defaults.object(forKey: "defaultRate") as? Double ?? 1.0)
-        skipAdsEnabled = defaults.object(forKey: "skipAds") as? Bool ?? true
-        configureSession()
-        configureRemoteCommands()
+        finishInitialization()
     }
 
-    /// Sets the category only. Activating the session here would seize audio
-    /// from whatever else is playing the moment the app is opened, even though
-    /// we have nothing to play yet — activation belongs in `play()`.
-    private func configureSession() {
-        try? AVAudioSession.sharedInstance()
-            .setCategory(.playback, mode: .spokenAudio)
-        NotificationCenter.default.addObserver(
-            self, selector: #selector(handleInterruption),
-            name: AVAudioSession.interruptionNotification, object: nil)
+    init(
+        transport: PlaybackTransporting,
+        publisher: PlaybackPublishing,
+        positionPersistence: PlaybackPositionPersistence = PlaybackPositionPersistence(),
+        queueStore: PlaybackQueueStore = PlaybackQueueStore()
+    ) {
+        self.transport = transport
+        self.publisher = publisher
+        self.positionPersistence = positionPersistence
+        self.queueStore = queueStore
+        super.init()
+        finishInitialization()
+    }
+
+    deinit { NotificationCenter.default.removeObserver(self) }
+
+    private func finishInitialization() {
+        let defaults = UserDefaults.standard
+        rate = Self.validRate(defaults.object(forKey: "defaultRate") as? Double ?? 1)
+        skipAdsEnabled = defaults.object(forKey: "skipAds") as? Bool ?? true
+
+        transport.eventHandler = { [weak self] event in self?.handle(event) }
+        publisher.installRemoteCommands(PlaybackRemoteCommands(
+            play: { [weak self] in self?.play() },
+            pause: { [weak self] in self?.pause() },
+            skipForward: { [weak self] in self?.skip(30) },
+            skipBackward: { [weak self] in self?.skip(-15) },
+            next: { [weak self] in self?.skipToNextInQueue() }))
+
         NotificationCenter.default.addObserver(
             self, selector: #selector(handleSegmentsChanged),
             name: .listenArcEpisodeSegmentsDidChange, object: nil)
     }
 
-    @objc private nonisolated func handleInterruption(_ note: Notification) {
-        guard let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
-              let type = AVAudioSession.InterruptionType(rawValue: raw) else { return }
-        let shouldResume = (note.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt)
-            .map(AVAudioSession.InterruptionOptions.init(rawValue:))?
-            .contains(.shouldResume) == true
-        Task { @MainActor in
-            switch type {
-            case .began:
-                // A call or another app took over. Reflect that rather than
-                // showing a playing state that isn't true.
-                self.wasPlayingBeforeInterruption = self.isPlaying
-                self.pause()
-            case .ended:
-                if self.wasPlayingBeforeInterruption,
-                   shouldResume {
-                    self.play()
-                }
-                self.wasPlayingBeforeInterruption = false
-            @unknown default:
-                break
-            }
-        }
-    }
-
     @objc private nonisolated func handleSegmentsChanged(_ note: Notification) {
-        guard let guid = note.object as? String else { return }
+        guard let episodeID = note.object as? String else { return }
         Task { @MainActor [weak self] in
-            guard let self, self.current?.guid == guid else { return }
+            guard let self, self.current?.episodeID == episodeID else { return }
             self.refreshSegments()
         }
     }
 
-    @objc private nonisolated func handleItemDidEnd(_ note: Notification) {
-        let itemID = (note.object as? AVPlayerItem).map { ObjectIdentifier($0) }
-        Task { @MainActor [weak self] in
-            self?.finishAndAdvance(forItemID: itemID)
-        }
-    }
-
-    /// Attach the context used for durable playback checkpoints and measured
-    /// asset durations. The player is created before SwiftUI supplies the
-    /// model environment, so this is intentionally a separate one-time hook.
+    /// SwiftUI supplies its model environment after constructing the player.
     func attach(modelContext: ModelContext) {
-        self.modelContext = modelContext
+        positionPersistence.attach(modelContext: modelContext)
+        queueStore.attach(modelContext: modelContext)
+        updateNextTrackCommand()
     }
 
     @discardableResult
     func load(_ episode: Episode, autoplay: Bool = true) -> Bool {
-        let source: URL?
-        if let local = episode.verifiedLocalURL { source = local }
-        else { source = URL(string: episode.enclosureURL) }
+        let source = episode.verifiedLocalURL ?? URL(string: episode.enclosureURL)
         guard let url = source, Self.isPlayableURL(url) else { return false }
 
         persistPosition(force: true)
-        player?.pause()
-        observerBox.cancel()
-        observer = nil
-        artworkTask?.cancel()
-        durationTask?.cancel()
+        transport.stop()
         skipToastTask?.cancel()
-        nowPlayingArtwork = nil
+        publisher.clear()
+        let generation = eventGate.advance()
+        transportState.reset()
+        interruptionPolicy.reset()
         lastSkip = nil
         assetDuration = nil
-        lastPositionWrite = .distantPast
-        NotificationCenter.default.removeObserver(
-            self, name: AVPlayerItem.didPlayToEndTimeNotification,
-            object: endObserverItem)
-        endObserverItem = nil
-        playbackGeneration &+= 1
-        isPlaying = false
-        wasPlayingBeforeInterruption = false
-        playbackSegments = []
-        MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
-        deactivateSession()
+        positionPersistence.resetInterval()
 
-        playbackSegments = Self.validPlaybackSegments(episode.activeAdSegments)
-        let asset = AVURLAsset(url: url)
-        let item = AVPlayerItem(asset: asset)
-        let player = AVPlayer(playerItem: item)
-        player.automaticallyWaitsToMinimizeStalling = true
-        player.actionAtItemEnd = .pause
-        self.player = player
-        self.current = episode
-        self.duration = Self.validDuration(episode.duration)
-        // The feed duration is only a display placeholder. Do not use it to
-        // clamp a resume position or an ad segment before the asset resolves.
-        let initialPosition = episode.isPlayed &&
-            episode.playPosition >= Episode.restartFraction * max(episode.duration, 1)
-            ? 0
-            : episode.playPosition
-        self.time = Self.validTime(initialPosition, duration: nil)
-        self.skipSuppressedUntil = -1
+        current = episode
+        duration = Self.validDuration(episode.duration)
+        time = PlaybackPositionPolicy.resumePosition(
+            savedPosition: episode.playPosition,
+            feedDuration: episode.duration,
+            isPlayed: episode.isPlayed)
+        skipSuppressedUntil = -1
+        refreshSegments()
 
-        NotificationCenter.default.addObserver(
-            self, selector: #selector(handleItemDidEnd),
-            name: AVPlayerItem.didPlayToEndTimeNotification, object: item)
-        endObserverItem = item
-        endObserverGeneration = playbackGeneration
-
-        if self.time > 1 {
-            player.seek(to: CMTime(seconds: self.time, preferredTimescale: 600))
-        }
-
-        // Ask the asset what it actually is. Until this lands, `duration` is
-        // only the feed's claim and must not be used to clamp anything.
-        let guid = episode.guid
-        let generation = playbackGeneration
-        durationTask = Task { [weak self] in
-            guard let seconds = try? await asset.load(.duration).seconds,
-                  seconds.isFinite, seconds > 0 else { return }
-            await MainActor.run { [weak self] in
-                guard let self, self.playbackGeneration == generation,
-                      self.current?.guid == guid else { return }
-                self.adoptAssetDuration(seconds)
-            }
-        }
-        let token = player.addPeriodicTimeObserver(
-            forInterval: CMTime(seconds: 0.25, preferredTimescale: 600), queue: .main
-        ) { [weak self] t in
-            Task { @MainActor [weak self] in
-                guard let self, self.playbackGeneration == generation else { return }
-                self.tick(t.seconds)
-            }
-        }
-        observer = token
-        observerBox.store(player: player, token: token)
+        transport.load(url: url, initialTime: time, generation: generation)
         if autoplay { play() }
-        updateNowPlaying()
+        publishNowPlaying()
         updateNextTrackCommand()
-        loadNowPlayingArtwork(for: episode)
         return true
     }
 
-    /// The measured duration wins over the feed's, and is written back so the
-    /// rest of the app stops repeating the publisher's wrong number.
-    private func adoptAssetDuration(_ seconds: Double) {
-        guard seconds.isFinite, seconds > 0 else { return }
-        assetDuration = seconds
-        duration = seconds
-        if let episode = current {
-            if abs(episode.duration - seconds) > 1 { episode.duration = seconds }
-            let safeTime = Self.validTime(time, duration: seconds)
-            if safeTime != time {
-                time = safeTime
-                player?.seek(to: CMTime(seconds: safeTime, preferredTimescale: 600))
-            }
-        }
-        persistPosition(force: true)
-        // Segments were never clamped, but a stale list may predate detection.
-        refreshSegments()
-        updateNowPlaying()
-    }
-
-    /// Re-read the episode's ad segments.
-    ///
-    /// `load` snapshots them because `tick` runs four times a second and must
-    /// not walk SwiftData relationships that often. The snapshot has to be
-    /// refreshed whenever the segments change — after the user annotates one,
-    /// after they reject one, and after detection finishes — otherwise the
-    /// player keeps skipping by a stale list and user annotations do nothing.
-    func refreshSegments() {
-        guard let episode = current else { return }
-        playbackSegments = Self.validPlaybackSegments(episode.activeAdSegments)
-    }
-
-    /// Tear everything down and give the audio session back.
     func stop() {
         persistPosition(force: true)
-        player?.pause()
-        isPlaying = false
-        wasPlayingBeforeInterruption = false
-        playbackGeneration &+= 1
-        NotificationCenter.default.removeObserver(
-            self, name: AVPlayerItem.didPlayToEndTimeNotification,
-            object: endObserverItem)
-        endObserverItem = nil
-        endObserverGeneration = 0
-        observerBox.cancel()
-        observer = nil
-        artworkTask?.cancel()
-        durationTask?.cancel()
+        _ = eventGate.advance()
+        transport.stop()
+        transportState.reset()
+        interruptionPolicy.reset()
         skipToastTask?.cancel()
-        player = nil
         current = nil
         lastSkip = nil
         playbackSegments = []
         assetDuration = nil
         time = 0
         duration = 0
-        MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
-        updateNextTrackCommand()
-        deactivateSession()
-    }
-
-    @discardableResult
-    private func activateSession() -> Bool {
-        do {
-            try AVAudioSession.sharedInstance().setActive(true)
-            return true
-        } catch {
-            NSLog("ListenArc: could not activate the audio session: %@", error.localizedDescription)
-            return false
-        }
-    }
-
-    private func deactivateSession() {
-        // `notifyOthersOnDeactivation` is what lets the music we interrupted
-        // resume instead of staying ducked.
-        try? AVAudioSession.sharedInstance()
-            .setActive(false, options: .notifyOthersOnDeactivation)
+        publisher.clear()
+        publisher.setNextEnabled(false)
     }
 
     func play() {
-        guard let player else { return }
-        guard activateSession() else { return }
+        guard current != nil else { return }
         refreshSegments()
         let safeRate = Self.validRate(rate)
         if safeRate != rate { rate = safeRate }
-        // Set the default before starting. Setting the live rate while an
-        // item is still loading is an unnecessary startup race.
-        player.defaultRate = Float(safeRate)
-        player.play()
-        isPlaying = true
-        updateNowPlaying()
+        transportState.requestPlay()
+        transport.play(rate: safeRate)
+        publishNowPlaying()
     }
 
     func pause() {
-        player?.pause()
-        isPlaying = false
+        transport.pause()
+        transportState.requestPause()
         persistPosition(force: true)
-        updateNowPlaying()
+        publishNowPlaying()
     }
 
-    func toggle() { isPlaying ? pause() : play() }
+    func toggle() { playbackRequested ? pause() : play() }
 
+    /// Seeking never changes playback intent. This is especially important for
+    /// lock-screen scrubbing while paused: AVPlayer must remain paused.
     func seek(to seconds: Double, suppressSkippingUntil suppressionBoundary: Double? = nil) {
-        guard let player else { return }
-        guard seconds.isFinite else { return }
-        let upperBound = assetDuration ?? .infinity
-        let clamped = max(0, min(seconds, upperBound))
-        // A deliberate seek into an ad shouldn't immediately bounce back out.
+        guard current != nil, seconds.isFinite else { return }
+        let clamped = PlaybackPositionPolicy.validTime(
+            max(0, seconds), measuredDuration: assetDuration)
         skipSuppressedUntil = suppressionBoundary ?? (clamped + 1)
-        player.seek(to: CMTime(seconds: clamped, preferredTimescale: 600))
+        transport.seek(to: clamped)
         time = clamped
         persistPosition(force: true)
+        publishNowPlaying()
     }
 
     func skip(_ delta: Double) { seek(to: time + delta) }
@@ -404,30 +203,80 @@ final class PlayerService: NSObject {
 
     func dismissSkipToast() { lastSkip = nil }
 
+    func refreshSegments() {
+        guard let episode = current else { return }
+        playbackSegments = PlaybackSkipPolicy.validSegments(episode.activeAdSegments)
+    }
+
+    private func handle(_ event: PlaybackTransportEvent) {
+        guard eventGate.accepts(event.generation) else { return }
+
+        switch event {
+        case let .state(_, observation):
+            transportState.observe(observation)
+            publishNowPlaying()
+        case let .failure(_, message):
+            transportState.fail(message)
+            publishNowPlaying()
+        case let .position(_, seconds):
+            tick(seconds)
+        case let .duration(_, seconds):
+            if assetDuration == nil || abs((assetDuration ?? 0) - seconds) > 0.001 {
+                adoptAssetDuration(seconds)
+            }
+        case .ended:
+            finishAndAdvance()
+        case .interruptionBegan:
+            interruptionPolicy.began(playbackRequested: playbackRequested)
+            pause()
+        case let .interruptionEnded(_, shouldResume):
+            if interruptionPolicy.ended(systemAllowsResume: shouldResume) { play() }
+        case .oldOutputUnavailable:
+            pause()
+        }
+    }
+
+    private func adoptAssetDuration(_ seconds: Double) {
+        guard seconds.isFinite, seconds > 0 else { return }
+        assetDuration = seconds
+        duration = seconds
+        if let episode = current {
+            if abs(episode.duration - seconds) > 1 { episode.duration = seconds }
+            episode.assetDurationMeasured = true
+            let safeTime = PlaybackPositionPolicy.validTime(
+                time, measuredDuration: seconds)
+            if safeTime != time {
+                time = safeTime
+                transport.seek(to: safeTime)
+            }
+        }
+        persistPosition(force: true)
+        refreshSegments()
+        publishNowPlaying()
+    }
+
     private func tick(_ seconds: Double) {
         guard seconds.isFinite else { return }
-        if assetDuration == nil,
-           let d = player?.currentItem?.duration.seconds,
-           d.isFinite, d > 0 {
-            adoptAssetDuration(d)
-        }
-        let safeTime = Self.validTime(seconds, duration: assetDuration)
+        let safeTime = PlaybackPositionPolicy.validTime(
+            seconds, measuredDuration: assetDuration)
         time = safeTime
         persistPosition()
+
         if isPlaying, let assetDuration,
            safeTime >= assetDuration - 0.25 {
             finishAndAdvance()
             return
         }
-        guard skipAdsEnabled, current != nil else { return }
-        guard let target = Self.skipTarget(
-            at: safeTime,
-            segments: playbackSegments,
-            suppressedUntil: skipSuppressedUntil) else { return }
+
+        guard skipAdsEnabled, current != nil,
+              let target = PlaybackSkipPolicy.target(
+                at: safeTime,
+                segments: playbackSegments,
+                suppressedUntil: skipSuppressedUntil) else { return }
 
         let event = SkipEvent(from: safeTime, to: target)
         skipSuppressedUntil = target
-        player?.seek(to: CMTime(seconds: target, preferredTimescale: 600))
+        transport.seek(to: target)
         time = target
         persistPosition(force: true)
         if target >= (assetDuration ?? .infinity) - 0.5 {
@@ -437,70 +286,44 @@ final class PlayerService: NSObject {
         }
     }
 
-    private func finishAndAdvance(forItemID expectedItemID: ObjectIdentifier? = nil) {
-        guard !isAdvancing else { return }
-        if let expectedItemID {
-            guard let endObserverItem,
-                  ObjectIdentifier(endObserverItem) == expectedItemID,
-                  endObserverItem === player?.currentItem,
-                  endObserverGeneration == playbackGeneration else { return }
-        }
-        guard let finished = current else { return }
-
+    private func finishAndAdvance() {
+        guard !isAdvancing, let finished = current else { return }
         isAdvancing = true
         defer { isAdvancing = false }
 
-        finished.isPlayed = true
-        if finished.playedAt == nil { finished.playedAt = .now }
-        finished.playPosition = assetDuration ?? finished.duration
-        finished.addedToQueueAt = nil
-        if let modelContext {
-            Persistence.save(modelContext, operation: "Finish episode playback")
-        }
+        positionPersistence.finish(
+            episode: finished, measuredDuration: assetDuration)
+        time = finished.playPosition
 
-        guard modelContext != nil else {
+        guard queueStore.isAttached else {
             stop()
             return
         }
-
-        for next in nextQueuedEpisodes(excluding: finished.guid) {
+        for next in nextQueuedEpisodes(excluding: finished.episodeID) {
             if load(next, autoplay: true) { return }
         }
         stop()
     }
 
-    /// Move to the next queued episode without consuming this one.
-    ///
-    /// "Next track" is a navigation gesture, not a statement that the listener
-    /// finished. Routing it through `finishAndAdvance` would mark a partly
-    /// heard episode fully played, overwrite its position with the duration,
-    /// and drop it from the queue — destroying exactly the place the listener
-    /// meant to come back to.
+    /// Next-track navigation does not mark the current episode completed.
     func skipToNextInQueue() {
         guard !isAdvancing, let current else { return }
         isAdvancing = true
         defer { isAdvancing = false }
 
         persistPosition(force: true)
-        for next in nextQueuedEpisodes(excluding: current.guid) {
+        for next in nextQueuedEpisodes(excluding: current.episodeID) {
             if load(next, autoplay: true) { return }
         }
     }
 
-    private func nextQueuedEpisodes(excluding guid: String?) -> [Episode] {
-        guard let modelContext else { return [] }
-        let descriptor = FetchDescriptor<Episode>(
-            predicate: #Predicate { $0.addedToQueueAt != nil },
-            sortBy: [SortDescriptor(\Episode.addedToQueueAt)])
-        let episodes = (try? modelContext.fetch(descriptor)) ?? []
-        return episodes.filter { episode in
-            episode.guid != guid && !episode.isCompleted
-        }
+    private func nextQueuedEpisodes(excluding episodeID: String?) -> [Episode] {
+        queueStore.nextEpisodes(excluding: episodeID)
     }
 
     private func updateNextTrackCommand() {
-        MPRemoteCommandCenter.shared().nextTrackCommand.isEnabled =
-            current != nil && !nextQueuedEpisodes(excluding: current?.guid).isEmpty
+        publisher.setNextEnabled(
+            current != nil && !nextQueuedEpisodes(excluding: current?.episodeID).isEmpty)
     }
 
     private func showSkipToast(_ event: SkipEvent) {
@@ -515,203 +338,35 @@ final class PlayerService: NSObject {
 
     private func persistPosition(force: Bool = false) {
         guard let episode = current else { return }
-        let now = Date()
-        guard force || now.timeIntervalSince(lastPositionWrite) >= Self.positionWriteInterval else {
-            return
-        }
-        episode.playPosition = time
-        let bestKnownDuration = assetDuration ?? episode.duration
-        if !episode.isPlayed,
-           bestKnownDuration > 0,
-           time >= Episode.completionFraction * bestKnownDuration {
-            episode.isPlayed = true
-            episode.playedAt = .now
-        }
-        lastPositionWrite = now
-        if let modelContext {
-            Persistence.save(modelContext, operation: "Checkpoint playback position")
-        }
+        positionPersistence.checkpoint(
+            episode: episode,
+            position: time,
+            measuredDuration: assetDuration,
+            force: force)
     }
 
-    /// Called by the scene when the app is backgrounded. Keeping this public
-    /// makes the checkpoint explicit instead of depending on SwiftData's
-    /// eventual autosave timing.
     func persistPositionNow() { persistPosition(force: true) }
 
-    // MARK: - Now Playing / remote controls
-
-    private func configureRemoteCommands() {
-        let center = MPRemoteCommandCenter.shared()
-        center.playCommand.addTarget { [weak self] _ in
-            Task { @MainActor in self?.play() }; return .success
-        }
-        center.pauseCommand.addTarget { [weak self] _ in
-            Task { @MainActor in self?.pause() }; return .success
-        }
-        center.skipForwardCommand.preferredIntervals = [30]
-        center.skipForwardCommand.addTarget { [weak self] _ in
-            Task { @MainActor in self?.skip(30) }; return .success
-        }
-        center.skipBackwardCommand.preferredIntervals = [15]
-        center.skipBackwardCommand.addTarget { [weak self] _ in
-            Task { @MainActor in self?.skip(-15) }; return .success
-        }
-        center.nextTrackCommand.addTarget { [weak self] _ in
-            Task { @MainActor in self?.skipToNextInQueue() }; return .success
-        }
-        center.nextTrackCommand.isEnabled = false
-    }
-
-    private func updateNowPlaying() {
+    private func publishNowPlaying() {
         guard let episode = current else { return }
-        let elapsed = Self.validTime(time, duration: assetDuration)
-        var info: [String: Any] = [
-            MPMediaItemPropertyTitle: episode.title,
-            MPMediaItemPropertyArtist: episode.podcast?.title ?? "",
-            MPNowPlayingInfoPropertyElapsedPlaybackTime: elapsed,
-            MPNowPlayingInfoPropertyPlaybackRate: isPlaying ? Self.validRate(rate) : 0
-        ]
-        if let assetDuration, assetDuration.isFinite, assetDuration > 0 {
-            info[MPMediaItemPropertyPlaybackDuration] = assetDuration
-        }
-        if let nowPlayingArtwork {
-            info[MPMediaItemPropertyArtwork] = nowPlayingArtwork
-        }
-        MPNowPlayingInfoCenter.default().nowPlayingInfo = info
-    }
-
-    private func loadNowPlayingArtwork(for episode: Episode) {
-        guard let artworkString = episode.podcast?.artworkURL,
-              let url = URL(string: artworkString) else { return }
-
-        if let cached = ArtworkCache.image(for: artworkString, pixelSize: 600),
-           let artwork = Self.makeNowPlayingArtwork(for: cached) {
-            nowPlayingArtwork = artwork
-            updateNowPlaying()
-            return
-        }
-
-        let guid = episode.guid
-        artworkTask = Task { @MainActor [weak self] in
-            guard let image = await ArtworkLoader.image(from: url, pixelSize: 600),
-                  !Task.isCancelled,
-                  let artwork = Self.makeNowPlayingArtwork(for: image),
-                  self?.current?.guid == guid else { return }
-            ArtworkCache.insert(image, for: artworkString, pixelSize: 600)
-            self?.nowPlayingArtwork = artwork
-            self?.updateNowPlaying()
-        }
+        publisher.publish(PlaybackNowPlayingSnapshot(
+            title: episode.title,
+            artist: episode.podcast?.title ?? "",
+            artworkURL: episode.podcast?.artworkURL,
+            elapsed: PlaybackPositionPolicy.validTime(
+                time, measuredDuration: assetDuration),
+            duration: assetDuration,
+            rate: isPlaying ? Self.validRate(rate) : 0))
     }
 
     private static func validRate(_ value: Double) -> Double {
-        guard value.isFinite, value > 0, value <= 4 else { return 1.0 }
+        guard value.isFinite, value > 0, value <= 4 else { return 1 }
         return value
     }
 
     private static func validDuration(_ value: Double) -> Double {
         guard value.isFinite, value > 0 else { return 0 }
         return value
-    }
-
-    private static func validTime(_ value: Double, duration: Double?) -> Double {
-        guard value.isFinite, value >= 0 else { return 0 }
-        guard let duration, duration.isFinite, duration > 0 else { return value }
-        return min(value, duration)
-    }
-
-    static func validPlaybackSegments(_ segments: [AdSegment]) -> [PlaybackSegment] {
-        let sorted: [PlaybackSegment] = segments.compactMap { segment in
-            guard segment.start.isFinite, segment.end.isFinite,
-                  segment.start >= 0, segment.end > segment.start else { return nil }
-            guard segment.override != .notAnAd else { return nil }
-            return PlaybackSegment(start: segment.start, end: segment.end)
-        }
-        .sorted { $0.start < $1.start }
-
-        // A manual annotation is transcript-line aligned, so its first line
-        // can start just after the detector's end. Coalesce that small seam
-        // before tick applies the minimum-skip rule; otherwise a short manual
-        // tail would play and the player would need a later tick to discover
-        // the next segment.
-        var merged: [PlaybackSegment] = []
-        for segment in sorted {
-            guard var previous = merged.last else {
-                merged.append(segment)
-                continue
-            }
-
-            if segment.start - previous.end <= 1.0 {
-                previous = PlaybackSegment(
-                    start: min(previous.start, segment.start),
-                    end: max(previous.end, segment.end))
-                merged[merged.count - 1] = previous
-            } else {
-                merged.append(segment)
-            }
-        }
-        return merged
-    }
-
-    static func skipTarget(
-        at time: Double,
-        segments: [PlaybackSegment],
-        suppressedUntil: Double,
-        minimumDuration: Double = 5
-    ) -> Double? {
-        guard time.isFinite, time > suppressedUntil else { return nil }
-        return segments.first { segment in
-            segment.duration >= minimumDuration &&
-                time >= segment.start && time < segment.end - 0.3
-        }?.end
-    }
-
-    /// `nonisolated` is load-bearing. `PlayerService` is `@MainActor`, so a
-    /// closure created inside it inherits main-actor isolation — but
-    /// MediaPlayer invokes this handler on its own background queue
-    /// (`-[MPMediaItemArtwork jpegDataWithSize:]`). Swift 6 then asserts the
-    /// executor and traps with SIGTRAP, roughly a third of a second after
-    /// playback starts. Marking the factory `nonisolated` keeps the escaping
-    /// closure free of isolation so it can legally run anywhere.
-    nonisolated private static func makeNowPlayingArtwork(
-        for image: UIImage
-    ) -> MPMediaItemArtwork? {
-        let size = image.size
-        guard size.width.isFinite, size.height.isFinite,
-              size.width > 0, size.height > 0 else { return nil }
-
-        // Bound the source once, on whatever thread built it.
-        let bounded = image.preparingThumbnail(of: CGSize(width: 600, height: 600)) ?? image
-        guard let source = bounded.cgImage else { return nil }
-        let boundsSize = CGSize(width: source.width, height: source.height)
-
-        // MediaPlayer invokes this handler on a background thread and requires
-        // an image whose size matches the size it asked for. Both halves of
-        // that matter: returning a fixed image raises NSInvalidArgumentException
-        // on a mismatch, and redrawing with UIKit (UIGraphicsImageRenderer)
-        // off the main thread trips the main-thread checker. Core Graphics is
-        // thread-safe, so scale with CGContext and hand back a CGImage-backed
-        // UIImage at scale 1, whose `size` is exactly what was requested.
-        return MPMediaItemArtwork(boundsSize: boundsSize) { requested in
-            let fallback = UIImage(cgImage: source, scale: 1, orientation: .up)
-            guard requested.width.isFinite, requested.height.isFinite else { return fallback }
-            let width = Int(requested.width.rounded())
-            let height = Int(requested.height.rounded())
-            guard width > 0, height > 0 else { return fallback }
-            if width == source.width && height == source.height { return fallback }
-
-            let space = source.colorSpace ?? CGColorSpaceCreateDeviceRGB()
-            guard let context = CGContext(
-                data: nil, width: width, height: height,
-                bitsPerComponent: 8, bytesPerRow: 0, space: space,
-                bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue
-                    | CGBitmapInfo.byteOrder32Little.rawValue
-            ) else { return fallback }
-
-            context.interpolationQuality = .high
-            context.draw(source, in: CGRect(x: 0, y: 0, width: width, height: height))
-            guard let scaled = context.makeImage() else { return fallback }
-            return UIImage(cgImage: scaled, scale: 1, orientation: .up)
-        }
     }
 
     private static func isPlayableURL(_ url: URL) -> Bool {

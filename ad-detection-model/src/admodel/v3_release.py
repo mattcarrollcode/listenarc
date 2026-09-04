@@ -15,7 +15,6 @@ passed to assemble and copied into the release manifest.
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import math
 import shutil
@@ -23,6 +22,7 @@ import tempfile
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
+from .artifacts import directory_size, tree_sha256_v3
 from .provenance import file_sha256, git_sha, manifest_hash, write_sidecar
 from .v3_calibration import CalibrationMapping, CalibrationResult
 
@@ -56,31 +56,10 @@ that the quality, parity, latency, or size gates passed.
 """
 
 
-def directory_size(path: str | Path) -> int:
-    """Return bytes occupied by a file or all regular files below a package."""
-
-    value = Path(path)
-    if value.is_file():
-        return value.stat().st_size
-    if not value.exists():
-        return 0
-    return sum(item.stat().st_size for item in value.rglob("*") if item.is_file())
-
-
 def _tree_sha256(path: str | Path) -> str:
-    value = Path(path)
-    if value.is_file():
-        return file_sha256(value)
-    digest = hashlib.sha256()
-    for item in sorted(
-        (child for child in value.rglob("*") if child.is_file()),
-        key=lambda child: str(child.relative_to(value)),
-    ):
-        digest.update(str(item.relative_to(value)).encode("utf-8"))
-        digest.update(b"\0")
-        digest.update(file_sha256(item).encode("ascii"))
-        digest.update(b"\n")
-    return digest.hexdigest()
+    """Compatibility name for the versioned digest stored in V3 receipts."""
+
+    return tree_sha256_v3(path)
 
 
 def validate_line_probability_contract(

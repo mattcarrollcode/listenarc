@@ -37,3 +37,16 @@ def test_curated_urls_rejects_non_watch_urls(tmp_path: Path) -> None:
     source.write_text("https://youtu.be/abcdefghijk\n", encoding="utf-8")
     with pytest.raises(V4CorpusError, match="invalid YouTube watch URL"):
         curated_urls(source)
+
+
+def test_prepare_resolves_source_list_relative_to_project_root(tmp_path: Path) -> None:
+    source = tmp_path / "data/source-lists/videos.txt"
+    source.parent.mkdir(parents=True)
+    source.write_text("https://www.youtube.com/watch?v=abcdefghijk\n", encoding="utf-8")
+    result = prepare(tmp_path, "data/source-lists/videos.txt")
+    assert result["uniqueVideos"] == 1
+
+
+def test_missing_source_list_has_actionable_diagnostic(tmp_path: Path) -> None:
+    with pytest.raises(V4CorpusError, match="source list is missing"):
+        prepare(tmp_path, "data/source-lists/missing.txt")

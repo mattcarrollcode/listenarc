@@ -55,10 +55,12 @@ def test_matrix_controls_and_receipts():
     result = HERE / "results/matrix.json"
     if not result.exists():
         pytest.skip("matrix has not been scored")
+    engine_paths = [HERE / f"generated/{policy}/none-none/engine.json" for policy in ("passthrough", "semicrf")]
+    if not all(path.exists() for path in engine_paths):
+        pytest.skip("matrix engine outputs have not been generated")
     payload = load(result)
     assert len(payload["cells"]) == 40
-    for policy in ("passthrough", "semicrf"):
-        engine_path = HERE / f"generated/{policy}/none-none/engine.json"
+    for policy, engine_path in zip(("passthrough", "semicrf"), engine_paths, strict=True):
         engine = load(engine_path)
         assert all(not episode["blocks"] for episode in engine["episodes"])
         for parser in ("none", "v1", "v2", "v3"):

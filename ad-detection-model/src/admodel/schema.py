@@ -8,6 +8,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Iterable, Iterator, Mapping
 
+from .artifacts import atomic_write_json
+
 
 class SchemaError(ValueError):
     """Raised when an input does not satisfy the model data contract."""
@@ -389,8 +391,4 @@ def read_annotation_exports(path: str | Path) -> list[AnnotationExport]:
 
 
 def write_json(path: str | Path, payload: Any) -> None:
-    path = Path(path)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_suffix(path.suffix + ".part")
-    temporary.write_text(json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-    temporary.replace(path)
+    atomic_write_json(path, payload, ensure_ascii=False)

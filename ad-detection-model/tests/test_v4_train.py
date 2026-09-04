@@ -11,6 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 CONFIG = ROOT / "configs/minilm-v4.yaml"
 
 
+@pytest.mark.corpus
 def test_clean_room_manifest_matches_every_unique_curated_video():
     config = load_config(CONFIG)
     clean = verify_clean_room(ROOT, config)
@@ -29,3 +30,9 @@ def test_clean_room_rejects_previous_checkpoint():
     with pytest.raises(V4TrainingError, match="stock"):
         verify_clean_room(ROOT, config)
 
+
+def test_clean_room_missing_source_has_actionable_diagnostic(tmp_path: Path):
+    config = copy.deepcopy(load_config(CONFIG))
+    config["sourceList"] = str(tmp_path / "missing.txt")
+    with pytest.raises(V4TrainingError, match="source list is missing or unreadable"):
+        verify_clean_room(ROOT, config)

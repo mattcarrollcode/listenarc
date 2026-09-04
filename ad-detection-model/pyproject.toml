@@ -11,11 +11,15 @@ dependencies = [
   "coremltools>=8.0",
   "datasets>=3.0",
   "pyyaml>=6.0",
-  "pytest>=8.0",
   "scikit-learn>=1.5",
   "torch>=2.5,<2.8",
   "transformers>=4.48,<5",
   "accelerate>=1.1.0",
+]
+
+[dependency-groups]
+dev = [
+  "pytest>=8.0",
 ]
 
 [tool.setuptools]
@@ -28,3 +32,7 @@ where = ["src"]
 testpaths = ["tests"]
 pythonpath = ["src", "."]
 addopts = "-ra"
+markers = [
+  "hermetic: uses only checked-in files and test-local fixtures",
+  "corpus: requires optional acquired or normalized corpus data outside git",
+]

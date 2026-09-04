@@ -42,7 +42,13 @@ _YOUTUBE_ID = re.compile(r"(?:youtube\.com/watch\?v=|youtu\.be/)([A-Za-z0-9_-]{1
 
 
 def curated_ids(path: Path) -> list[str]:
-    values = _YOUTUBE_ID.findall(path.read_text(encoding="utf-8"))
+    try:
+        contents = path.read_text(encoding="utf-8")
+    except OSError as exc:
+        raise V4TrainingError(
+            f"curated V4 source list is missing or unreadable at {path}: {exc}"
+        ) from exc
+    values = _YOUTUBE_ID.findall(contents)
     if not values:
         raise V4TrainingError(f"no YouTube video IDs found in {path}")
     return list(dict.fromkeys(values))
@@ -293,4 +299,3 @@ def main(argv: Sequence[str] | None = None) -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
-

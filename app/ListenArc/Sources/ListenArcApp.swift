@@ -29,6 +29,7 @@ struct ListenArcApp: App {
             // episodes belonging to `mainContext`, so the mutations register
             // there while the pipeline saves a context that has none of them.
             let context = openedContainer.mainContext
+            try EpisodeRepository(context: context).migrateIdentities()
             container = openedContainer
             storeError = nil
             sharedContext = context
@@ -107,23 +108,6 @@ enum AppVersion {
         Bundle.main.infoDictionary?["ListenArcSourceHash"] as? String ?? "dev"
     }
     static var display: String { "\(marketing) (\(build))" }
-}
-
-// MARK: - Shared formatting
-
-func formatTime(_ seconds: Double) -> String {
-    guard seconds.isFinite, seconds >= 0 else { return "0:00" }
-    let total = Int(seconds)
-    let h = total / 3600, m = (total % 3600) / 60, s = total % 60
-    return h > 0 ? String(format: "%d:%02d:%02d", h, m, s)
-                 : String(format: "%d:%02d", m, s)
-}
-
-func formatDurationShort(_ seconds: Double) -> String {
-    guard seconds > 0 else { return "" }
-    let minutes = Int(seconds / 60)
-    if minutes >= 60 { return "\(minutes / 60)h \(minutes % 60)m" }
-    return "\(minutes) min"
 }
 
 @MainActor

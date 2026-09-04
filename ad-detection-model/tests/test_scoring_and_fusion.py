@@ -1,6 +1,8 @@
 import json
 from pathlib import Path
 
+import pytest
+
 from admodel.fuse import fuse_episode, select_threshold, union_blocks
 from admodel.schema import AdBlock, read_gold_ads
 from admodel.score import report, score_episode
@@ -9,6 +11,7 @@ from admodel.score import report, score_episode
 ROOT = Path(__file__).resolve().parents[1]
 
 
+@pytest.mark.corpus
 def test_lexical_baseline_matches_reference():
     gold = read_gold_ads(ROOT / "data/ground_truth/ads.json")
     lexical_payload = json.loads((ROOT / "data/analysis/lexical_baseline.json").read_text())

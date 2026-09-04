@@ -86,6 +86,27 @@ struct PodcastSettingsView: View {
                 Text("Downloads and processes the newest episodes on this show. Preparation runs on the device and may use significant storage and battery.")
             }
 
+            Section {
+                Picker("Transcript language", selection: Binding(
+                    get: {
+                        TranscriptLanguagePreference.selection(
+                            for: podcast.transcriptLanguageCode)
+                    },
+                    set: { value in
+                        podcast.transcriptLanguageCode =
+                            TranscriptLanguagePreference.storedCode(for: value)
+                        save()
+                    })) {
+                    ForEach(TranscriptLanguagePreference.options) { option in
+                        Text(option.title).tag(option.selection)
+                    }
+                }
+            } header: {
+                Text("Transcription")
+            } footer: {
+                Text("Choose the spoken language when it differs from your device. If on-device speech supports that language, ListenArc can transcribe it. Ad detection is currently tuned for English, so other languages may have fewer detected ads.")
+            }
+
             Section("Podcast") {
                 LabeledContent("Episodes", value: "\(episodeCount)")
                 LabeledContent("Feed URL", value: podcast.feedURL)

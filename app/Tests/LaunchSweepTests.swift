@@ -35,7 +35,7 @@ final class LaunchSweepTests: XCTestCase {
         let url = try XCTUnwrap(URL(string: episode.enclosureURL))
         let name = BackgroundDownloader.fileName(for: episode.guid, url: url)
         let destination = BackgroundDownloader.audioDirectory.appending(path: name)
-        try Data("audio".utf8).write(to: destination)
+        try Data("ID3audio".utf8).write(to: destination)
         written.append(destination)
         return name
     }

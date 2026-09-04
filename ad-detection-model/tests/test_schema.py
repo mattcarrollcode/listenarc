@@ -9,6 +9,7 @@ from admodel.schema import SchemaError, read_annotation_exports, read_gold_ads, 
 ROOT = Path(__file__).resolve().parents[1]
 
 
+@pytest.mark.corpus
 def test_real_gold_transcripts_and_line_indices():
     gold = read_gold_ads(ROOT / "data/ground_truth/ads.json")
     transcripts = {
@@ -19,6 +20,7 @@ def test_real_gold_transcripts_and_line_indices():
     assert sum(len(value.blocks) for value in gold.values()) == 13
 
 
+@pytest.mark.corpus
 def test_top100_json_transcript_reader():
     path = ROOT / "data/transcripts/top100/r001-the-daily-1200361736.json"
     transcript = read_transcript(path)
@@ -42,6 +44,7 @@ def test_annotation_export_reader(tmp_path):
     assert exports[0].transcript[0].index == 0
 
 
+@pytest.mark.corpus
 def test_bad_gold_line_reference_is_loud(tmp_path):
     source = json.loads((ROOT / "data/ground_truth/ads.json").read_text())
     source["episodes"][0]["ads"][0]["startLine"] = 99999

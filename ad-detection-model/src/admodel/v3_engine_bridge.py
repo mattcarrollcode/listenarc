@@ -13,11 +13,13 @@ import copy
 import hashlib
 import json
 import math
+import os
 import subprocess
 import tempfile
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
+from .artifacts import atomic_write_json, file_sha256, read_json
 from .infer import load_tokenizer_and_model, predict_windows
 from .lexical import detect
 from .schema import read_transcript
@@ -34,20 +36,11 @@ DEFAULT_CURVE_THRESHOLDS = (0.50, 0.60, 0.70, 0.80, 0.88, 0.92, 0.96, 0.98, 0.99
 
 
 def _read(path: Path) -> Any:
-    return json.loads(path.read_text(encoding="utf-8"))
+    return read_json(path)
 
 
 def _write(path: Path, payload: Any) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-
-
-def file_sha256(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as handle:
-        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
+    atomic_write_json(path, payload)
 
 
 def prepare_engine_inputs(
@@ -148,21 +141,22 @@ def infer_probabilities(
     return output
 
 
-def _swift_sources(repository: Path) -> list[Path]:
-    scripts = repository / "benchmarks/scripts"
-    sources = [
-        scripts / "ad_engine_w7_compat.swift",
-        repository / "app/ListenArc/Sources/AdDetector.swift",
-        repository / "app/ListenArc/Sources/AdModel/AdFusion.swift",
-        repository / "app/ListenArc/Sources/AdRules.swift",
-        repository / "app/ListenArc/Sources/AdEnginePolicy.swift",
-        repository / "app/ListenArc/Sources/AdEngine.swift",
-        scripts / "ad_engine_w7_main.swift",
-    ]
-    missing = [str(path) for path in sources if not path.exists()]
+def engine_package_inputs(repository: Path) -> list[Path]:
+    """Return every checked-in file that determines the replay executable."""
+
+    package = repository / "app/Packages/AdDetectionCore"
+    inputs = [package / "Package.swift"]
+    inputs.extend(sorted(path for path in (package / "Sources").rglob("*") if path.is_file()))
+    missing = [str(path) for path in inputs if not path.exists()]
     if missing:
-        raise V3BridgeError("production engine sources are incomplete: " + ", ".join(missing))
-    return sources
+        raise V3BridgeError("AdDetectionCore package is incomplete: " + ", ".join(missing))
+    return inputs
+
+
+def _swift_sources(repository: Path) -> list[Path]:
+    """Compatibility hook returning SwiftPM package inputs, not an ad-hoc compile list."""
+
+    return engine_package_inputs(repository)
 
 
 def engine_source_sha256(repository: Path) -> str:
@@ -178,17 +172,36 @@ def engine_source_sha256(repository: Path) -> str:
 
 
 def _compile_engine(repository: Path, build: Path) -> Path:
-    executable = build / "ad-engine-v3-bridge"
+    package = repository / "app/Packages/AdDetectionCore"
+    build.mkdir(parents=True, exist_ok=True)
+    command = [
+        "swift", "build", "--package-path", str(package),
+        "--scratch-path", str(build), "-c", "release",
+    ]
     module_cache = build / "module-cache"
-    module_cache.mkdir()
+    module_cache.mkdir(parents=True, exist_ok=True)
+    environment = os.environ.copy()
+    environment["CLANG_MODULE_CACHE_PATH"] = str(module_cache)
+    environment["SWIFTPM_MODULECACHE_OVERRIDE"] = str(module_cache)
     subprocess.run(
+        [*command, "--product", "ad-engine-replay"],
+        cwd=repository,
+        check=True,
+        env=environment,
+    )
+    result = subprocess.run(
         [
-            "swiftc", "-O", "-module-cache-path", str(module_cache),
-            *(str(path) for path in _swift_sources(repository)), "-o", str(executable),
+            *command, "--show-bin-path",
         ],
         cwd=repository,
         check=True,
+        capture_output=True,
+        text=True,
+        env=environment,
     )
+    executable = Path(result.stdout.strip().splitlines()[-1]) / "ad-engine-replay"
+    if not executable.is_file():
+        raise V3BridgeError(f"SwiftPM did not produce replay executable: {executable}")
     return executable
 
 

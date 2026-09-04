@@ -13,7 +13,7 @@ if str(SCRIPT_DIR) not in sys.path:
 
 from run_ad_engine_w7 import (  # noqa: E402
     DEFAULT_EXPECTED_GOLD,
-    SWIFT_SOURCES,
+    ENGINE_PACKAGE_INPUTS,
     _blocks,
     _gold_rule_rejections,
     _label_rule_rejections,
@@ -23,20 +23,21 @@ from tune_ad_engine_w5 import _candidate_grid, _feasible  # noqa: E402
 
 
 class W7SourceContractTests(unittest.TestCase):
-    def test_compilation_uses_exact_engine_sources_without_model_or_data_layer(self) -> None:
-        names = {path.name for path in SWIFT_SOURCES}
+    def test_compilation_uses_shared_engine_package_without_app_data_layer(self) -> None:
+        names = {path.name for path in ENGINE_PACKAGE_INPUTS}
+        self.assertIn("Package.swift", names)
         self.assertIn("AdDetector.swift", names)
-        self.assertIn("AdFusion.swift", names)
         self.assertIn("AdRules.swift", names)
         self.assertIn("AdEnginePolicy.swift", names)
         self.assertIn("AdEngine.swift", names)
+        self.assertIn("main.swift", names)
         self.assertNotIn("Models.swift", names)
         self.assertNotIn("Pipeline.swift", names)
         self.assertNotIn("AdModelDetector.swift", names)
-        self.assertTrue(all(path.is_file() for path in SWIFT_SOURCES))
+        self.assertTrue(all(path.is_file() for path in ENGINE_PACKAGE_INPUTS))
 
     def test_replay_explicitly_collects_diagnostic_trace(self) -> None:
-        runner = (SCRIPT_DIR / "ad_engine_w7_main.swift").read_text()
+        runner = (SCRIPT_DIR.parents[1] / "app/Packages/AdDetectionCore/Sources/AdEngineReplay/main.swift").read_text()
         self.assertIn("collectTrace: true", runner)
 
     def test_expected_gold_fixture_is_the_13_block_gate(self) -> None:

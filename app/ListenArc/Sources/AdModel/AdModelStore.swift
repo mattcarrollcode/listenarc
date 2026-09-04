@@ -1,4 +1,5 @@
 import CoreML
+import CryptoKit
 import Foundation
 import os
 
@@ -44,6 +45,15 @@ enum AdModelAvailability: Sendable {
     case failed(String)
 }
 
+/// One immutable selection for a complete detection pass. Keeping the policy,
+/// adapter, and identity together prevents an activation between independent
+/// actor calls from attaching new-release provenance to old-release output.
+struct AdDetectionReleaseSnapshot: Sendable {
+    let policy: AdEnginePolicy
+    let adapter: (any AdModelAdapter)?
+    let identity: String
+}
+
 actor AdModelStore {
     static let shared = AdModelStore()
     nonisolated static let supportedSchemaVersions: Set<Int> = [2, 3]
@@ -51,24 +61,24 @@ actor AdModelStore {
     private struct CachedModel {
         let model: MLModel
         let config: AdModelConfig
-        let packageDate: Date
-        let configDate: Date
+        let releaseIdentity: String
+        let source: AdModelReleaseSource
+    }
+    private struct CachedValidation {
+        let metadataFingerprint: String
+        let validated: AdModelReleaseLayout.Validated
     }
 
     /// Where the release being used came from. An imported release always wins
     /// so the Developer importer can still swap in a new model without a
     /// rebuild; otherwise the app falls back to the copy it ships with, which
     /// Xcode has already compiled to `.mlmodelc` inside the bundle.
-    private enum Source {
-        case installed
-        case bundled
-    }
-
     private let fileManager = FileManager.default
     private let logger = Logger(
         subsystem: Bundle.main.bundleIdentifier ?? "ListenArc",
         category: "AdModel")
     private var cached: CachedModel?
+    private var cachedValidation: CachedValidation?
 
     private var modelsDirectory: URL {
         URL.documentsDirectory.appending(path: "models")
@@ -102,13 +112,27 @@ actor AdModelStore {
         Bundle.main.url(forResource: "admodel-config", withExtension: "json")
     }
 
-    private var source: Source {
-        let installedReleaseIsComplete = [
-            packageURL,
-            configURL,
-            tokenizerVocabularyURL,
-        ].allSatisfy { fileManager.fileExists(atPath: $0.path) }
-        return installedReleaseIsComplete ? .installed : .bundled
+    private func validatedInstalledRelease() -> AdModelReleaseLayout.Validated? {
+        if fileManager.fileExists(atPath: modelsDirectory.path),
+           let fingerprint = try? AdModelReleaseLayout.metadataFingerprint(
+                at: modelsDirectory, fileManager: fileManager),
+           let cachedValidation,
+           cachedValidation.metadataFingerprint == fingerprint {
+            return cachedValidation.validated
+        }
+        try? AdModelReleaseLayout.recoverInterruptedActivation(
+            activeDirectory: modelsDirectory, fileManager: fileManager)
+        guard let fingerprint = try? AdModelReleaseLayout.metadataFingerprint(
+                at: modelsDirectory, fileManager: fileManager),
+              let validated = try? AdModelReleaseLayout.validateInstalled(
+                at: modelsDirectory, fileManager: fileManager)
+        else {
+            cachedValidation = nil
+            return nil
+        }
+        cachedValidation = CachedValidation(
+            metadataFingerprint: fingerprint, validated: validated)
+        return validated
     }
 
     /// Loads the model and its release metadata. The model stays in this
@@ -116,7 +140,10 @@ actor AdModelStore {
     ///
     /// `MLModel` is not `Sendable`, so this stays isolated to the actor and
     /// callers get a detector from `makeDetector()` instead.
-    private func load() throws -> (model: MLModel, config: AdModelConfig) {
+    private func load() throws -> (
+        model: MLModel, config: AdModelConfig,
+        source: AdModelReleaseSource, releaseIdentity: String
+    ) {
         do {
             return try loadCachedOrCompile()
         } catch AdModelStoreError.absent {
@@ -136,7 +163,8 @@ actor AdModelStore {
         guard Self.supportedSchemaVersions.contains(loaded.config.schemaVersion) else {
             throw AdModelStoreError.unsupportedSchema(loaded.config.schemaVersion)
         }
-        return try makeDetector(model: loaded.model, config: loaded.config)
+        return try makeDetector(
+            model: loaded.model, config: loaded.config, source: loaded.source)
     }
 
     /// Builds the model adapter consumed by the ad engine. Keep schema
@@ -144,20 +172,33 @@ actor AdModelStore {
     /// switch case; model-specific details never leak into the engine.
     func makeAdapter() throws -> any AdModelAdapter {
         let loaded = try load()
+        return try makeAdapter(from: loaded)
+    }
+
+    private func makeAdapter(from loaded: (
+        model: MLModel, config: AdModelConfig,
+        source: AdModelReleaseSource, releaseIdentity: String
+    )) throws -> any AdModelAdapter {
         switch loaded.config.schemaVersion {
         case 2, 3:
-            let detector = try makeDetector(model: loaded.model, config: loaded.config)
+            let detector = try makeDetector(
+                model: loaded.model, config: loaded.config, source: loaded.source)
             return AdModelV2Adapter(detector: detector, config: loaded.config)
         default:
             throw AdModelStoreError.unsupportedSchema(loaded.config.schemaVersion)
         }
     }
 
-    private func makeDetector(model: MLModel, config: AdModelConfig) throws -> AdModelDetector {
-        let installedVocabulary = tokenizerVocabularyURL
-        let tokenizer = fileManager.fileExists(atPath: installedVocabulary.path)
-            ? try WordPiece(vocabularyURL: installedVocabulary)
-            : try WordPiece()
+    private func makeDetector(
+        model: MLModel, config: AdModelConfig, source: AdModelReleaseSource
+    ) throws -> AdModelDetector {
+        let tokenizer: WordPiece
+        switch source {
+        case .installed:
+            tokenizer = try WordPiece(vocabularyURL: tokenizerVocabularyURL)
+        case .bundled:
+            tokenizer = try WordPiece()
+        }
         return AdModelDetector(
             model: CoreMLModelBox(model), tokenizer: tokenizer, config: config)
     }
@@ -167,13 +208,64 @@ actor AdModelStore {
         try load().config
     }
 
+    func releaseIdentity() throws -> String { try load().releaseIdentity }
+
+    /// Select all inputs for a detection run in one actor-isolated operation.
+    /// If a legacy installed release is hash-valid but cannot compile/load, it
+    /// is rejected as a unit and the shipped policy/model are selected instead.
+    func detectionReleaseSnapshot() throws -> AdDetectionReleaseSnapshot {
+        if let validated = validatedInstalledRelease() {
+            do {
+                let loaded = try loadInstalled(validated: validated)
+                let policy = try AdEnginePolicy.load(
+                    from: modelsDirectory.appending(path: "engine-policy.json"))
+                return AdDetectionReleaseSnapshot(
+                    policy: policy,
+                    adapter: try makeAdapter(from: loaded),
+                    identity: loaded.releaseIdentity)
+            } catch {
+                logger.error("Installed release is unusable as a unit: \(error.localizedDescription, privacy: .public); using bundled release")
+            }
+        }
+
+        let policyURL = try bundledPolicyURL()
+        let policy = try AdEnginePolicy.load(from: policyURL)
+        do {
+            let loaded = try loadBundled()
+            return AdDetectionReleaseSnapshot(
+                policy: policy,
+                adapter: try makeAdapter(from: loaded),
+                identity: loaded.releaseIdentity)
+        } catch AdModelStoreError.absent {
+            // The model is optional; the policy is not. Bind lexical-only
+            // output to the exact bundled policy bytes used for this pass.
+            let policyIdentity = try AdModelReleaseLayout.contentSHA256(
+                policyURL, fileManager: fileManager)
+            return AdDetectionReleaseSnapshot(
+                policy: policy, adapter: nil,
+                identity: "bundled-policy-\(policyIdentity)-model-none")
+        }
+    }
+
+    func activateRelease(from stagedDirectory: URL) throws {
+        _ = try AdModelReleaseLayout.activate(
+            stagedDirectory: stagedDirectory,
+            activeDirectory: modelsDirectory,
+            fileManager: fileManager
+        ) { [self] candidate in
+            try validateUsableRelease(at: candidate)
+        }
+        cached = nil
+        cachedValidation = nil
+    }
+
     private var tokenizerVocabularyURL: URL {
         modelsDirectory.appending(path: "tokenizer/vocab.txt")
     }
 
     func availability() -> AdModelAvailability {
         do {
-            let (_, config) = try load()
+            let config = try load().config
             return .ready(version: config.modelVersion, experimental: config.experimental)
         } catch AdModelStoreError.absent {
             return .absent
@@ -182,91 +274,156 @@ actor AdModelStore {
         }
     }
 
-    private func loadCachedOrCompile() throws -> (model: MLModel, config: AdModelConfig) {
-        switch source {
-        case .installed:
-            return try loadInstalled()
-        case .bundled:
-            return try loadBundled()
+    private func loadCachedOrCompile() throws -> (
+        model: MLModel, config: AdModelConfig,
+        source: AdModelReleaseSource, releaseIdentity: String
+    ) {
+        if let validated = validatedInstalledRelease() {
+            return try loadInstalled(validated: validated)
         }
+        return try loadBundled()
     }
 
     /// A release imported through Settings → Developer. Compiled on first use
     /// and cached next to the package.
-    private func loadInstalled() throws -> (model: MLModel, config: AdModelConfig) {
-        let packageDate = try modificationDate(of: packageURL)
-        let configDate = try modificationDate(of: configURL)
-
-        if let cached,
-           cached.packageDate == packageDate,
-           cached.configDate == configDate {
-            return (cached.model, cached.config)
+    private func loadInstalled(
+        validated: AdModelReleaseLayout.Validated
+    ) throws -> (
+        model: MLModel, config: AdModelConfig,
+        source: AdModelReleaseSource, releaseIdentity: String
+    ) {
+        if let cached, cached.source == .installed,
+           cached.releaseIdentity == validated.identity {
+            return (cached.model, cached.config, cached.source,
+                    cached.releaseIdentity)
         }
         let config = try decodeConfig(at: configURL)
 
         try fileManager.createDirectory(
             at: modelsDirectory, withIntermediateDirectories: true)
-        let needsCompilation: Bool
-        if fileManager.fileExists(atPath: compiledURL.path) {
-            needsCompilation = try modificationDate(of: compiledURL) <= packageDate
-        } else {
-            needsCompilation = true
-        }
+        let packageIdentity = validated.descriptor.modelSHA256
+        let markerURL = modelsDirectory.appending(path: ".compiled-source-sha256")
+        let compiledIdentity = try? String(
+            contentsOf: markerURL, encoding: .utf8)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let needsCompilation = Self.needsCompilation(
+            compiledExists: fileManager.fileExists(atPath: compiledURL.path),
+            compiledIdentity: compiledIdentity,
+            packageIdentity: packageIdentity)
         if needsCompilation {
             let compiled = try MLModel.compileModel(at: packageURL)
-            if compiled.standardizedFileURL != compiledURL.standardizedFileURL,
-               fileManager.fileExists(atPath: compiledURL.path) {
-                try fileManager.removeItem(at: compiledURL)
-            }
             if compiled.standardizedFileURL != compiledURL.standardizedFileURL {
-                try fileManager.moveItem(at: compiled, to: compiledURL)
+                let backup = modelsDirectory.appending(path: ".previous.mlmodelc")
+                if fileManager.fileExists(atPath: backup.path) {
+                    try fileManager.removeItem(at: backup)
+                }
+                if fileManager.fileExists(atPath: compiledURL.path) {
+                    try fileManager.moveItem(at: compiledURL, to: backup)
+                }
+                do {
+                    try fileManager.moveItem(at: compiled, to: compiledURL)
+                    try Data((packageIdentity + "\n").utf8)
+                        .write(to: markerURL, options: .atomic)
+                    try? fileManager.removeItem(at: backup)
+                } catch {
+                    try? fileManager.removeItem(at: compiledURL)
+                    if fileManager.fileExists(atPath: backup.path) {
+                        try? fileManager.moveItem(at: backup, to: compiledURL)
+                    }
+                    throw error
+                }
             }
         }
 
         return try finishLoading(
             compiledAt: compiledURL, config: config,
-            packageDate: packageDate, configDate: configDate)
+            source: .installed, releaseIdentity: validated.identity)
     }
 
     /// The release the app ships with. Xcode compiled the `.mlpackage` at build
     /// time, so the usual path here is a straight load of `AdClassifier.mlmodelc`
     /// with no compile step and nothing to install first.
-    private func loadBundled() throws -> (model: MLModel, config: AdModelConfig) {
+    private func loadBundled() throws -> (
+        model: MLModel, config: AdModelConfig,
+        source: AdModelReleaseSource, releaseIdentity: String
+    ) {
         guard let bundledConfigURL else {
             throw AdModelStoreError.absent
         }
-        let configDate = try modificationDate(of: bundledConfigURL)
-
         let compiled: URL
-        let packageDate: Date
         if let bundledCompiledURL {
             compiled = bundledCompiledURL
-            packageDate = try modificationDate(of: bundledCompiledURL)
         } else if let bundledPackageURL {
             // Only reached if the package shipped uncompiled. Compile once into
             // the caches directory rather than the bundle, which is read-only.
-            packageDate = try modificationDate(of: bundledPackageURL)
             compiled = try MLModel.compileModel(at: bundledPackageURL)
         } else {
             throw AdModelStoreError.absent
         }
 
-        if let cached, cached.packageDate == packageDate,
-           cached.configDate == configDate {
-            return (cached.model, cached.config)
-        }
-
         let config = try decodeConfig(at: bundledConfigURL)
+        var identityMaterial = Data()
+        identityMaterial.append(Data(try AdModelReleaseLayout.contentSHA256(
+            compiled, fileManager: fileManager).utf8))
+        identityMaterial.append(Data(try AdModelReleaseLayout.contentSHA256(
+            bundledConfigURL, fileManager: fileManager).utf8))
+        if let vocabulary = Bundle.main.url(
+            forResource: "vocab", withExtension: "txt") {
+            identityMaterial.append(Data(try AdModelReleaseLayout.contentSHA256(
+                vocabulary, fileManager: fileManager).utf8))
+        }
+        if let policy = Bundle.main.url(
+            forResource: "engine-policy", withExtension: "json",
+            subdirectory: "AdModel")
+            ?? Bundle.main.url(forResource: "engine-policy", withExtension: "json") {
+            identityMaterial.append(Data(try AdModelReleaseLayout.contentSHA256(
+                policy, fileManager: fileManager).utf8))
+        }
+        let releaseIdentity = SHA256.hash(data: identityMaterial)
+            .map { String(format: "%02x", $0) }.joined()
+        if let cached, cached.source == .bundled,
+           cached.releaseIdentity == releaseIdentity {
+            return (cached.model, cached.config, cached.source,
+                    cached.releaseIdentity)
+        }
 
         return try finishLoading(
             compiledAt: compiled, config: config,
-            packageDate: packageDate, configDate: configDate)
+            source: .bundled, releaseIdentity: releaseIdentity)
+    }
+
+    private func bundledPolicyURL() throws -> URL {
+        guard let url = Bundle.main.url(
+            forResource: "engine-policy", withExtension: "json",
+            subdirectory: "AdModel")
+            ?? Bundle.main.url(
+                forResource: "engine-policy", withExtension: "json")
+        else { throw AdEnginePolicyError.missingBundledPolicy }
+        return url
+    }
+
+    private func validateUsableRelease(at directory: URL) throws {
+        let config = try decodeConfig(at: directory.appending(path: "config.json"))
+        _ = try WordPiece(vocabularyURL: directory.appending(path: "tokenizer/vocab.txt"))
+        _ = try AdEnginePolicy.load(
+            from: directory.appending(path: "engine-policy.json"))
+        let compiled = try MLModel.compileModel(
+            at: directory.appending(path: "AdClassifier.mlpackage"))
+        defer { try? fileManager.removeItem(at: compiled) }
+        _ = try finishLoading(
+            compiledAt: compiled, config: config, source: .installed,
+            releaseIdentity: "activation-probe")
+        // The probe must not become the process cache before activation.
+        cached = nil
     }
 
     private func finishLoading(
         compiledAt url: URL, config: AdModelConfig,
-        packageDate: Date, configDate: Date
-    ) throws -> (model: MLModel, config: AdModelConfig) {
+        source: AdModelReleaseSource, releaseIdentity: String
+    ) throws -> (
+        model: MLModel, config: AdModelConfig,
+        source: AdModelReleaseSource, releaseIdentity: String
+    ) {
         let configuration = MLModelConfiguration()
 #if targetEnvironment(simulator)
         // The simulator has no Neural Engine, and selecting its GPU path for
@@ -281,9 +438,9 @@ actor AdModelStore {
         cached = CachedModel(
             model: model,
             config: config,
-            packageDate: packageDate,
-            configDate: configDate)
-        return (model, config)
+            releaseIdentity: releaseIdentity,
+            source: source)
+        return (model, config, source, releaseIdentity)
     }
 
     private func decodeConfig(at url: URL) throws -> AdModelConfig {
@@ -298,13 +455,14 @@ actor AdModelStore {
         return config
     }
 
-    private func modificationDate(of url: URL) throws -> Date {
-        let values = try url.resourceValues(forKeys: [.contentModificationDateKey])
-        guard let date = values.contentModificationDate else {
-            throw AdModelStoreError.missingModificationDate(url.lastPathComponent)
-        }
-        return date
+    nonisolated static func needsCompilation(
+        compiledExists: Bool,
+        compiledIdentity: String?,
+        packageIdentity: String
+    ) -> Bool {
+        !compiledExists || compiledIdentity != packageIdentity
     }
+
 }
 
 private enum AdModelStoreError: LocalizedError {

@@ -5,39 +5,28 @@ import FoundationModels
 /// playback path: ads are detected first, the episode becomes ready, and this
 /// service fills in navigation metadata opportunistically afterward.
 enum ChapterService {
-    private static let availabilityCache = AvailabilityCache()
-
-    private actor AvailabilityCache {
-        private var value: Bool?
-
-        func get() -> Bool? { value }
-        func set(_ value: Bool) { self.value = value }
-    }
+    private static let availabilityCache = ChapterAvailabilityCache()
 
     /// A real, benign generation is the availability test. The simulator can
     /// report an available model while every actual generation fails.
     static func isAvailable() async -> Bool {
-        if let cached = await availabilityCache.get() { return cached }
-
-        let result: Bool
-        do {
-            let session = LanguageModelSession(
-                model: SystemLanguageModel.default,
-                instructions: "Answer the following harmless probe briefly and plainly.")
-            var produced = false
-            for try await _ in session.streamResponse(
-                to: "Reply with the single word ready.",
-                generating: ChapterProbeResult.self,
-                options: GenerationOptions(sampling: .greedy)) {
-                produced = true
+        await availabilityCache.resolve {
+            do {
+                let session = LanguageModelSession(
+                    model: SystemLanguageModel.default,
+                    instructions: "Answer the following harmless probe briefly and plainly.")
+                var produced = false
+                for try await _ in session.streamResponse(
+                    to: "Reply with the single word ready.",
+                    generating: ChapterProbeResult.self,
+                    options: GenerationOptions(sampling: .greedy)) {
+                    produced = true
+                }
+                return produced
+            } catch {
+                return false
             }
-            result = produced
-        } catch {
-            result = false
         }
-
-        await availabilityCache.set(result)
-        return result
     }
 
     /// Generate episode-level chapter starts from a transcript. The model only
@@ -90,6 +79,33 @@ enum ChapterService {
 
     enum ChapterError: Error {
         case unavailable
+    }
+}
+
+actor ChapterAvailabilityCache {
+    private var cached: (available: Bool, checkedAt: Date)?
+    private var inFlight: Task<Bool, Never>?
+    let retryInterval: TimeInterval
+
+    init(retryInterval: TimeInterval = 60) {
+        self.retryInterval = retryInterval
+    }
+
+    func resolve(
+        now: Date = .now,
+        probe: @escaping @Sendable () async -> Bool
+    ) async -> Bool {
+        if let cached,
+           cached.available || now.timeIntervalSince(cached.checkedAt) < retryInterval {
+            return cached.available
+        }
+        if let inFlight { return await inFlight.value }
+        let task = Task { await probe() }
+        inFlight = task
+        let available = await task.value
+        inFlight = nil
+        cached = (available, now)
+        return available
     }
 }
 

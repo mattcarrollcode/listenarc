@@ -269,7 +269,7 @@ def release(
             "qualityValidated": True,
             "qualityGatePassed": bool(evaluation_value.get("qualityGatePassed")),
             "qualityCaveat": "quality uses the zero-overlap frozen V2/V3 benchmark; the 66-video V4 corpus itself is all training",
-            "trainingData": "only plans/manual-youtube-video-training-set YouTube captions and SponsorBlock sponsor ranges",
+            "trainingData": "only data/source-lists/v4-curated-youtube.txt YouTube captions and SponsorBlock sponsor ranges",
             "previousCorpusRowsUsed": 0, "windowTokens": 512, "strideTokens": 256,
             "artifactSha256": tree_sha256(artifact_path), "artifactBytes": directory_size(artifact_path),
             "parity": parity_value["summary"], "benchmark": benchmark_value,

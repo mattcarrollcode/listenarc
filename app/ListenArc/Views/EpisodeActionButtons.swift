@@ -15,7 +15,7 @@ struct PrepareEpisodeButton<Label: View>: View {
     }
 
     var body: some View {
-        let live = pipeline.progress(for: episode.guid)
+        let live = pipeline.progress(for: episode.episodeID)
         if episode.processing != .queued && !(live?.value.isWorking ?? false) {
             Button {
                 BackgroundWork.prepareNow(episode, pipeline: pipeline)

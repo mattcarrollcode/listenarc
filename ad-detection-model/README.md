@@ -122,11 +122,15 @@ output outside `releases/adclassifier-v3/`.
 
 ## v4 curated YouTube workflow
 
-V4 is a clean-room model line built only from the unique YouTube URLs in
-`../plans/manual-youtube-video-training-set`, their auto-captions, and their
+V4 is a clean-room model line built only from the unique YouTube URLs in the
+authoritative, hash-frozen `data/source-lists/v4-curated-youtube.txt`, their auto-captions, and their
 SponsorBlock `sponsor` ranges. The trainer requires all 66 unique videos,
 retains every constructed training window, initializes from the stock public
 Microsoft MiniLM checkpoint, and rejects V1--V3 examples and learned weights.
+
+The source list is repository data, not a planning document. Its recorded
+SHA-256 remains `9e5376e58ee0655002d57030494f0b009d81b86eff09806f83e2213f42ce1f56`;
+validation fails if its bytes or the frozen 66-video membership change.
 
 ```bash
 make train-v4 ADM_DEVICE=mps

@@ -1,4 +1,7 @@
 .DS_Store
+__pycache__/
+*.py[cod]
+.pytest_cache/
 benchmarks/data/audio/
 benchmarks/data/top100/chart.json
 benchmarks/data/top100/feeds/

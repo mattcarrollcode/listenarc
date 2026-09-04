@@ -35,12 +35,17 @@ settings:
     LISTENARC_SOURCE_HASH: dev
     DEVELOPMENT_TEAM: DDVFBD62K8
     CODE_SIGN_STYLE: Automatic
+packages:
+  AdDetectionCore:
+    path: Packages/AdDetectionCore
 targets:
   ListenArc:
     type: application
     platform: iOS
     sources:
       - path: ListenArc
+    dependencies:
+      - package: AdDetectionCore
     info:
       path: ListenArc/Info.plist
       properties:

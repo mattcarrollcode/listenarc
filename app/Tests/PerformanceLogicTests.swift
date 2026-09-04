@@ -158,6 +158,18 @@ final class PerformanceLogicTests: XCTestCase {
         XCTAssertTrue(admission.waiting.isEmpty)
     }
 
+    func testSupersededGenerationRejectsDelayedCallbacksAndFinish() {
+        var generations = PreparationGenerationRegistry()
+        let first = generations.begin("episode", generation: "first")
+        let replacement = generations.begin("episode", generation: "replacement")
+
+        XCTAssertFalse(generations.accepts(first, for: "episode"))
+        XCTAssertFalse(generations.finish(first, for: "episode"))
+        XCTAssertTrue(generations.accepts(replacement, for: "episode"))
+        XCTAssertTrue(generations.finish(replacement, for: "episode"))
+        XCTAssertFalse(generations.accepts(replacement, for: "episode"))
+    }
+
     private func makeEpisode() -> Episode {
         Episode(
             guid: UUID().uuidString,

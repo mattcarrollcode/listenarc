@@ -36,10 +36,10 @@ require_command xcodebuild
 require_command xcrun
 require_command xcodegen
 
-if [[ ! -d "$PROJECT_PATH" ]]; then
-    print "Generating $PROJECT_PATH"
-    xcodegen generate --spec "$SPEC_PATH" --project "$ROOT_DIR/app" --quiet
-fi
+# project.yml is authoritative. Regenerating on every invocation ensures a
+# newly added Swift or resource file cannot be omitted by a stale project.
+print "Generating $PROJECT_PATH"
+xcodegen generate --spec "$SPEC_PATH" --project "$ROOT_DIR/app" --quiet
 
 if [[ -z "$DEVICE_ID" ]]; then
     DEVICE_ID="$(detect_device_id)"

@@ -1,0 +1,256 @@
+import SwiftData
+import XCTest
+@testable import ListenArc
+
+@MainActor
+final class PlaybackPolicyTests: XCTestCase {
+    private final class FakeTransport: PlaybackTransporting {
+        struct Load: Equatable {
+            let url: URL
+            let initialTime: Double
+            let generation: Int
+        }
+
+        var eventHandler: ((PlaybackTransportEvent) -> Void)?
+        var loads: [Load] = []
+        var playRates: [Double] = []
+        var setRates: [Double] = []
+        var pauseCount = 0
+        var seeks: [Double] = []
+        var stopCount = 0
+
+        func load(url: URL, initialTime: Double, generation: Int) {
+            loads.append(Load(url: url, initialTime: initialTime, generation: generation))
+        }
+        func play(rate: Double) { playRates.append(rate) }
+        func setRate(_ rate: Double) { setRates.append(rate) }
+        func pause() { pauseCount += 1 }
+        func seek(to seconds: Double) { seeks.append(seconds) }
+        func stop() { stopCount += 1 }
+        func emit(_ event: PlaybackTransportEvent) { eventHandler?(event) }
+    }
+
+    private final class FakePublisher: PlaybackPublishing {
+        var commands: PlaybackRemoteCommands?
+        var snapshots: [PlaybackNowPlayingSnapshot] = []
+        var clearCount = 0
+        var nextEnabled: [Bool] = []
+
+        func installRemoteCommands(_ commands: PlaybackRemoteCommands) {
+            self.commands = commands
+        }
+        func publish(_ snapshot: PlaybackNowPlayingSnapshot) { snapshots.append(snapshot) }
+        func clear() { clearCount += 1 }
+        func setNextEnabled(_ enabled: Bool) { nextEnabled.append(enabled) }
+    }
+
+    private func episode(
+        _ id: String, duration: Double = 100, position: Double = 0
+    ) -> Episode {
+        let episode = Episode(
+            guid: id, title: id, pubDate: .now, duration: duration,
+            enclosureURL: "https://example.com/\(id).mp3")
+        episode.internalID = id
+        episode.playPosition = position
+        return episode
+    }
+
+    private func makePlayer() -> (PlayerService, FakeTransport, FakePublisher) {
+        let transport = FakeTransport()
+        let publisher = FakePublisher()
+        return (
+            PlayerService(transport: transport, publisher: publisher),
+            transport, publisher)
+    }
+
+    private func makeContainer() throws -> ModelContainer {
+        try ModelContainer(
+            for: Schema([
+                Podcast.self, Episode.self, AdSegment.self,
+                Chapter.self, Annotation.self
+            ]),
+            configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+    }
+
+    func testLoadFailureIsRecoverableAndRetryClearsError() {
+        let (player, transport, _) = makePlayer()
+        XCTAssertTrue(player.load(episode("failure")))
+        let generation = transport.loads[0].generation
+        XCTAssertTrue(player.playbackRequested)
+        XCTAssertTrue(player.isBuffering)
+
+        transport.emit(.failure(generation: generation, message: "network unavailable"))
+        XCTAssertEqual(player.playbackError, "network unavailable")
+        XCTAssertFalse(player.playbackRequested)
+        XCTAssertFalse(player.isPlaying)
+        XCTAssertFalse(player.isBuffering)
+
+        player.play()
+        XCTAssertNil(player.playbackError)
+        XCTAssertTrue(player.playbackRequested)
+        XCTAssertTrue(player.isBuffering)
+        XCTAssertEqual(transport.playRates.count, 2)
+    }
+
+    func testBufferingRecoversWithoutBecomingAnIntentionalPause() {
+        let (player, transport, publisher) = makePlayer()
+        player.load(episode("buffering"))
+        let generation = transport.loads[0].generation
+
+        transport.emit(.state(generation: generation, .waiting))
+        XCTAssertTrue(player.playbackRequested)
+        XCTAssertTrue(player.isBuffering)
+        XCTAssertFalse(player.isPlaying)
+
+        transport.emit(.state(generation: generation, .playing))
+        XCTAssertTrue(player.playbackRequested)
+        XCTAssertFalse(player.isBuffering)
+        XCTAssertTrue(player.isPlaying)
+        XCTAssertEqual(publisher.snapshots.last?.rate, player.rate)
+    }
+
+    func testInterruptionDuringBufferingResumesOnlyWhenSystemPermits() {
+        let (player, transport, _) = makePlayer()
+        player.load(episode("interruption"))
+        let generation = transport.loads[0].generation
+        transport.emit(.state(generation: generation, .waiting))
+
+        transport.emit(.interruptionBegan(generation: generation))
+        XCTAssertFalse(player.playbackRequested)
+        XCTAssertFalse(player.isBuffering)
+        XCTAssertEqual(transport.pauseCount, 1)
+
+        transport.emit(.interruptionEnded(generation: generation, shouldResume: true))
+        XCTAssertTrue(player.playbackRequested)
+        XCTAssertTrue(player.isBuffering)
+        XCTAssertEqual(transport.playRates.count, 2)
+
+        transport.emit(.interruptionBegan(generation: generation))
+        transport.emit(.interruptionEnded(generation: generation, shouldResume: false))
+        XCTAssertFalse(player.playbackRequested)
+        XCTAssertEqual(transport.playRates.count, 2)
+    }
+
+    func testOldOutputRouteChangePausesPlayback() {
+        let (player, transport, _) = makePlayer()
+        player.load(episode("route"))
+        let generation = transport.loads[0].generation
+        transport.emit(.state(generation: generation, .playing))
+        XCTAssertTrue(player.isPlaying)
+
+        transport.emit(.oldOutputUnavailable(generation: generation))
+        XCTAssertFalse(player.playbackRequested)
+        XCTAssertFalse(player.isPlaying)
+        XCTAssertEqual(transport.pauseCount, 1)
+    }
+
+    func testSeekWhilePausedPreservesIntentAndUsesMeasuredDuration() {
+        let (player, transport, publisher) = makePlayer()
+        let item = episode("seek", duration: 20)
+        player.load(item, autoplay: false)
+        let generation = transport.loads[0].generation
+        transport.emit(.duration(generation: generation, seconds: 120))
+
+        player.seek(to: 70)
+        XCTAssertEqual(player.time, 70)
+        XCTAssertEqual(item.playPosition, 70)
+        XCTAssertEqual(item.duration, 120)
+        XCTAssertTrue(item.assetDurationMeasured == true)
+        XCTAssertEqual(transport.seeks.last, 70)
+        XCTAssertTrue(transport.playRates.isEmpty)
+        XCTAssertFalse(player.playbackRequested)
+        XCTAssertEqual(publisher.snapshots.last?.rate, 0)
+    }
+
+    func testEndOfItemCompletesAndAdvancesQueue() throws {
+        let container = try makeContainer()
+        let context = container.mainContext
+        let current = episode("current", duration: 80)
+        let next = episode("next")
+        current.addedToQueueAt = Date(timeIntervalSince1970: 1)
+        next.addedToQueueAt = Date(timeIntervalSince1970: 2)
+        context.insert(current)
+        context.insert(next)
+        try context.save()
+
+        let (player, transport, _) = makePlayer()
+        player.attach(modelContext: context)
+        player.load(current)
+        let generation = transport.loads[0].generation
+        transport.emit(.duration(generation: generation, seconds: 93))
+        transport.emit(.ended(generation: generation))
+
+        XCTAssertTrue(current.isPlayed)
+        XCTAssertNotNil(current.playedAt)
+        XCTAssertEqual(current.playPosition, 93)
+        XCTAssertNil(current.addedToQueueAt)
+        XCTAssertTrue(player.current === next)
+        XCTAssertEqual(transport.loads.count, 2)
+        XCTAssertEqual(transport.playRates.count, 2)
+    }
+
+    func testStaleCallbacksAfterEpisodeSwitchAreIgnored() {
+        let (player, transport, _) = makePlayer()
+        let first = episode("first")
+        let second = episode("second", position: 12)
+        player.load(first)
+        let oldGeneration = transport.loads[0].generation
+        player.load(second, autoplay: false)
+        let currentGeneration = transport.loads[1].generation
+
+        transport.emit(.failure(generation: oldGeneration, message: "stale failure"))
+        transport.emit(.duration(generation: oldGeneration, seconds: 999))
+        transport.emit(.position(generation: oldGeneration, seconds: 88))
+        transport.emit(.ended(generation: oldGeneration))
+        transport.emit(.interruptionBegan(generation: oldGeneration))
+
+        XCTAssertTrue(player.current === second)
+        XCTAssertEqual(player.time, 12)
+        XCTAssertEqual(player.duration, 100)
+        XCTAssertNil(player.playbackError)
+        XCTAssertFalse(first.isPlayed)
+        XCTAssertFalse(second.isPlayed)
+
+        transport.emit(.duration(generation: currentGeneration, seconds: 140))
+        XCTAssertEqual(player.duration, 140)
+    }
+
+    func testSkippingRemainsUndoablePastFeedDuration() {
+        let (player, transport, _) = makePlayer()
+        let item = episode("skip", duration: 60, position: 80)
+        let segment = AdSegment(start: 75, end: 90)
+        segment.episode = item
+        item.adSegments.append(segment)
+        player.load(item)
+        let generation = transport.loads[0].generation
+        XCTAssertEqual(transport.loads[0].initialTime, 80)
+        transport.emit(.duration(generation: generation, seconds: 100))
+        transport.emit(.state(generation: generation, .playing))
+        transport.emit(.position(generation: generation, seconds: 80))
+
+        XCTAssertEqual(transport.seeks.last, 90)
+        XCTAssertEqual(player.lastSkip?.from, 80)
+        player.undoLastSkip()
+        XCTAssertEqual(transport.seeks.last, 80)
+        XCTAssertNil(player.lastSkip)
+
+        transport.emit(.position(generation: generation, seconds: 80))
+        XCTAssertEqual(transport.seeks.filter { $0 == 90 }.count, 1)
+    }
+
+    func testTransportReducerAndCompletionRejectInvalidInputs() {
+        var state = PlaybackTransportState()
+        state.requestPlay()
+        state.observe(.waiting)
+        state.requestPause()
+        state.observe(.playing)
+        XCTAssertFalse(state.playbackRequested)
+        XCTAssertFalse(state.isBuffering)
+        XCTAssertFalse(state.isPlaying)
+
+        XCTAssertFalse(PlaybackQueuePolicy.shouldComplete(position: .nan, duration: 10))
+        XCTAssertFalse(PlaybackQueuePolicy.shouldComplete(position: 10, duration: 0))
+        XCTAssertFalse(PlaybackQueuePolicy.shouldComplete(position: 8.9, duration: 10))
+        XCTAssertTrue(PlaybackQueuePolicy.shouldComplete(position: 9, duration: 10))
+    }
+}

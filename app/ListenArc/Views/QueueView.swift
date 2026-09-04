@@ -65,7 +65,7 @@ private struct QueueRow: View {
     @Environment(PlayerService.self) private var player
     @Environment(AppModel.self) private var app
 
-    private var live: EpisodeProgress? { pipeline.progress(for: episode.guid) }
+    private var live: EpisodeProgress? { pipeline.progress(for: episode.episodeID) }
 
     /// Ad count rather than a bare "Ready": the queue is where someone decides
     /// what to play next, and "3 ads will be skipped" is the fact that makes

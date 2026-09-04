@@ -16,6 +16,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Iterable, Mapping, Sequence
 
+from .paths import project_root, resolve_path
 from .provenance import write_sidecar
 from .schema import AdBlock, SchemaError, Transcript, read_transcript, write_json
 
@@ -33,15 +34,6 @@ V2_CATEGORIES = {
     "selfPromo",
     "networkCrossPromo",
 }
-
-
-def project_root(value: str | os.PathLike[str] = ".") -> Path:
-    return Path(value).resolve()
-
-
-def resolve_path(root: Path, value: str | os.PathLike[str]) -> Path:
-    path = Path(value)
-    return path if path.is_absolute() else (root / path).resolve()
 
 
 def read_episode_manifest(root: Path) -> list[dict[str, Any]]:

@@ -12,20 +12,20 @@ final class AppAuditBehaviorTests: XCTestCase {
         let invalid = AdSegment(start: 80, end: 70)
 
         XCTAssertEqual(
-            PlayerService.validPlaybackSegments([tail, rejected, invalid, first]),
-            [PlayerService.PlaybackSegment(start: 10, end: 31)])
+            PlaybackSkipPolicy.validSegments([tail, rejected, invalid, first]),
+            [PlaybackSkipPolicy.Segment(start: 10, end: 31)])
     }
 
     func testUndoSuppressionCoversTheRestOfTheSkippedSegment() {
-        let segment = PlayerService.PlaybackSegment(start: 10, end: 30)
+        let segment = PlaybackSkipPolicy.Segment(start: 10, end: 30)
 
         // The old one-second suppression re-skipped here.
         XCTAssertEqual(
-            PlayerService.skipTarget(
+            PlaybackSkipPolicy.target(
                 at: 14, segments: [segment], suppressedUntil: 13),
             30)
         // Undo now suppresses through the original segment boundary.
-        XCTAssertNil(PlayerService.skipTarget(
+        XCTAssertNil(PlaybackSkipPolicy.target(
             at: 14, segments: [segment], suppressedUntil: 30))
     }
 
@@ -124,7 +124,7 @@ final class AppAuditBehaviorTests: XCTestCase {
         try context.save()
 
         EpisodeAutomation.cleanupPlayed(
-            context: context, keeping: current.guid)
+            context: context, keeping: current.episodeID)
 
         XCTAssertNil(stale.transcriptJSON)
         XCTAssertEqual(stale.processing, .none)

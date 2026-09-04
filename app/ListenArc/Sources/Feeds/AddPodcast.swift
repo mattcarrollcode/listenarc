@@ -10,15 +10,17 @@ func addPodcast(
     artworkFallback: String? = nil,
     app: AppModel? = nil,
     pipeline: Pipeline? = nil
-) -> Podcast? {
+) throws -> Podcast {
     // A feed with no playable items is almost always an error page that
     // happened to parse as XML. Never let one become a subscription.
-    guard !parsed.items.isEmpty else { return nil }
-    let existing = try? context.fetch(
+    guard !parsed.items.isEmpty else { throw FeedMergeError.noPlayableEpisodes }
+    let existing = try context.fetch(
         FetchDescriptor<Podcast>(predicate: #Predicate { $0.feedURL == feed }))
     let podcast: Podcast
-    if let found = existing?.first {
+    let insertedPodcast: Bool
+    if let found = existing.first {
         podcast = found
+        insertedPodcast = false
     } else {
         podcast = Podcast(
             feedURL: feed,
@@ -27,19 +29,34 @@ func addPodcast(
             artworkURL: parsed.artworkURL ?? artworkFallback,
             summary: parsed.summary)
         context.insert(podcast)
+        insertedPodcast = true
     }
-    if podcast.artworkURL == nil {
-        podcast.artworkURL = parsed.artworkURL ?? artworkFallback
+    let podcastSnapshot = PodcastMergeSnapshot(podcast)
+    _ = podcast.ensureStableID()
+    if !parsed.title.isEmpty { podcast.title = parsed.title }
+    if !parsed.author.isEmpty { podcast.author = parsed.author }
+    if !parsed.summary.isEmpty { podcast.summary = parsed.summary }
+    if let artwork = parsed.artworkURL ?? artworkFallback, !artwork.isEmpty {
+        podcast.artworkURL = artwork
     }
     podcast.lastRefreshedAt = .now
 
+    // One relationship fault/fetch, indexed in memory. The old code issued a
+    // global GUID query for every feed item and also collided across feeds.
+    let currentEpisodes = podcast.episodes
+    var existingByGUID = Dictionary(
+        currentEpisodes.map { ($0.guid, $0) }, uniquingKeysWith: { first, _ in first })
+    var episodeSnapshots: [(Episode, EpisodeMergeSnapshot)] = []
     var newEpisodes: [Episode] = []
+    var seen = Set<String>()
     for item in parsed.items {
-        let guid = item.guid
-        var descriptor = FetchDescriptor<Episode>(
-            predicate: #Predicate { $0.guid == guid })
-        descriptor.fetchLimit = 1
-        guard (try? context.fetch(descriptor))?.isEmpty != false else { continue }
+        guard seen.insert(item.guid).inserted else { continue }
+        if let episode = existingByGUID[item.guid] {
+            episodeSnapshots.append((episode, EpisodeMergeSnapshot(episode)))
+            merge(item, into: episode)
+            _ = episode.ensureIdentity(podcast: podcast)
+            continue
+        }
         let episode = Episode(
             guid: item.guid,
             title: item.title,
@@ -49,10 +66,23 @@ func addPodcast(
             enclosureURL: item.enclosureURL,
             enclosureLength: item.enclosureLength)
         episode.podcast = podcast
+        _ = episode.ensureIdentity(podcast: podcast)
         context.insert(episode)
         newEpisodes.append(episode)
+        existingByGUID[item.guid] = episode
     }
-    Persistence.save(context, operation: "Save podcast feed", pipeline: pipeline)
+    do {
+        try Persistence.saveRequired(
+            context, operation: "Save podcast feed", pipeline: pipeline)
+    } catch {
+        // Do not roll back the shared context: it may contain unrelated user
+        // edits. Restore only the operation's mutations.
+        podcastSnapshot.restore(podcast)
+        for (episode, snapshot) in episodeSnapshots { snapshot.restore(episode) }
+        for episode in newEpisodes { context.delete(episode) }
+        if insertedPodcast { context.delete(podcast) }
+        throw error
+    }
     EpisodeAutomation.applyPodcastRules(
         to: podcast,
         newEpisodes: newEpisodes,
@@ -60,4 +90,100 @@ func addPodcast(
         app: app,
         pipeline: pipeline)
     return podcast
+}
+
+enum FeedMergeError: LocalizedError {
+    case noPlayableEpisodes
+    var errorDescription: String? { "The podcast feed has no playable episodes." }
+}
+
+private func merge(_ item: ParsedItem, into episode: Episode) {
+    if !item.title.isEmpty { episode.title = item.title }
+    episode.subtitle = item.subtitle
+    episode.pubDate = item.pubDate
+    episode.enclosureLength = item.enclosureLength
+    if episode.assetDurationMeasured != true, item.duration > 0 {
+        episode.duration = item.duration
+    }
+    guard episode.enclosureURL != item.enclosureURL else {
+        if episode.replacementEnclosureURL == item.enclosureURL {
+            episode.replacementEnclosureURL = nil
+        }
+        return
+    }
+    let hasAssetDerivedState = episode.localFileName != nil
+        || episode.transcriptJSON?.isEmpty == false
+        || !episode.adSegments.isEmpty
+    if hasAssetDerivedState {
+        // Keep the current enclosure as the identity of the downloaded or
+        // transcribed asset. A deliberate download reprocess adopts the new
+        // publisher URL and invalidates all derived work together.
+        episode.replacementEnclosureURL = item.enclosureURL
+    } else {
+        episode.enclosureURL = item.enclosureURL
+        episode.replacementEnclosureURL = nil
+    }
+}
+
+private struct PodcastMergeSnapshot {
+    let title: String
+    let author: String
+    let artworkURL: String?
+    let summary: String
+    let lastRefreshedAt: Date?
+    let stableID: String?
+
+    init(_ podcast: Podcast) {
+        title = podcast.title
+        author = podcast.author
+        artworkURL = podcast.artworkURL
+        summary = podcast.summary
+        lastRefreshedAt = podcast.lastRefreshedAt
+        stableID = podcast.stableID
+    }
+
+    func restore(_ podcast: Podcast) {
+        podcast.title = title
+        podcast.author = author
+        podcast.artworkURL = artworkURL
+        podcast.summary = summary
+        podcast.lastRefreshedAt = lastRefreshedAt
+        podcast.stableID = stableID
+    }
+}
+
+private struct EpisodeMergeSnapshot {
+    let title: String
+    let subtitle: String
+    let pubDate: Date
+    let duration: Double
+    let enclosureURL: String
+    let enclosureLength: Int64?
+    let replacementEnclosureURL: String?
+    let internalID: String?
+    let publisherIdentity: String?
+
+    init(_ episode: Episode) {
+        title = episode.title
+        subtitle = episode.subtitle
+        pubDate = episode.pubDate
+        duration = episode.duration
+        enclosureURL = episode.enclosureURL
+        enclosureLength = episode.enclosureLength
+        replacementEnclosureURL = episode.replacementEnclosureURL
+        internalID = episode.internalID
+        publisherIdentity = episode.publisherIdentity
+    }
+
+    func restore(_ episode: Episode) {
+        episode.title = title
+        episode.subtitle = subtitle
+        episode.pubDate = pubDate
+        episode.duration = duration
+        episode.enclosureURL = enclosureURL
+        episode.enclosureLength = enclosureLength
+        episode.replacementEnclosureURL = replacementEnclosureURL
+        episode.internalID = internalID
+        episode.publisherIdentity = publisherIdentity
+    }
 }

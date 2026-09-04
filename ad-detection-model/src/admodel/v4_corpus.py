@@ -46,6 +46,11 @@ def curated_urls(path: str | Path) -> tuple[list[str], list[str]]:
     """Return stable unique IDs and explicitly recorded duplicate IDs."""
 
     source = Path(path)
+    if not source.is_file():
+        raise V4CorpusError(
+            f"curated V4 source list is missing at {source}; "
+            "restore data/source-lists/v4-curated-youtube.txt"
+        )
     ids: list[str] = []
     duplicates: list[str] = []
     seen: set[str] = set()
@@ -69,7 +74,10 @@ def curated_urls(path: str | Path) -> tuple[list[str], list[str]]:
 
 def prepare(project_root: str | Path, source_list: str | Path) -> dict[str, Any]:
     root = Path(project_root).resolve()
-    source = Path(source_list).resolve()
+    source = Path(source_list)
+    if not source.is_absolute():
+        source = root / source
+    source = source.resolve()
     ids, duplicates = curated_urls(source)
     manifest = {
         "schemaVersion": SCHEMA_VERSION,
@@ -304,7 +312,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("command", choices=("prepare", "finalize", "validate"))
     parser.add_argument("--project-root", default=".")
-    parser.add_argument("--source-list", default="../plans/manual-youtube-video-training-set")
+    parser.add_argument(
+        "--source-list",
+        default="data/source-lists/v4-curated-youtube.txt",
+        help="curated URL list relative to --project-root (default: %(default)s)",
+    )
     args = parser.parse_args(argv)
     if args.command == "prepare":
         result = prepare(args.project_root, args.source_list)
