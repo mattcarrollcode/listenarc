@@ -2,7 +2,7 @@
 
 Date: 2026-09-04
 Reviewed revision: `cb86302` (working tree clean at the start of the review).
-Status: proposed implementation plan; this review changes documentation only.
+Status: archived; implemented in `c4ebe67`. See the adjacent implementation record for verification limits. Background device failures need evidence from the follow-up plan `../APP-DIAGNOSTIC-LOGGING.md` before choosing fixes.
 
 ## 1. Assessment and scope
 

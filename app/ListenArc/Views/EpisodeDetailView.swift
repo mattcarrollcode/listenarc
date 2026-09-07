@@ -34,9 +34,24 @@ struct EpisodeDetailView: View {
 
             Section {
                 if episode.processing == .ready {
+                    if episode.analysisDegradation != nil || episode.analysisModelVersion == "model-none" {
+                        Text("Playable · limited ad detection. Re-run ad detection to retry full analysis.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                    if let outcome = episode.chapterOutcome, outcome != "complete" {
+                        Text("Chapters: \(outcome.replacingOccurrences(of: "_", with: " "))")
+                            .font(.caption).foregroundStyle(.secondary)
+                        Button("Retry chapters") {
+                            Task { await pipeline.generateChaptersIfNeeded(episode, retry: true) }
+                        }
+                    }
                     Text("Ready · \(episode.activeAdSegments.count) ads · \(episode.chapters.count) chapters · \(episode.isDownloaded ? "Downloaded" : "Streaming")")
                         .font(.subheadline.weight(.medium))
                 } else {
+                    if (episode.preparationRetryNotBefore ?? .distantPast) > .now {
+                        Text("Waiting for speech assets. Automatic preparation will retry later; Prepare retries now.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
                     let progress = live?.value ?? Pipeline.forecast(for: episode)
                     PipelineStepsView(progress: progress)
                         .padding(.vertical, 4)

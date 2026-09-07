@@ -5,6 +5,17 @@ import FoundationModels
 /// playback path: ads are detected first, the episode becomes ready, and this
 /// service fills in navigation metadata opportunistically afterward.
 enum ChapterService {
+    static func failureKind(_ error: Error) -> String {
+        if error is CancellationError { return "canceled" }
+        if let error = error as? LanguageModelSession.GenerationError {
+            switch error {
+            case .guardrailViolation, .refusal: return "guardrail_refused"
+            case .assetsUnavailable: return "unavailable"
+            default: return "transient_failure"
+            }
+        }
+        return "transient_failure"
+    }
     private static let availabilityCache = ChapterAvailabilityCache()
 
     /// A real, benign generation is the availability test. The simulator can
@@ -24,6 +35,7 @@ enum ChapterService {
                 }
                 return produced
             } catch {
+                Diagnostics.emit("Chapters.error", outcome: "failed", error: error)
                 return false
             }
         }
@@ -36,14 +48,20 @@ enum ChapterService {
         segments: [TranscriptSegment],
         adSpans: [(start: Double, end: Double)]
     ) async throws -> [(start: Double, title: String)] {
+        Diagnostics.emit("chapters.generate", outcome: "started", fields: ["segments": "\(segments.count)"])
         guard !segments.isEmpty else { return [] }
-        guard await isAvailable() else { throw ChapterError.unavailable }
+        guard await isAvailable() else {
+            Diagnostics.emit("chapters.availability", outcome: "skipped", fields: ["reason": "unavailable"])
+            throw ChapterError.unavailable
+        }
 
         let chunks = ChapterChunker(bodyCharBudget: 3_500,
                                     overlapChars: 1_200).plan(segments)
         var candidates: [ChapterCandidate] = []
 
         for chunk in chunks {
+            try Task.checkCancellation()
+            Diagnostics.emit("chapters.chunk", fields: ["index": "\(chunk.id)", "count": "\(chunks.count)"])
             let prompt = ChapterPrompt.body(chunk, segments)
             let session = LanguageModelSession(
                 model: SystemLanguageModel.default,
@@ -95,6 +113,8 @@ actor ChapterAvailabilityCache {
         now: Date = .now,
         probe: @escaping @Sendable () async -> Bool
     ) async -> Bool {
+        let diagnosticSpan = DiagnosticSpan.begin("Chapters.resolve")
+        defer { diagnosticSpan?.end() }
         if let cached,
            cached.available || now.timeIntervalSince(cached.checkedAt) < retryInterval {
             return cached.available
@@ -179,6 +199,8 @@ private struct ChapterChunker {
 
     static func resolve(_ line: Int, in chunk: ChapterChunk,
                         segmentCount: Int) -> Int? {
+        let diagnosticSpan = DiagnosticSpan.begin("Chapters.resolve")
+        defer { diagnosticSpan?.end() }
         guard line >= 0, line < segmentCount else { return nil }
         // A chapter emitted entirely in the replayed overlap was already
         // judged by the preceding chunk and must not be duplicated.

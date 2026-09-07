@@ -117,6 +117,16 @@ enum UserOverride: Int, Codable, Sendable { case none = 0, notAnAd, adjusted }
     // lightweight-migratable. A nil checkpoint means transcriptJSON, when
     // present, is complete; a non-nil value makes it explicitly resumable.
     var transcriptCompleteThrough: Double?
+    var transcriptTimebaseVersion: Int?
+    var transcriptCheckpointAsset: String?
+    var chapterAttemptRevision: String?
+    var chapterOutcome: String?
+    var chapterRetryAfter: Date?
+    var chapterFailureCount: Int?
+    var analysisDegradation: String?
+    var analysisRetryAfter: Date?
+    var analysisRetryCount: Int?
+    var preparationRetryNotBefore: Date?
     var preparationRequestedAt: Date?
     /// Rejects callbacks from a superseded preparation run.
     var preparationGeneration: String?
@@ -271,6 +281,12 @@ enum UserOverride: Int, Codable, Sendable { case none = 0, notAnAd, adjusted }
     /// episode from the queue, the feed rules, and every background pass for
     /// good. Failures now expire.
     func needsPreparation(now: Date = .now) -> Bool {
+        if (preparationRetryNotBefore ?? .distantPast) > now { return false }
+        if processing == .ready, analysisDegradation == "inference_failed",
+           !isCompleted, !enclosureURL.isEmpty,
+           (analysisRetryCount ?? 0) < 3 {
+            return (analysisRetryAfter ?? .distantFuture) <= now
+        }
         guard !enclosureURL.isEmpty, !isCompleted, processing != .ready else {
             return false
         }
@@ -322,6 +338,9 @@ struct EpisodeArtifactState: Equatable, Sendable {
 }
 
 @Model final class AdSegment {
+    /// Used only after successful persistence; no UUID or diagnostic column
+    /// is created for every detection while diagnostic capture is disabled.
+    var diagnosticID: String { String(describing: persistentModelID) }
     var start: Double
     var end: Double
     var evidence: [String]
@@ -362,6 +381,7 @@ struct EpisodeArtifactState: Equatable, Sendable {
 /// User ground truth. Deliberately separate from `AdSegment` so it survives
 /// reprocessing when the detector version changes (plans/MVP.md §5).
 @Model final class Annotation {
+    var diagnosticID: String { String(describing: persistentModelID) }
     var start: Double
     var end: Double
     var kind: String          // missed_ad | not_an_ad | boundary_adjust

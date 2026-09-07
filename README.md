@@ -90,4 +90,6 @@ Simulator tests do not validate real audio routes, lock-screen controls, backgro
 
 The static website has automated no-JavaScript/accessibility checks, but browser interaction and visual inspection were not available in this implementation environment. Treat those checks as necessary, not as evidence of cross-browser visual approval.
 
-See `plans/CODEBASE-SIMPLIFICATION-AND-RELIABILITY-IMPLEMENTATION.md` for the finding-by-finding completion and evidence matrix.
+See `plans/previous/CODEBASE-SIMPLIFICATION-AND-RELIABILITY-IMPLEMENTATION.md` for the finding-by-finding completion and evidence matrix. The diagnostic logging plan is `plans/APP-DIAGNOSTIC-LOGGING.md`, with results in `plans/APP-DIAGNOSTIC-LOGGING-IMPLEMENTATION.md`.
+
+Diagnostic logging is available in Settings beside Developer, **off by default**. Enable it to reproduce a problem, then explicitly export and choose Save/Share. Captures stay local and are never uploaded automatically. See [diagnostic logging](docs/diagnostics.md) for privacy, annotation content, and the offline reader.

@@ -89,9 +89,12 @@ enum PodcastSearch {
     private static func request(
         _ url: URL, session: URLSession
     ) async throws -> Data {
+        return try await Diagnostics.withAsyncOperation("discovery.operation") {
+        Diagnostics.emit("discovery.request", outcome: "started")
         do {
             try Task.checkCancellation()
             let (data, response) = try await session.data(from: url)
+            Diagnostics.emit("discovery.response", fields: ["bytes": "\(data.count)", "status": "\((response as? HTTPURLResponse)?.statusCode ?? 0)"])
             try Task.checkCancellation()
             guard let http = response as? HTTPURLResponse else {
                 throw PodcastDiscoveryError.unavailable
@@ -107,7 +110,9 @@ enum PodcastSearch {
         } catch let error as PodcastDiscoveryError {
             throw error
         } catch {
+            Diagnostics.emit("discovery.request", outcome: "failed", error: error)
             throw PodcastDiscoveryError.unavailable
+        }
         }
     }
 

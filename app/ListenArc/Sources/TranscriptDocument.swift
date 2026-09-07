@@ -26,6 +26,8 @@ struct TranscriptDocument: Sendable, Equatable {
     /// there, then do the JSON decode and merge away from the render path.
     @MainActor
     static func make(episode: Episode) async -> TranscriptDocument {
+        let diagnosticSpan = DiagnosticSpan.begin("TranscriptDocument.make")
+        defer { diagnosticSpan?.end() }
         let transcriptJSON = episode.transcriptJSON
         let adSpans = episode.activeAdSegments.map {
             AdSpan(start: $0.start, end: $0.end)
@@ -38,6 +40,8 @@ struct TranscriptDocument: Sendable, Equatable {
     /// Pure construction hook used by the detached builder and by logic tests.
     nonisolated static func make(transcriptJSON: Data?,
                                  adSpans: [AdSpan]) -> TranscriptDocument {
+        let diagnosticSpan = DiagnosticSpan.begin("TranscriptDocument.make")
+        defer { diagnosticSpan?.end() }
         guard let transcriptJSON,
               let segments = try? JSONDecoder().decode(
                 [TranscriptSegment].self, from: transcriptJSON) else {
@@ -51,6 +55,8 @@ struct TranscriptDocument: Sendable, Equatable {
     /// predicate a single O(n + m) pass instead of a scan for every line.
     nonisolated static func make(segments: [TranscriptSegment],
                                  adSpans: [AdSpan]) -> TranscriptDocument {
+        let diagnosticSpan = DiagnosticSpan.begin("TranscriptDocument.make")
+        defer { diagnosticSpan?.end() }
         let sortedSpans = adSpans
             .filter { $0.start.isFinite && $0.end.isFinite && $0.end >= $0.start }
             .sorted { $0.start < $1.start }

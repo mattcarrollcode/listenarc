@@ -34,6 +34,7 @@ struct BackgroundPreparationDrainResult: Equatable {
     let advanced: Int
     let expired: Bool
     let remaining: Int
+    var failed: Int = 0
 }
 
 /// Shared queue-draining loop for the continued task and Simulator logic
@@ -51,6 +52,7 @@ enum BackgroundPreparationDrainer {
         var attemptedGUIDs: Set<String> = []
         var attempted = 0
         var advanced = 0
+        var failed = 0
         var seenGUIDs = Set(fetchPending().map(\.episodeID))
 
         while !isExpired() {
@@ -66,13 +68,14 @@ enum BackgroundPreparationDrainer {
             await process(episode)
             attempted += 1
             if episode.processing != before { advanced += 1 }
+            if episode.processing != .ready || episode.analysisDegradation != nil { failed += 1 }
         }
 
         return BackgroundPreparationDrainResult(
             attempted: attempted,
             advanced: advanced,
             expired: isExpired(),
-            remaining: fetchPending().count)
+            remaining: fetchPending().count, failed: failed)
     }
 }
 

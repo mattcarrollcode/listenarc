@@ -6,7 +6,7 @@ struct RootView: View {
     @Environment(\.scenePhase) private var scenePhase
     @Query(sort: \Podcast.addedAt, order: .reverse) private var podcasts: [Podcast]
 
-    @State private var player = PlayerService()
+    @Environment(PlayerService.self) private var player
     @State private var app = AppModel()
     @Environment(Pipeline.self) private var pipeline
     @AppStorage("startTab") private var tab = 0
@@ -264,12 +264,11 @@ extension RootView {
         // The Simulator ships no speech models, so fall back to the bundled
         // real transcript rather than failing the demo path.
         if case .unavailable(let why) = await TranscriptionService.availability() {
-            NSLog("ListenArc autoProcess: transcription unavailable — %@", why)
+            Diagnostics.emit("automation.speech_unavailable", outcome: "skipped", fields: ["reason": why])
             let openSample = UserDefaults.standard.integer(forKey: "openSample")
             let size: SampleData.Size = openSample == 2 ? .large : .standard
             if let sample = SampleData.install(into: context, size: size) {
-                NSLog("ListenArc autoProcess: sample loaded, %d ad segments",
-                      sample.adSegments.count)
+                Diagnostics.emit("automation.sample_loaded", fields: ["segments": "\(sample.adSegments.count)"])
                 if openSample > 0 {
                     sampleEpisode = sample
                 }
@@ -277,10 +276,10 @@ extension RootView {
             return
         }
         guard let episode = candidates.first else {
-            NSLog("ListenArc autoProcess: no episodes available")
+            Diagnostics.emit("automation.no_episodes", outcome: "skipped")
             return
         }
-        NSLog("ListenArc autoProcess: %@ (%.0fs)", episode.title, episode.duration)
+        Diagnostics.emit("automation.process", episode: episode.episodeID, fields: ["duration": "\(episode.duration)"])
         pipeline.process(episode)
     }
 }

@@ -32,16 +32,29 @@ final class PlaybackPolicyTests: XCTestCase {
 
     private final class FakePublisher: PlaybackPublishing {
         var commands: PlaybackRemoteCommands?
+        var installationCount = 0
         var snapshots: [PlaybackNowPlayingSnapshot] = []
         var clearCount = 0
         var nextEnabled: [Bool] = []
 
         func installRemoteCommands(_ commands: PlaybackRemoteCommands) {
+            installationCount += 1
             self.commands = commands
         }
         func publish(_ snapshot: PlaybackNowPlayingSnapshot) { snapshots.append(snapshot) }
         func clear() { clearCount += 1 }
         func setNextEnabled(_ enabled: Bool) { nextEnabled.append(enabled) }
+    }
+
+    func testRemoteCommandsAttachOnceAndNotDuringInitialization() throws {
+        let publisher = FakePublisher()
+        let player = PlayerService(transport: FakeTransport(), publisher: publisher)
+        XCTAssertEqual(publisher.installationCount, 0)
+        let episode = Episode(guid: "fixture", title: "Fixture", pubDate: .now, duration: 60,
+                              enclosureURL: "https://example.invalid/audio.mp3")
+        _ = player.load(episode, autoplay: false)
+        _ = player.load(episode, autoplay: false)
+        XCTAssertEqual(publisher.installationCount, 1)
     }
 
     private func episode(

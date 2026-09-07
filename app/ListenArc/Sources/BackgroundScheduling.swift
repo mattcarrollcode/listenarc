@@ -2,7 +2,6 @@ import Foundation
 import BackgroundTasks
 import SwiftData
 import UIKit
-import OSLog
 
 // MARK: - Background processing
 
@@ -19,9 +18,7 @@ enum BackgroundWork {
     /// its identifier again is not the documented "replace the pending
     /// request" case; it is a second task for a slot that already has one.
     private static var liveContinuedSlots: Set<String> = []
-    private static let logger = Logger(
-        subsystem: Bundle.main.bundleIdentifier ?? "ListenArc",
-        category: "BackgroundWork")
+
 
     /// Which slot a continued-processing task belongs to. Persisted because a
     /// continued task can outlive the process that submitted it, and the
@@ -105,17 +102,17 @@ enum BackgroundWork {
             // Not fatal: everything these tasks do also happens in the
             // foreground. Worth a non-debug line, because it silently removes
             // all background catch-up for the life of the process.
-            logger.error("""
+            Diagnostics.emit("legacy.BackgroundScheduling.error", fields: ["message": """
                 Background launch handler rejected \
-                (processing: \(registeredProcessing, privacy: .public), \
-                refresh: \(registeredRefresh, privacy: .public)); \
+                (processing: \(registeredProcessing), \
+                refresh: \(registeredRefresh)); \
                 those requests will not be submitted this launch
-                """)
+                """])
         }
-        logger.info("""
+        Diagnostics.emit("legacy.BackgroundScheduling.info", fields: ["message": """
             Registered background launch handlers; \
-            continued slots: \(registeredContinuedSlots.count, privacy: .public)
-            """)
+            continued slots: \(registeredContinuedSlots.count)
+            """])
     }
 
     /// Every `BGTaskScheduler.submit` in the app goes through here.
@@ -130,14 +127,24 @@ enum BackgroundWork {
     /// process still dies moments later (measured). Prevention is the only
     /// defence, which is what the registration gates and the concrete
     /// permitted-identifier list exist for.
-    private static func submit(_ request: BGTaskRequest, describedAs what: String) {
+    @discardableResult
+    private static func submit(_ request: BGTaskRequest, describedAs what: String) -> Bool {
+        let requestID = DiagnosticRecorder.shared.isEnabled ? UUID().uuidString : "not_captured"
+        Diagnostics.emit("scheduler.submit", outcome: "started", fields: ["identifier": request.identifier,
+            "request_id": requestID, "resources": "cpu_network", "kind": what, "earliest": request.earliestBeginDate?.description ?? "unspecified",
+            "network": (request as? BGProcessingTaskRequest).map { "\($0.requiresNetworkConnectivity)" } ?? "unspecified",
+            "power": (request as? BGProcessingTaskRequest).map { "\($0.requiresExternalPower)" } ?? "unspecified"])
         do {
             try BGTaskScheduler.shared.submit(request)
+            Diagnostics.emit("scheduler.submit", outcome: "succeeded", fields: ["identifier": request.identifier, "request_id": requestID, "meaning": "accepted_not_launched"])
+            return true
         } catch {
-            logger.error("""
-                \(what, privacy: .public) not scheduled: \
-                \(error.localizedDescription, privacy: .public)
-                """)
+            Diagnostics.emit("scheduler.submit", outcome: "refused", fields: ["identifier": request.identifier, "request_id": requestID], error: error)
+            Diagnostics.emit("legacy.BackgroundScheduling.error", fields: ["message": """
+                \(what) not scheduled: \
+                \(error.localizedDescription)
+                """])
+            return false
         }
     }
 
@@ -193,14 +200,16 @@ enum BackgroundWork {
     /// runtime this callback gets is measured in seconds and the person may
     /// not open the app for hours.
     static func resumeAfterBackgroundDownloads() {
+        Diagnostics.emit("download.handoff", outcome: "started")
         guard let context = contextProvider?() else { return }
         let reconciled = reconcileDownloads(
             in: context, pipeline: pipelineProvider?())
         let pending = pendingEpisodes(in: context)
+        Diagnostics.emit("download.reconciliation", fields: ["attached": "\(reconciled)", "pending": "\(pending.count)"])
         if chainDownloadDelivery(
             reconciled: reconciled, hasPending: !pending.isEmpty,
             submit: { submitProcessingSoon(pending: pending) }) {
-            logger.info("Background download batch delivered; queued a processing pass")
+            Diagnostics.emit("legacy.BackgroundScheduling.info", fields: ["message": "Background download batch delivered; queued a processing pass"])
         }
     }
 
@@ -230,15 +239,14 @@ enum BackgroundWork {
                                          pending: [Episode]? = nil) {
         guard registeredProcessing else { return }
         let request = BGProcessingTaskRequest(identifier: BackgroundIdentifiers.processing)
-        // Only the download stage touches the network. Once the audio is on
-        // disk the pass is transcription and detection, both entirely local,
-        // and an unnecessary constraint only narrows the windows in which iOS
-        // will agree to run the task at all.
+        // Speech asset installation may need network even after audio lands.
+        // Conservatively request network for unfinished transcripts; do not
+        // probe Speech just to build a scheduler request.
         let episodes = pending
             ?? contextProvider?().map { pendingEpisodes(in: $0) }
             ?? []
         request.requiresNetworkConnectivity = episodes.contains {
-            $0.verifiedLocalURL == nil
+            $0.verifiedLocalURL == nil || $0.transcriptJSON == nil || $0.transcriptCompleteThrough != nil
         }
         request.requiresExternalPower = UserDefaults.standard.bool(
             forKey: AppDefaults.prepareOnlyWhileChargingKey)
@@ -246,13 +254,14 @@ enum BackgroundWork {
         submit(request, describedAs: "Background processing")
     }
 
-    /// Direct user actions get their own system progress UI and also keep the
-    /// pipeline-wide drainer alive for everything else that is pending.
+    /// User actions use one batch progress surface, never duplicate direct and
+    /// drainer tasks for the same preparation.
     static func prepareNow(_ episode: Episode, pipeline: Pipeline) {
+        Diagnostics.emit("user.prepare", episode: episode.episodeID)
         guard episode.processing != .ready else { return }
         guard pipeline.recordPreparationRequest(episode) else { return }
         startPreparation(episode, pipeline: pipeline)
-        submitDirectContinuedProcessing(for: episode)
+        continueForegroundPreparations(userInitiated: true)
     }
 
     /// Common foreground preparation entry point used by queue and podcast
@@ -274,8 +283,9 @@ enum BackgroundWork {
     /// Batch automation calls this once after admitting all of its episodes;
     /// repeating either XPC submission per row only replaces the same pending
     /// request and turns a foreground sweep into avoidable launch work.
-    static func continueForegroundPreparations() {
-        submitForegroundDrainer()
+    static func continueForegroundPreparations(userInitiated: Bool = false) {
+        Diagnostics.emit("scheduler.origin", fields: ["origin": userInitiated ? "user_action" : "automatic_catchup"])
+        if userInitiated { submitForegroundDrainer() }
         // A continued-processing request can be refused outright when the
         // per-app limit is reached, so always leave a BGProcessing successor
         // queued rather than making the tap depend on getting a slot.
@@ -309,32 +319,9 @@ enum BackgroundWork {
             title: "Preparing episodes",
             subtitle: "Checking pending work")
         request.strategy = .queue
-        submit(request, describedAs: "Continued preparation drainer")
-    }
-
-    private static func submitDirectContinuedProcessing(for episode: Episode) {
-        // No registered slot means no submittable identifier. Skipping is the
-        // only safe option: BGTaskScheduler raises an uncatchable exception
-        // for an unregistered identifier rather than throwing.
-        let identifier = BackgroundIdentifiers.continuedDirect
-        guard registeredContinuedSlots.contains(identifier),
-              !liveContinuedSlots.contains(identifier) else {
-            logger.debug("Direct continued-processing slot is busy; skipping request")
-            return
+        if !submit(request, describedAs: "Continued preparation drainer") {
+            releaseContinuedSlot(identifier)
         }
-
-        var slots = continuedSlots()
-        slots[identifier] = episode.episodeID
-        setContinuedSlots(slots)
-
-        let request = BGContinuedProcessingTaskRequest(
-            identifier: identifier,
-            title: "Preparing episode",
-            subtitle: continuedTaskText(episode.title))
-        request.strategy = .queue
-        // Foreground pipeline work and its durable download proceed either
-        // way, so a refusal here is only ever a log line.
-        submit(request, describedAs: "Continued processing")
     }
 
     private static func continuedSlots() -> [String: String] {
@@ -354,13 +341,14 @@ enum BackgroundWork {
     }
 
     private static func handleProcessing(_ task: BGProcessingTask) {
-        BackgroundRuntime.beginSystemTask()
+        Diagnostics.emit("scheduler.launch", outcome: "started", fields: ["identifier": task.identifier, "kind": "processing"])
+        let diagnosticGrant = BackgroundRuntime.beginSystemTask()
         schedule(processing: true)
 
         guard let pipeline = pipelineProvider?(),
               let context = contextProvider?() else {
             BackgroundRunHistory.recordProcessing(outcome: "Unavailable", episodes: 0)
-            BackgroundRuntime.endSystemTask()
+            BackgroundRuntime.endSystemTask(diagnosticGrant)
             task.setTaskCompleted(success: false)
             return
         }
@@ -378,39 +366,45 @@ enum BackgroundWork {
             await BackgroundPreparationDrainer.run(
                 fetchPending: { pendingEpisodes(in: context) },
                 isExpired: { Task.isCancelled },
-                process: { await pipeline.processAndWait($0) })
+                process: { _ = await pipeline.processAndWait($0) })
         }
-        task.expirationHandler = { work.cancel() }
+        task.expirationHandler = {
+            onMainActor { DiagnosticContext.snapshot(reason: "processing_expiration") }
+            Diagnostics.emit("scheduler.expired", outcome: "canceled", fields: ["identifier": task.identifier, "decision": "cancel_worker"])
+            work.cancel()
+        }
 
         Task { @MainActor in
             let result = await work.value
-            let success = !work.isCancelled
-            let outcome = success ? "Completed" : "Expired"
+            let success = !work.isCancelled && result.remaining == 0 && result.failed == 0
+            Diagnostics.emit("scheduler.drain_result", fields: ["attempted": "\(result.attempted)", "advanced": "\(result.advanced)", "remaining": "\(result.remaining)", "reported_success": "\(success)"])
+            let outcome = success ? "Completed" : (work.isCancelled ? "Expired" : "Incomplete")
             BackgroundRunHistory.recordProcessing(
                 outcome: outcome, episodes: result.advanced)
-            logger.info("Processing run \(outcome, privacy: .public); advanced \(result.advanced) episodes")
+            Diagnostics.emit("legacy.BackgroundScheduling.info", fields: ["message": "Processing run \(outcome); advanced \(result.advanced) episodes"])
             // An expired run leaves its remaining episodes checkpointed. Pull
             // the successor submitted at the top of this handler back in from
             // the periodic floor so the rest is not held for three hours.
             let remaining = pendingEpisodes(in: context)
             if !remaining.isEmpty { submitProcessingSoon(pending: remaining) }
-            BackgroundRuntime.endSystemTask()
+            BackgroundRuntime.endSystemTask(diagnosticGrant)
             task.setTaskCompleted(success: success)
         }
     }
 
     private static func handleRefresh(_ task: BGAppRefreshTask) {
+        Diagnostics.emit("scheduler.launch", outcome: "started", fields: ["identifier": task.identifier, "kind": "refresh"])
         // A refresh grant is system-granted runtime like any other, and
         // `FeedRefresh` can admit pipeline work through `applyPodcastRules`.
         // Counting it keeps G1's rule honest: while this task holds the
         // process, a UIKit stage assertion expiring is not evidence that the
         // app is about to be suspended.
-        BackgroundRuntime.beginSystemTask()
+        let diagnosticGrant = BackgroundRuntime.beginSystemTask(compute: false)
         schedule(processing: false)
 
         guard let context = contextProvider?() else {
             BackgroundRunHistory.recordRefresh(outcome: "Unavailable", feeds: 0)
-            BackgroundRuntime.endSystemTask()
+            BackgroundRuntime.endSystemTask(diagnosticGrant)
             task.setTaskCompleted(success: false)
             return
         }
@@ -442,7 +436,10 @@ enum BackgroundWork {
             return (refreshed: refreshed, attempted: attempted,
                     partial: attempted < ordered.count)
         }
-        task.expirationHandler = { work.cancel() }
+        task.expirationHandler = {
+            Diagnostics.emit("scheduler.expired", outcome: "canceled", fields: ["identifier": task.identifier, "reason": "not_provided"])
+            work.cancel()
+        }
 
         Task { @MainActor in
             let result = await work.value
@@ -456,8 +453,8 @@ enum BackgroundWork {
             }
             BackgroundRunHistory.recordRefresh(outcome: outcome,
                                                feeds: result.refreshed)
-            logger.info("Refresh run \(outcome, privacy: .public); refreshed \(result.refreshed) feeds")
-            BackgroundRuntime.endSystemTask()
+            Diagnostics.emit("legacy.BackgroundScheduling.info", fields: ["message": "Refresh run \(outcome); refreshed \(result.refreshed) feeds"])
+            BackgroundRuntime.endSystemTask(diagnosticGrant)
             // A bounded partial pass is intentional success. The persisted
             // cursor gives the next launch a fair continuation point.
             task.setTaskCompleted(success: !work.isCancelled)
@@ -466,6 +463,7 @@ enum BackgroundWork {
     }
 
     private static func handleContinuedProcessing(_ task: BGContinuedProcessingTask) {
+        Diagnostics.emit("scheduler.launch", outcome: "started", fields: ["identifier": task.identifier, "kind": "continued"])
         let identifier = task.identifier
         // Live from the moment the system hands the task over, so a second
         // submission cannot aim at a slot that is already running one.
@@ -554,14 +552,14 @@ enum BackgroundWork {
         })
 
         Task { @MainActor in
-            await work.value
+            _ = await work.value
             guard !session.isCompleted else { return }
-            let success = episode.processing == .ready
+            let success = episode.processing == .ready && episode.analysisDegradation == nil
             task.progress.completedUnitCount = success ? 100 : 99
             BackgroundRunHistory.recordProcessing(
                 outcome: success ? "Continued task completed" : "Continued task ended",
                 episodes: success ? 1 : 0)
-            logger.info("Continued processing finished; success=\(success)")
+            Diagnostics.emit("legacy.BackgroundScheduling.info", fields: ["message": "Continued processing finished; success=\(success)"])
             // G3 — a direct task is only a priority lane for one episode. Its
             // completion must not spend the remaining queue's successor.
             let remaining = pendingEpisodes(in: context)
@@ -577,29 +575,40 @@ enum BackgroundWork {
         context: ModelContext
     ) {
         let state = ContinuedDrainerProgress()
+        let batch = pendingEpisodes(in: context)
+        BackgroundRuntime.bind(session.leaseID, episodes: Set(batch.map(\.episodeID)))
+        var aggregate = PreparationBatchProgress(members: Set(batch.map(\.episodeID)))
+        var lastUnitChange = ProcessInfo.processInfo.systemUptime
+        var lastUnits: Int64 = 0
         task.progress.totalUnitCount = 100
         task.progress.completedUnitCount = 0
 
-        // Expiry stops the drainer from selecting another episode, but does not
-        // cancel the current pipeline stage. The UIKit assertion rule and its
-        // checkpoints own safe pausing; destroying work here would violate G1.
+        // Completion revokes this batch's lease. The runtime owner pauses any
+        // now-unowned stage; another valid owner or foreground work can continue.
         task.expirationHandler = {
             onMainActor {
                 guard !session.isCompleted else { return }
+                Diagnostics.emit("scheduler.expired", outcome: "canceled", fields: [
+                    "identifier": task.identifier, "reason": "not_provided",
+                    "completed_units": "\(task.progress.completedUnitCount)",
+                    "total_units": "\(task.progress.totalUnitCount)",
+                    "last_change_age": "\(ProcessInfo.processInfo.systemUptime - lastUnitChange)",
+                    "lease": session.leaseID ?? "unknown", "workers": pipeline.diagnosticWorkers()])
+                DiagnosticContext.snapshot(reason: "continued_expiration")
                 let remaining = pendingEpisodes(in: context)
                 BackgroundRunHistory.recordProcessing(
                     outcome: "Continued drainer expired", episodes: state.advanced)
                 chainRemainingPreparation(
                     remaining: remaining.count,
                     submit: { submitProcessingSoon(pending: remaining) })
-                logger.info("Continued drainer expired; advanced \(state.advanced) episodes; \(remaining.count) remain")
+                Diagnostics.emit("legacy.BackgroundScheduling.info", fields: ["message": "Continued drainer expired; advanced \(state.advanced) episodes; \(remaining.count) remain"])
                 session.complete(success: false)
             }
         }
 
         let work = Task { @MainActor in
             await BackgroundPreparationDrainer.run(
-                fetchPending: { pendingEpisodes(in: context) },
+                fetchPending: { batch.filter { $0.processing != .ready } },
                 isExpired: { session.isCompleted },
                 willProcess: { episode, completed, total in
                     state.episode = episode
@@ -614,26 +623,35 @@ enum BackgroundWork {
                 })
         }
         session.observe(with: Task { @MainActor in
-            // G2 — whenever the app has runtime, it works on everything
-            // pending. Progress therefore represents completed episodes plus
-            // the current episode's three-stage fraction, not one fixed GUID.
+            // Aggregate every member, including the worker that won Speech
+            // capacity while the drainer itself is awaiting a different job.
             while !Task.isCancelled, !session.isCompleted {
-                let perEpisode: Int64
-                if let episode = state.episode {
+                for episode in batch {
+                    let value = pipeline.progress(for: episode.episodeID)?.value ?? Pipeline.forecast(for: episode)
+                    aggregate.update(episode.episodeID,
+                        fraction: (value.download.fraction + value.transcribe.fraction + value.analyze.fraction) / 3,
+                        ready: episode.processing == .ready)
+                }
+                if let episode = batch.first(where: { pipeline.isTranscribing($0.episodeID) }) ?? state.episode {
                     let value = pipeline.progress(for: episode.episodeID)?.value
                         ?? Pipeline.forecast(for: episode)
-                    perEpisode = unitCount(for: value)
                     task.updateTitle(continuedTaskText(value.currentLabel),
                                      subtitle: continuedTaskText(episode.title))
                 } else {
-                    perEpisode = 0
                     task.updateTitle(
                         "Preparing episodes", subtitle: "Checking pending work")
                 }
-                task.progress.totalUnitCount = Int64(max(1, state.total) * 100)
-                task.progress.completedUnitCount = min(
-                    task.progress.totalUnitCount - 1,
-                    Int64(state.completed * 100) + perEpisode)
+                task.progress.totalUnitCount = aggregate.total
+                task.progress.completedUnitCount = aggregate.completed
+                if aggregate.completed != lastUnits {
+                    lastUnits = aggregate.completed
+                    lastUnitChange = ProcessInfo.processInfo.systemUptime
+                }
+                Diagnostics.sampled("scheduler.progress", key: task.identifier, fields: [
+                    "identifier": task.identifier, "completed_units": "\(aggregate.completed)",
+                    "total_units": "\(aggregate.total)", "last_change_age": "\(ProcessInfo.processInfo.systemUptime - lastUnitChange)",
+                    "lease": session.leaseID ?? "unknown",
+                    "workers": pipeline.diagnosticWorkers()])
                 try? await Task.sleep(for: .milliseconds(500))
             }
         })
@@ -641,20 +659,20 @@ enum BackgroundWork {
         Task { @MainActor in
             let result = await work.value
             guard !session.isCompleted else { return }
-            let hasRemaining = result.remaining > 0
+            let hasRemaining = result.remaining > 0 || result.failed > 0
             task.progress.completedUnitCount = hasRemaining
-                ? max(0, task.progress.totalUnitCount - 1)
+                ? task.progress.completedUnitCount
                 : task.progress.totalUnitCount
             let outcome = hasRemaining
                 ? "Continued drainer ended with work remaining"
                 : "Continued drainer completed"
             BackgroundRunHistory.recordProcessing(
                 outcome: outcome, episodes: result.advanced)
-            logger.info("\(outcome, privacy: .public); advanced \(result.advanced) episodes")
+            Diagnostics.emit("legacy.BackgroundScheduling.info", fields: ["message": "\(outcome); advanced \(result.advanced) episodes"])
             // G3 — completing a scarce continued grant with work left always
             // leaves the discretionary processor queued behind it.
             chainRemainingPreparation(
-                remaining: result.remaining, submit: { submitProcessingSoon() })
+                remaining: pendingEpisodes(in: context).count, submit: { submitProcessingSoon() })
             session.complete(success: !hasRemaining)
         }
     }
@@ -716,9 +734,8 @@ enum BackgroundWork {
     }
 
     private static func logPendingRequests() {
-        let log = logger
         BGTaskScheduler.shared.getPendingTaskRequests { requests in
-            log.debug("Pending background requests: \(requests.map(\.identifier).joined(separator: ", "), privacy: .public)")
+            Diagnostics.emit("legacy.BackgroundScheduling.debug", fields: ["message": "Pending background requests: \(requests.map(\.identifier).joined(separator: ", "))"])
         }
     }
 

@@ -32,36 +32,65 @@ protocol PlaybackPublishing: AnyObject {
 /// command intentions.
 @MainActor
 final class SystemPlaybackPublisher: PlaybackPublishing {
+    private var commandTargets: [(MPRemoteCommand, Any)] = []
+    isolated deinit {
+        for (command, token) in commandTargets { command.removeTarget(token) }
+    }
+
+    func uninstallRemoteCommands() {
+        for (command, token) in commandTargets { command.removeTarget(token) }
+        commandTargets.removeAll()
+    }
+
     private var snapshot: PlaybackNowPlayingSnapshot?
     private var artworkTask: Task<Void, Never>?
     private var artwork: MPMediaItemArtwork?
     private var artworkURL: String?
 
     func installRemoteCommands(_ commands: PlaybackRemoteCommands) {
+        uninstallRemoteCommands()
         let center = MPRemoteCommandCenter.shared()
-        center.playCommand.addTarget { _ in
-            Task { @MainActor in commands.play() }
+        let play = center.playCommand.addTarget { _ in
+            Task { @MainActor in
+                Diagnostics.emit("playback.remote_command", fields: ["command": "play"])
+                commands.play()
+            }
             return .success
         }
-        center.pauseCommand.addTarget { _ in
-            Task { @MainActor in commands.pause() }
+        let pause = center.pauseCommand.addTarget { _ in
+            Task { @MainActor in
+                Diagnostics.emit("playback.remote_command", fields: ["command": "pause"])
+                commands.pause()
+            }
             return .success
         }
         center.skipForwardCommand.preferredIntervals = [30]
-        center.skipForwardCommand.addTarget { _ in
-            Task { @MainActor in commands.skipForward() }
+        let forward = center.skipForwardCommand.addTarget { _ in
+            Task { @MainActor in
+                Diagnostics.emit("playback.remote_command", fields: ["command": "skipForward"])
+                commands.skipForward()
+            }
             return .success
         }
         center.skipBackwardCommand.preferredIntervals = [15]
-        center.skipBackwardCommand.addTarget { _ in
-            Task { @MainActor in commands.skipBackward() }
+        let backward = center.skipBackwardCommand.addTarget { _ in
+            Task { @MainActor in
+                Diagnostics.emit("playback.remote_command", fields: ["command": "skipBackward"])
+                commands.skipBackward()
+            }
             return .success
         }
-        center.nextTrackCommand.addTarget { _ in
-            Task { @MainActor in commands.next() }
+        let next = center.nextTrackCommand.addTarget { _ in
+            Task { @MainActor in
+                Diagnostics.emit("playback.remote_command", fields: ["command": "next"])
+                commands.next()
+            }
             return .success
         }
         center.nextTrackCommand.isEnabled = false
+        commandTargets = [(center.playCommand, play), (center.pauseCommand, pause),
+                          (center.skipForwardCommand, forward), (center.skipBackwardCommand, backward),
+                          (center.nextTrackCommand, next)]
     }
 
     func publish(_ snapshot: PlaybackNowPlayingSnapshot) {

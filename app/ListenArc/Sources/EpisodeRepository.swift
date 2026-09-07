@@ -31,12 +31,18 @@ struct EpisodeRepository {
     ) throws {
         let priorName = episode.localFileName
         let priorEnclosure = episode.downloadedEnclosureURL
+        let priorProcessing = episode.processing
         episode.localFileName = fileName
         episode.downloadedEnclosureURL = enclosureURL
-        do { try saveRequired("Save downloaded episode") }
+        if episode.processing == .downloading { episode.processing = .queued }
+        do {
+            try saveRequired("Save downloaded episode")
+            Diagnostics.emit("download.attach", outcome: "succeeded", episode: episode.episodeID)
+        }
         catch {
             episode.localFileName = priorName
             episode.downloadedEnclosureURL = priorEnclosure
+            episode.processing = priorProcessing
             throw error
         }
     }
@@ -46,12 +52,22 @@ struct EpisodeRepository {
     ) throws {
         let priorData = episode.transcriptJSON
         let priorCheckpoint = episode.transcriptCompleteThrough
+        let priorVersion = episode.transcriptTimebaseVersion
+        let priorAsset = episode.transcriptCheckpointAsset
         episode.transcriptJSON = data
         episode.transcriptCompleteThrough = completeThrough
-        do { try saveRequired("Checkpoint episode transcript") }
+        episode.transcriptTimebaseVersion = 2
+        episode.transcriptCheckpointAsset = episode.currentAssetIdentity
+        do {
+            try saveRequired("Checkpoint episode transcript")
+            Diagnostics.emit("transcript.checkpoint_commit", outcome: "succeeded", episode: episode.episodeID,
+                             fields: ["complete_through": "\(completeThrough)", "bytes": "\(data.count)"])
+        }
         catch {
             episode.transcriptJSON = priorData
             episode.transcriptCompleteThrough = priorCheckpoint
+            episode.transcriptTimebaseVersion = priorVersion
+            episode.transcriptCheckpointAsset = priorAsset
             throw error
         }
     }
@@ -61,8 +77,11 @@ struct EpisodeRepository {
         policyVersion: String,
         modelVersion: String,
         buildIdentity: String,
-        releaseIdentity: String? = nil
+        releaseIdentity: String? = nil,
+        degradation: String? = nil
     ) throws {
+        let diagnosticSpan = DiagnosticSpan.begin("EpisodeRepository.commitDetectionCompletion")
+        defer { diagnosticSpan?.end() }
         let priorProcessing = episode.processing
         let priorRequest = episode.preparationRequestedAt
         let priorFailureDate = episode.lastFailedAt
@@ -75,8 +94,14 @@ struct EpisodeRepository {
         let priorBuildIdentity = episode.analysisBuildIdentity
         let priorReleaseIdentity = episode.analysisReleaseIdentity
         let priorGeneratedAt = episode.analysisGeneratedAt
+        let priorDegradation = episode.analysisDegradation
+        let priorRetry = episode.analysisRetryAfter
+        let priorRetryCount = episode.analysisRetryCount
+        episode.analysisDegradation = degradation
+        episode.analysisRetryCount = degradation == "inference_failed" ? (priorRetryCount ?? 0) + 1 : 0
+        episode.analysisRetryAfter = degradation == "inference_failed" ? Date(timeIntervalSinceNow: 1800 * Double(episode.analysisRetryCount ?? 1)) : nil
         episode.processing = .ready
-        episode.preparationRequestedAt = nil
+        episode.preparationRequestedAt = degradation == "inference_failed" ? (priorRequest ?? .now) : nil
         episode.clearPreparationFailures()
         episode.analysisRevision = UUID().uuidString
         episode.analysisTranscriptRevision = episode.transcriptRevision
@@ -100,6 +125,9 @@ struct EpisodeRepository {
             episode.analysisBuildIdentity = priorBuildIdentity
             episode.analysisReleaseIdentity = priorReleaseIdentity
             episode.analysisGeneratedAt = priorGeneratedAt
+            episode.analysisDegradation = priorDegradation
+            episode.analysisRetryAfter = priorRetry
+            episode.analysisRetryCount = priorRetryCount
             throw error
         }
     }
@@ -114,8 +142,11 @@ struct EpisodeRepository {
         policyVersion: String,
         modelVersion: String,
         buildIdentity: String,
-        releaseIdentity: String? = nil
+        releaseIdentity: String? = nil,
+        degradation: String? = nil
     ) throws {
+        let diagnosticSpan = DiagnosticSpan.begin("EpisodeRepository.replaceDetectionResults")
+        defer { diagnosticSpan?.end() }
         let priorTranscriptRevision = episode.transcriptRevision
         let prior = episode.adSegments.compactMap { segment -> DetectionSegmentCommit? in
             guard (segment.source == .detector || segment.source == .model),
@@ -145,8 +176,9 @@ struct EpisodeRepository {
             try commitDetectionCompletion(
                 episode, policyVersion: policyVersion,
                 modelVersion: modelVersion, buildIdentity: buildIdentity,
-                releaseIdentity: releaseIdentity)
+                releaseIdentity: releaseIdentity, degradation: degradation)
         } catch {
+            Diagnostics.emit("EpisodeRepository.error", outcome: "failed", error: error)
             for segment in inserted { context.delete(segment) }
             for value in prior {
                 let segment = AdSegment(
@@ -167,6 +199,8 @@ struct EpisodeRepository {
     func resetForReprocess(
         _ episode: Episode, from stage: ReprocessStage
     ) throws -> URL? {
+        let diagnosticSpan = DiagnosticSpan.begin("EpisodeRepository.resetForReprocess")
+        defer { diagnosticSpan?.end() }
         precondition(stage != .adDetection)
         let oldAudioURL = episode.localURL
         let oldSegments = episode.adSegments.compactMap { segment -> DetectionSegmentCommit? in
@@ -232,6 +266,7 @@ struct EpisodeRepository {
             try saveRequired("Reset episode processing")
             return stage == .download ? oldAudioURL : nil
         } catch {
+            Diagnostics.emit("EpisodeRepository.error", outcome: "failed", error: error)
             for value in oldSegments {
                 let segment = AdSegment(
                     start: value.start, end: value.end,
@@ -270,6 +305,8 @@ struct EpisodeRepository {
     /// Existing relationships and raw GUIDs are untouched.
     @discardableResult
     func migrateIdentities() throws -> Int {
+        let diagnosticSpan = DiagnosticSpan.begin("EpisodeRepository.migrateIdentities")
+        defer { diagnosticSpan?.end() }
         // Query only rows that still need additive backfill. This is robust to
         // restoring an older store after a newer one was already migrated and
         // avoids faulting every episode relationship on routine launches.

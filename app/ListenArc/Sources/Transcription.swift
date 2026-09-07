@@ -86,6 +86,8 @@ enum TranscriptionService {
             ([TranscriptSegment], TimeInterval) throws -> Void = { _, _ in },
         progress: @Sendable @escaping (Double) -> Void
     ) async throws -> Result {
+        return try await Diagnostics.withAsyncOperation("speech.session") {
+        Diagnostics.emit("speech.preflight", outcome: "started", fields: ["locale": languageCode ?? "device", "resume_seconds": "\(requestedOffset)"])
         if await SpeechTranscriber.supportedLocales.isEmpty {
             throw TranscriptionError.noSpeechModels
         }
@@ -98,35 +100,46 @@ enum TranscriptionService {
             transcriptionOptions: [],
             reportingOptions: [],
             attributeOptions: [.audioTimeRange])
+        Diagnostics.emit("speech.locale", outcome: "succeeded", fields: ["locale": locale.identifier])
 
         // The app must hold a reservation on the locale before the analyzer
         // will touch its assets, otherwise SFSpeechErrorDomain 1
         // ("not subscribed to transcription.en").
         let reserved = await AssetInventory.reservedLocales
+        Diagnostics.emit("speech.reservations", fields: ["count": "\(reserved.count)", "maximum": "\(AssetInventory.maximumReservedLocales)"])
         if !reserved.contains(where: { $0.identifier(.bcp47) == locale.identifier(.bcp47) }) {
             if reserved.count >= AssetInventory.maximumReservedLocales,
                let evict = reserved.last {
                 await AssetInventory.release(reservedLocale: evict)
             }
             try await AssetInventory.reserve(locale: locale)
+            Diagnostics.emit("speech.reserve", outcome: "succeeded", fields: ["locale": locale.identifier])
         }
 
         if let request = try await AssetInventory.assetInstallationRequest(
             supporting: [transcriber]) {
-            try await request.downloadAndInstall()
+            Diagnostics.emit("speech.install_assets", outcome: "started")
+            do { try await request.downloadAndInstall() }
+            catch {
+                if Task.isCancelled { throw CancellationError() }
+                Diagnostics.emit("speech.install_assets", outcome: "failed", error: error)
+                throw TranscriptionError.waitingForAssets
+            }
+            Diagnostics.emit("speech.install_assets", outcome: "succeeded")
         }
 
         let analyzer = SpeechAnalyzer(modules: [transcriber])
+        Diagnostics.emit("speech.analyzer", outcome: "started")
         let file = try AVAudioFile(forReading: url)
         let rawDuration = Double(file.length) / file.fileFormat.sampleRate
         let total = rawDuration.isFinite && rawDuration > 0 ? rawDuration : 0
         let resumeOffset = min(max(0, requestedOffset), total)
-        if resumeOffset > 0 {
-            file.framePosition = min(
-                file.length,
-                AVAudioFramePosition(
-                    (resumeOffset * file.fileFormat.sampleRate).rounded(.down)))
+        Diagnostics.emit("speech.audio_open", outcome: "succeeded", fields: ["duration": "\(total)", "sample_rate": "\(file.fileFormat.sampleRate)", "frames": "\(file.length)", "resume_seconds": "\(resumeOffset)"])
+        guard let inputFormat = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [transcriber]) else {
+            throw SpeechFileInput.InputError.conversion
         }
+        let input = try SpeechFileInput(url: url, offset: resumeOffset, format: inputFormat)
+        let sequence = AsyncThrowingStream<AnalyzerInput, Error>(unfolding: { try await input.next() })
 
         // Drain results concurrently while the analyzer consumes the file.
         // The Task returns the array rather than mutating captured state, so
@@ -137,31 +150,49 @@ enum TranscriptionService {
         // UI thread. Only the checkpoint hops, once per minute of audio,
         // because it writes SwiftData.
         let collector = Task { () -> [TranscriptSegment] in
+            do {
             var accumulator = CheckpointAccumulator(resumingFrom: resumeOffset)
+            var firstResult = true
             for try await result in transcriber.results {
+                if firstResult { Diagnostics.emit("speech.first_result"); firstResult = false }
                 let text = String(result.text.characters)
                     .trimmingCharacters(in: .whitespaces)
                 guard !text.isEmpty else { continue }
-                // The file-backed analyzer retains the AVAudioFile time-code,
-                // including its seek position, so these remain absolute episode
-                // times and can meet the durable prefix without translation.
+                try Task.checkCancellation()
                 let start = result.range.start.seconds
                 let end = result.range.end.seconds
+                guard start.isFinite, end.isFinite, start >= resumeOffset - 0.1,
+                      end >= start, end <= total + 0.1 else {
+                    throw SpeechFileInput.InputError.invalidTime
+                }
                 let segment = TranscriptSegment(start: start, end: end, text: text)
                 let emitted = accumulator.append(segment)
+                if DiagnosticRecorder.shared.isEnabled {
+                    Diagnostics.sampled("speech.progress", key: Diagnostics.operation ?? "speech",
+                        fields: ["audio_seconds": "\(end)", "segments": "\(accumulator.segments.count)"])
+                }
                 if total > 0 { progress(min(1.0, end / total)) }
                 if let emitted {
                     // Awaited rather than spawned, so checkpoints commit in
                     // the order they were produced. A later offset must never
                     // land before the transcript prefix that justifies it.
                     try await checkpoint(emitted.batch, emitted.completeThrough)
+                    Diagnostics.emit("speech.checkpoint", outcome: "succeeded", fields: ["complete_through": "\(emitted.completeThrough)", "segments": "\(emitted.batch.count)"])
                 }
             }
             return accumulator.segments
+            } catch {
+                Diagnostics.emit("speech.collector", outcome: error is CancellationError ? "canceled" : "failed", error: error)
+                await analyzer.cancelAndFinishNow()
+                throw error
+            }
         }
 
+        return try await withTaskCancellationHandler {
         do {
-            if let last = try await analyzer.analyzeSequence(from: file) {
+            Diagnostics.emit("speech.analyze_sequence", outcome: "started")
+            if let last = try await analyzer.analyzeSequence(sequence) {
+                Diagnostics.emit("speech.finalize", outcome: "started", fields: ["last_sample": "\(last.seconds)"])
                 // `analyzeSequence` can report the last consumed sample rather
                 // than throw when its caller is cancelled. Do not mistake that
                 // early return for end-of-input and clear a partial checkpoint.
@@ -173,18 +204,29 @@ enum TranscriptionService {
             }
             try Task.checkCancellation()
         } catch {
+            Diagnostics.emit("speech.analyzer", outcome: error is CancellationError ? "canceled" : "failed", error: error)
             // The collector may already have emitted durable minute-sized
             // batches. Stop only its wait for more results; G1 — runtime loss
             // never destroys work — means those completed batches stay saved.
             collector.cancel()
-            _ = try? await collector.value
+            await analyzer.cancelAndFinishNow()
+            do { _ = try await collector.value }
+            catch let collectorError {
+                if !(collectorError is CancellationError), !Task.isCancelled { throw collectorError }
+            }
             throw error
         }
         let segments = try await collector.value
+        Diagnostics.emit("speech.collector", outcome: "succeeded", fields: ["segments": "\(segments.count)"])
         try Task.checkCancellation()
 
         progress(1.0)
         return Result(segments: segments.sorted { $0.start < $1.start }, duration: total)
+        } onCancel: {
+            collector.cancel()
+            Task { await analyzer.cancelAndFinishNow() }
+        }
+        }
     }
 
     /// Join a durable prefix to a resumed analyzer pass. Keeping this boundary
@@ -203,10 +245,12 @@ enum TranscriptionService {
     }
 
     enum TranscriptionError: LocalizedError {
+        case waitingForAssets
         case unsupportedLocale
         case noSpeechModels
         var errorDescription: String? {
             switch self {
+            case .waitingForAssets: return "Waiting for speech assets. Preparation will retry when network and runtime are available."
             case .unsupportedLocale:
                 return "Speech transcription isn't available for this language."
             case .noSpeechModels:

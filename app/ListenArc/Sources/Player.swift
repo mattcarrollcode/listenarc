@@ -31,6 +31,8 @@ final class PlayerService: NSObject {
 
     var rate: Double = 1 {
         didSet {
+            guard !restoringPreferences, oldValue != rate else { return }
+            Diagnostics.emit("settings.playback_rate", fields: ["old": "\(oldValue)", "new": "\(rate)"])
             UserDefaults.standard.set(rate, forKey: "defaultRate")
             if isPlaying { transport.setRate(Self.validRate(rate)) }
         }
@@ -40,6 +42,8 @@ final class PlayerService: NSObject {
     }
 
     private let transport: PlaybackTransporting
+    private var restoringPreferences = false
+    private var commandsAttached = false
     private let publisher: PlaybackPublishing
     private let positionPersistence: PlaybackPositionPersistence
     private let queueStore: PlaybackQueueStore
@@ -80,21 +84,28 @@ final class PlayerService: NSObject {
     deinit { NotificationCenter.default.removeObserver(self) }
 
     private func finishInitialization() {
+        restoringPreferences = true
         let defaults = UserDefaults.standard
         rate = Self.validRate(defaults.object(forKey: "defaultRate") as? Double ?? 1)
         skipAdsEnabled = defaults.object(forKey: "skipAds") as? Bool ?? true
+        restoringPreferences = false
 
         transport.eventHandler = { [weak self] event in self?.handle(event) }
+
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(handleSegmentsChanged),
+            name: .listenArcEpisodeSegmentsDidChange, object: nil)
+    }
+
+    private func attachCommands() {
+        guard !commandsAttached else { return }
+        commandsAttached = true
         publisher.installRemoteCommands(PlaybackRemoteCommands(
             play: { [weak self] in self?.play() },
             pause: { [weak self] in self?.pause() },
             skipForward: { [weak self] in self?.skip(30) },
             skipBackward: { [weak self] in self?.skip(-15) },
             next: { [weak self] in self?.skipToNextInQueue() }))
-
-        NotificationCenter.default.addObserver(
-            self, selector: #selector(handleSegmentsChanged),
-            name: .listenArcEpisodeSegmentsDidChange, object: nil)
     }
 
     @objc private nonisolated func handleSegmentsChanged(_ note: Notification) {
@@ -107,6 +118,7 @@ final class PlayerService: NSObject {
 
     /// SwiftUI supplies its model environment after constructing the player.
     func attach(modelContext: ModelContext) {
+        attachCommands()
         positionPersistence.attach(modelContext: modelContext)
         queueStore.attach(modelContext: modelContext)
         updateNextTrackCommand()
@@ -114,6 +126,8 @@ final class PlayerService: NSObject {
 
     @discardableResult
     func load(_ episode: Episode, autoplay: Bool = true) -> Bool {
+        attachCommands()
+        Diagnostics.emit("playback.load", outcome: "started", episode: episode.episodeID, fields: ["autoplay": "\(autoplay)", "saved_seconds": "\(episode.playPosition)"])
         let source = episode.verifiedLocalURL ?? URL(string: episode.enclosureURL)
         guard let url = source, Self.isPlayableURL(url) else { return false }
 
@@ -162,6 +176,7 @@ final class PlayerService: NSObject {
     }
 
     func play() {
+        Diagnostics.emit("user.play", episode: current?.episodeID)
         guard current != nil else { return }
         refreshSegments()
         let safeRate = Self.validRate(rate)
@@ -172,6 +187,7 @@ final class PlayerService: NSObject {
     }
 
     func pause() {
+        Diagnostics.emit("user.pause", episode: current?.episodeID)
         transport.pause()
         transportState.requestPause()
         persistPosition(force: true)
@@ -183,6 +199,7 @@ final class PlayerService: NSObject {
     /// Seeking never changes playback intent. This is especially important for
     /// lock-screen scrubbing while paused: AVPlayer must remain paused.
     func seek(to seconds: Double, suppressSkippingUntil suppressionBoundary: Double? = nil) {
+        Diagnostics.emit("playback.seek", episode: current?.episodeID, fields: ["seconds": "\(seconds)"])
         guard current != nil, seconds.isFinite else { return }
         let clamped = PlaybackPositionPolicy.validTime(
             max(0, seconds), measuredDuration: assetDuration)
@@ -196,6 +213,7 @@ final class PlayerService: NSObject {
     func skip(_ delta: Double) { seek(to: time + delta) }
 
     func undoLastSkip() {
+        Diagnostics.emit("playback.undo_skip", episode: current?.episodeID)
         guard let event = lastSkip else { return }
         seek(to: event.from, suppressSkippingUntil: event.to)
         lastSkip = nil
@@ -209,6 +227,10 @@ final class PlayerService: NSObject {
     }
 
     private func handle(_ event: PlaybackTransportEvent) {
+        switch event {
+        case .position: break
+        default: Diagnostics.emit("playback.observation", episode: current?.episodeID, fields: ["observation": "\(event)", "accepted": "\(eventGate.accepts(event.generation))"])
+        }
         guard eventGate.accepts(event.generation) else { return }
 
         switch event {
@@ -275,6 +297,8 @@ final class PlayerService: NSObject {
                 suppressedUntil: skipSuppressedUntil) else { return }
 
         let event = SkipEvent(from: safeTime, to: target)
+        Diagnostics.emit("playback.ad_skip", episode: current?.episodeID,
+                         fields: ["from_seconds": "\(safeTime)", "to_seconds": "\(target)"])
         skipSuppressedUntil = target
         transport.seek(to: target)
         time = target
@@ -287,6 +311,7 @@ final class PlayerService: NSObject {
     }
 
     private func finishAndAdvance() {
+        Diagnostics.emit("playback.finish_advance", outcome: "started", episode: current?.episodeID)
         guard !isAdvancing, let finished = current else { return }
         isAdvancing = true
         defer { isAdvancing = false }

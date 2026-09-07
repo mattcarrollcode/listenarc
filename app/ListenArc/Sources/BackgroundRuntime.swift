@@ -1,7 +1,6 @@
 import Foundation
 import BackgroundTasks
 import UIKit
-import OSLog
 
 /// Ends one `beginBackgroundTask` assertion exactly once.
 ///
@@ -18,6 +17,7 @@ final class BackgroundStageAssertion: @unchecked Sendable {
     /// Adopt the identifier `beginBackgroundTask` returned. If expiration
     /// somehow beat the assignment, end it immediately instead of storing it.
     func arm(_ value: UIBackgroundTaskIdentifier) {
+        Diagnostics.emit("runtime.assertion.arm", fields: ["identifier": "\(value.rawValue)", "invalid": "\(value == .invalid)"])
         lock.lock()
         guard !ended else {
             lock.unlock()
@@ -29,6 +29,7 @@ final class BackgroundStageAssertion: @unchecked Sendable {
     }
 
     func end() {
+        Diagnostics.emit("runtime.assertion.end")
         lock.lock()
         guard !ended else { lock.unlock(); return }
         ended = true
@@ -78,18 +79,58 @@ func onMainActor(_ body: @escaping @MainActor () -> Void) {
 @MainActor
 enum BackgroundRuntime {
     private static var liveSystemTasks = 0
-    private static let logger = Logger(
-        subsystem: Bundle.main.bundleIdentifier ?? "ListenArc",
-        category: "BackgroundRuntime")
+    private(set) static var diagnosticGrantIDs: Set<String> = []
+    private static var computeGrants: Set<String> = []
+    private static var grantMembers: [String: Set<String>] = [:]
+    private static var stages: [String: (Bool) -> Void] = [:]
+    static var permitsCompute: Bool {
+        UIApplication.shared.applicationState != .background || !computeGrants.isEmpty
+    }
+    static func permitsCompute(for episode: String?, foreground: Bool? = nil) -> Bool {
+        if foreground ?? (UIApplication.shared.applicationState != .background) { return true }
+        return computeGrants.contains { id in
+            guard let members = grantMembers[id] else { return true }
+            return episode.map(members.contains) ?? false
+        }
+    }
+    static func bind(_ id: String?, episodes: Set<String>) {
+        if let id { grantMembers[id] = episodes }
+    }
+
+    static func registerStage(episode: String? = nil, _ cancel: @escaping () -> Void) -> String {
+        let id = UUID().uuidString
+        stages[id] = { foreground in if !permitsCompute(for: episode, foreground: foreground) { cancel() } }
+        return id
+    }
+    static func unregisterStage(_ id: String) { stages.removeValue(forKey: id) }
+    static func pauseUnownedStages(foreground: Bool? = nil) {
+        let foreground = foreground ?? (UIApplication.shared.applicationState != .background)
+        for cancel in Array(stages.values) { cancel(foreground) }
+    }
+
 
     static var hasLiveSystemTask: Bool { liveSystemTasks > 0 }
 
-    static func beginSystemTask() {
+    @discardableResult
+    static func beginSystemTask(compute: Bool = true) -> String? {
         liveSystemTasks += 1
+        let id: String? = UUID().uuidString
+        if let id {
+            diagnosticGrantIDs.insert(id)
+            if compute { computeGrants.insert(id) }
+        }
+        Diagnostics.emit("runtime.grant.begin", fields: ["live_count": "\(liveSystemTasks)", "grant": id ?? "start_not_observed"])
+        return id
     }
 
-    static func endSystemTask() {
+    static func endSystemTask(_ id: String? = nil) {
+        let id = id ?? diagnosticGrantIDs.first
         liveSystemTasks = max(0, liveSystemTasks - 1)
+        if let id { diagnosticGrantIDs.remove(id) }
+        if let id { computeGrants.remove(id) }
+        if let id { grantMembers.removeValue(forKey: id) }
+        Diagnostics.emit("runtime.grant.end", fields: ["live_count": "\(liveSystemTasks)", "grant": id ?? "start_not_observed"])
+        pauseUnownedStages()
     }
 
     /// UIKit's short assertion and BGTaskScheduler's runtime grant are
@@ -97,18 +138,22 @@ enum BackgroundRuntime {
     /// latter still holds the process alive, so cancelling then would destroy
     /// exactly the checkpointed work the system granted time to finish.
     static func handleStageExpiration(
-        named name: String, cancel: () -> Void
+        named name: String, foreground: Bool? = nil, cancel: () -> Void
     ) {
-        if hasLiveSystemTask {
-            logger.info("UIKit assertion expired for \(name, privacy: .public); system task remains live, continuing stage")
+        if (foreground ?? (UIApplication.shared.applicationState != .background)) || !computeGrants.isEmpty {
+            Diagnostics.emit("runtime.assertion.expired", outcome: "observed", fields: ["stage": name, "decision": "continue", "live_count": "\(liveSystemTasks)"])
         } else {
-            logger.info("UIKit assertion expired for \(name, privacy: .public); no system task is live, pausing stage")
+            Diagnostics.emit("runtime.assertion.expired", outcome: "paused", fields: ["stage": name, "decision": "cancel", "live_count": "\(liveSystemTasks)"])
             cancel()
         }
     }
 
     static func resetForTesting() {
         liveSystemTasks = 0
+        diagnosticGrantIDs.removeAll()
+        computeGrants.removeAll()
+        grantMembers.removeAll()
+        stages.removeAll()
     }
 }
 
@@ -136,14 +181,16 @@ struct BackgroundTaskCompletionGate: Sendable {
 final class ContinuedTaskSession {
     private let task: BGContinuedProcessingTask
     private let identifier: String
+    private let diagnosticGrant: String?
     private var reporter: Task<Void, Never>?
     private var completionGate = BackgroundTaskCompletionGate()
     var isCompleted: Bool { completionGate.isCompleted }
+    var leaseID: String? { diagnosticGrant }
 
     init(task: BGContinuedProcessingTask) {
         self.task = task
         self.identifier = task.identifier
-        BackgroundRuntime.beginSystemTask()
+        diagnosticGrant = BackgroundRuntime.beginSystemTask()
     }
 
     func observe(with reporter: Task<Void, Never>) {
@@ -156,11 +203,14 @@ final class ContinuedTaskSession {
     }
 
     func complete(success: Bool) {
+        Diagnostics.emit("runtime.continued.complete", outcome: success ? "succeeded" : "failed",
+                         fields: ["identifier": identifier, "already_completed": "\(isCompleted)"])
         guard completionGate.claim() else { return }
+        DiagnosticRecorder.shared.requestFlush()
         reporter?.cancel()
         reporter = nil
         BackgroundWork.releaseContinuedSlot(identifier)
-        BackgroundRuntime.endSystemTask()
+        BackgroundRuntime.endSystemTask(diagnosticGrant)
         task.setTaskCompleted(success: success)
     }
 }
@@ -171,10 +221,23 @@ final class ContinuedTaskSession {
 @MainActor
 func withBackgroundStage<T: Sendable>(
     _ name: String,
+    episodeID: String? = nil,
     operation: @escaping @MainActor () async throws -> T
-) async rethrows -> T {
-    let stage = Task { @MainActor in try await operation() }
+) async throws -> T {
+    let episodeID = episodeID ?? Diagnostics.episode
+    guard name == "download" || BackgroundRuntime.permitsCompute(for: episodeID) else {
+        Diagnostics.emit("stage.admission", outcome: "paused", fields: ["stage": name, "reason": "no_compute_owner"])
+        throw CancellationError()
+    }
+    let stage = Task { @MainActor in
+        DiagnosticContext.snapshot(reason: "stage_\(name)")
+        return try await Diagnostics.$episode.withValue(episodeID) {
+            try await Diagnostics.withOperation("stage.\(name)", body: operation)
+        }
+    }
     let assertion = BackgroundStageAssertion()
+    let stageID = BackgroundRuntime.registerStage(episode: episodeID) { stage.cancel() }
+    defer { BackgroundRuntime.unregisterStage(stageID) }
     let identifier = UIApplication.shared.beginBackgroundTask(
         withName: "ListenArc.\(name)") {
             // The assertion has to be released here, before this handler

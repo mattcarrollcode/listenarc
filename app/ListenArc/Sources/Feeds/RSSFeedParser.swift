@@ -30,6 +30,8 @@ final class FeedParser: NSObject, XMLParserDelegate {
     private var baseURL: URL?
 
     static func parse(_ data: Data, baseURL: URL? = nil) -> ParsedFeed? {
+        let diagnosticSpan = DiagnosticSpan.begin("Feeds.RSSFeedParser.parse")
+        defer { diagnosticSpan?.end() }
         guard !Task.isCancelled else { return nil }
         let delegate = FeedParser()
         delegate.baseURL = baseURL

@@ -65,6 +65,8 @@ enum AnnotationExport {
     }
 
     static func buildChecked(episodes: [Episode]) throws -> String {
+        let diagnosticSpan = DiagnosticSpan.begin("Export.AnnotationExport.buildChecked")
+        defer { diagnosticSpan?.end() }
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
         encoder.dateEncodingStrategy = .iso8601
@@ -142,6 +144,8 @@ enum AnnotationExport {
         directory: URL = URL.documentsDirectory.appending(
             path: "exports", directoryHint: .isDirectory)
     ) throws -> URL {
+        let diagnosticSpan = DiagnosticSpan.begin("Export.AnnotationExport.write")
+        defer { diagnosticSpan?.end() }
         try FileManager.default.createDirectory(
             at: directory, withIntermediateDirectories: true)
         let url = directory.appending(

@@ -45,6 +45,8 @@ jobs:
           -q
       - name: Website fallback and interaction tests
         run: node --test website/tests/site.test.js
+      - name: Offline diagnostic reader
+        run: python -m unittest discover -s scripts/diagnostics -v
 
   swift-and-resources:
     runs-on: macos-26

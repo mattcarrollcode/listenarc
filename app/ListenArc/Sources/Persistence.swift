@@ -1,14 +1,11 @@
 import Foundation
-import os
 import SwiftData
 
 /// One observable failure boundary for SwiftData writes. Callers may supply
 /// the pipeline so a save error is both logged and surfaced in existing UI.
 @MainActor
 enum Persistence {
-    private static let logger = Logger(
-        subsystem: Bundle.main.bundleIdentifier ?? "ListenArc",
-        category: "Persistence")
+
     static var requiredSaveOverride:
         (@MainActor (ModelContext) throws -> Void)?
 
@@ -17,15 +14,17 @@ enum Persistence {
         operation: String,
         pipeline: Pipeline? = nil
     ) throws {
+        Diagnostics.emit("persistence.save", outcome: "started", fields: ["operation_name": operation])
         do {
             if let requiredSaveOverride {
                 try requiredSaveOverride(context)
             } else {
                 try context.save()
             }
+            Diagnostics.emit("persistence.save", outcome: "succeeded", fields: ["operation_name": operation])
         } catch {
+            Diagnostics.emit("persistence.save", outcome: "failed", fields: ["operation_name": operation], error: error)
             let message = "\(operation): \(error.localizedDescription)"
-            logger.error("\(message, privacy: .public)")
             pipeline?.reportPersistenceFailure(message)
             throw PersistenceError.requiredWriteFailed(
                 operation: operation, underlying: error)
@@ -36,12 +35,14 @@ enum Persistence {
     static func save(_ context: ModelContext,
                      operation: String,
                      pipeline: Pipeline? = nil) -> Bool {
+        Diagnostics.emit("persistence.save", outcome: "started", fields: ["operation_name": operation])
         do {
             try context.save()
+            Diagnostics.emit("persistence.save", outcome: "succeeded", fields: ["operation_name": operation])
             return true
         } catch {
             let message = "\(operation): \(error.localizedDescription)"
-            logger.error("\(message, privacy: .public)")
+            Diagnostics.emit("persistence.save", outcome: "failed", fields: ["operation_name": operation], error: error)
             pipeline?.reportPersistenceFailure(message)
             return false
         }

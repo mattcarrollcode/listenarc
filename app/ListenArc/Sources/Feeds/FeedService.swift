@@ -34,6 +34,8 @@ enum FeedService {
         session: URLSession = .shared,
         timeout: TimeInterval = 10
     ) async throws -> FeedFetchResult {
+        return try await Diagnostics.withAsyncOperation("feed.fetch_operation") {
+        Diagnostics.emit("feed.fetch", outcome: "started", fields: ["feed_ref": DiagnosticRecorder.shared.reference(urlString), "timeout_seconds": "\(timeout)"])
         guard let url = URL(string: urlString),
               let scheme = url.scheme?.lowercased(),
               (scheme == "http" || scheme == "https"),
@@ -68,6 +70,7 @@ enum FeedService {
         } catch let error as URLError where error.code == .cancelled {
             throw CancellationError()
         } catch {
+            Diagnostics.emit("feed.transport", outcome: "failed", error: error)
             throw FeedServiceError.unavailable
         }
         guard let http = response as? HTTPURLResponse else {
@@ -76,6 +79,7 @@ enum FeedService {
         let responseValidators = FeedValidators(
             eTag: http.value(forHTTPHeaderField: "ETag"),
             lastModified: http.value(forHTTPHeaderField: "Last-Modified"))
+        Diagnostics.emit("feed.response", fields: ["status": "\(http.statusCode)", "bytes": "\(data.count)"])
         if http.statusCode == 304 {
             return .notModified(FeedValidators(
                 eTag: responseValidators.eTag ?? validators.eTag,
@@ -97,8 +101,13 @@ enum FeedService {
             }
             return try await group.next() ?? nil
         }
-        guard let parsed else { throw FeedServiceError.invalidFeed }
+        guard let parsed else {
+            Diagnostics.emit("feed.parse", outcome: "failed", fields: ["reason": "invalid_feed"])
+            throw FeedServiceError.invalidFeed
+        }
+        Diagnostics.emit("feed.fetch", outcome: "succeeded", fields: ["items": "\(parsed.items.count)"])
         return .modified(parsed, responseValidators)
+        }
     }
 }
 

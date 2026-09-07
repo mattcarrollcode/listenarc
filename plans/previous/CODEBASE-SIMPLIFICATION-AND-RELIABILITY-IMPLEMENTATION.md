@@ -1,5 +1,7 @@
 # Simplification and reliability implementation record
 
+Archived after implementation in `c4ebe67`. Diagnostic capture for the reported device background-processing failures is planned in `../APP-DIAGNOSTIC-LOGGING.md`; the automated evidence below does not establish on-device background reliability.
+
 This record maps the findings in `CODEBASE-SIMPLIFICATION-AND-RELIABILITY.md` to the implementation present in the working tree on 2026-09-04. “Implemented” means code and an automated check exist; it does not turn simulator or fixture evidence into a device, network, browser, signing, or quality claim.
 
 ## Completion and evidence matrix

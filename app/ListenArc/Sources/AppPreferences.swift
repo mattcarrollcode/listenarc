@@ -93,6 +93,7 @@ final class AppModel {
 
     var autoPrepareQueuedEpisodes: Bool {
         didSet {
+            Diagnostics.emit("settings.changed", fields: ["setting": "autoPrepareQueuedEpisodes", "old": "\(oldValue)", "new": "\(autoPrepareQueuedEpisodes)"])
             defaults.set(
                 autoPrepareQueuedEpisodes,
                 forKey: AppDefaults.autoPrepareQueuedEpisodesKey)
@@ -100,15 +101,22 @@ final class AppModel {
     }
 
     var skipModelBlocks: Bool {
-        didSet { AdModelSettings.skipModelBlocks = skipModelBlocks }
+        didSet {
+            Diagnostics.emit("settings.changed", fields: ["setting": "skipModelBlocks", "old": "\(oldValue)", "new": "\(skipModelBlocks)"])
+            AdModelSettings.skipModelBlocks = skipModelBlocks
+        }
     }
 
     var playedRetention: PlayedRetention {
-        didSet { PlayedRetention.current = playedRetention }
+        didSet {
+            Diagnostics.emit("settings.changed", fields: ["setting": "playedRetention", "old": "\(oldValue)", "new": "\(playedRetention)"])
+            PlayedRetention.current = playedRetention
+        }
     }
 
     var prepareOnlyWhileCharging: Bool {
         didSet {
+            Diagnostics.emit("settings.changed", fields: ["setting": "prepareOnlyWhileCharging", "old": "\(oldValue)", "new": "\(prepareOnlyWhileCharging)"])
             defaults.set(
                 prepareOnlyWhileCharging,
                 forKey: AppDefaults.prepareOnlyWhileChargingKey)
@@ -117,6 +125,7 @@ final class AppModel {
 
     var addsToQueueTop: Bool {
         didSet {
+            Diagnostics.emit("settings.changed", fields: ["setting": "addsToQueueTop", "old": "\(oldValue)", "new": "\(addsToQueueTop)"])
             defaults.set(addsToQueueTop, forKey: AppDefaults.addToQueueTopKey)
         }
     }

@@ -106,6 +106,7 @@ enum DownloadStore {
             let prefix = try handle.read(upToCount: 512) ?? Data()
             try handle.close()
             try validate(response: response, payloadSize: size, prefix: prefix)
+            Diagnostics.emit("download.validate", outcome: "succeeded", fields: ["bytes": "\(size)"])
 
             try fileManager.createDirectory(
                 at: destinationURL.deletingLastPathComponent(),
@@ -137,8 +138,10 @@ enum DownloadStore {
                 throw error
             }
         } catch let failure as DownloadFailure {
+            Diagnostics.emit("download.commit", outcome: "failed", error: failure)
             throw failure
         } catch {
+            Diagnostics.emit("download.commit", outcome: "failed", error: error)
             throw DownloadFailure.disk(error.localizedDescription)
         }
     }

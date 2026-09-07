@@ -116,6 +116,7 @@ final class BackgroundDownloader: NSObject, URLSessionDownloadDelegate, @uncheck
     }
 
     static func clearInFlight(_ guid: String) {
+        Diagnostics.emit("download.inflight_clear", episode: guid)
         var guids = Set(inFlightGUIDs)
         guard guids.remove(guid) != nil else { return }
         UserDefaults.standard.set(guids.sorted(), forKey: inFlightKey)
@@ -165,11 +166,13 @@ final class BackgroundDownloader: NSObject, URLSessionDownloadDelegate, @uncheck
     @MainActor
     func download(guid: String, legacyGUID: String? = nil, from urlString: String,
                   progress: @escaping @Sendable (Int64, Int64) -> Void) async throws -> String {
+        Diagnostics.emit("download.await", outcome: "started", episode: guid)
         guard let url = URL(string: urlString) else { throw URLError(.badURL) }
 
         let name = Self.fileName(for: guid, url: url)
         let dest = Self.audioDirectory.appending(path: name)
         if DownloadStore.isValidCachedFile(dest) {
+            Diagnostics.emit("download.cache", outcome: "succeeded", episode: guid)
             let attributes = try? FileManager.default.attributesOfItem(atPath: dest.path)
             let size = (attributes?[.size] as? NSNumber)?.int64Value ?? 0
             progress(size, size)
@@ -190,6 +193,8 @@ final class BackgroundDownloader: NSObject, URLSessionDownloadDelegate, @uncheck
         // Retag it so its progress/completion callback reaches the continuation
         // keyed by the new internal ID; do not launch a duplicate transfer.
         let priorTaskDescription = existing?.taskDescription
+        Diagnostics.emit("download.adoption", episode: guid,
+            fields: ["existing_transfer": existing.map { "\($0.taskIdentifier)" } ?? "none", "owns_start": "\(ownsStart)"])
         if let existing, priorTaskDescription != guid { existing.taskDescription = guid }
 
         return try await withCheckedThrowingContinuation { continuation in
@@ -206,6 +211,7 @@ final class BackgroundDownloader: NSObject, URLSessionDownloadDelegate, @uncheck
             if existing == nil && ownsStart {
                 let task = session.downloadTask(with: url)
                 task.taskDescription = guid
+                Diagnostics.emit("download.transfer_start", outcome: "started", episode: guid, fields: ["transfer": "\(task.taskIdentifier)"])
                 task.resume()
             }
         }
@@ -215,6 +221,7 @@ final class BackgroundDownloader: NSObject, URLSessionDownloadDelegate, @uncheck
     /// refresh task whose process may be reclaimed before the transfer ends.
     @MainActor
     func start(guid: String, legacyGUID: String? = nil, from urlString: String) {
+        Diagnostics.emit("download.start", outcome: "started", episode: guid)
         guard let url = URL(string: urlString) else { return }
         let name = Self.fileName(for: guid, url: url)
         let dest = Self.audioDirectory.appending(path: name)
@@ -241,6 +248,10 @@ final class BackgroundDownloader: NSObject, URLSessionDownloadDelegate, @uncheck
     }
 
     private func finish(_ guid: String, with result: Result<String, Error>) {
+        switch result {
+        case .success: Diagnostics.emit("download.delivery", outcome: "succeeded", episode: guid)
+        case .failure(let error): Diagnostics.emit("download.delivery", outcome: "failed", episode: guid, error: error)
+        }
         // Delegate callbacks arrive off the actor. Release on the main actor,
         // where every creation claim is serialized, before a resumed pipeline
         // can make another foreground request for this GUID.
@@ -251,6 +262,7 @@ final class BackgroundDownloader: NSObject, URLSessionDownloadDelegate, @uncheck
         lock.unlock()
 
         if let continuation {
+            Diagnostics.emit("download.continuation", outcome: "succeeded", episode: guid, fields: ["decision": "resume_live_pipeline"])
             // A live pipeline job received the result, so it is about to write
             // `localFileName` itself and the next launch has nothing to
             // reconcile for this episode.
@@ -259,6 +271,7 @@ final class BackgroundDownloader: NSObject, URLSessionDownloadDelegate, @uncheck
         }
 
         // Nobody was waiting. This is the case the in-flight list exists for:
+        Diagnostics.emit("download.continuation", outcome: "skipped", episode: guid, fields: ["decision": "reconcile_on_delivery"])
         // iOS relaunched us in the background purely to deliver this event, so
         // the process that started the transfer — and the continuation that
         // would have persisted the filename — is gone. Clearing the marker
@@ -279,6 +292,10 @@ final class BackgroundDownloader: NSObject, URLSessionDownloadDelegate, @uncheck
         let handler = progressHandlers[guid]
         lock.unlock()
         handler?(totalBytesWritten, totalBytesExpectedToWrite)
+        if DiagnosticRecorder.shared.isEnabled {
+            Diagnostics.sampled("download.progress", key: guid,
+                fields: ["received": "\(totalBytesWritten)", "expected": "\(totalBytesExpectedToWrite)", "transfer": "\(downloadTask.taskIdentifier)"])
+        }
     }
 
     func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask,
@@ -286,6 +303,7 @@ final class BackgroundDownloader: NSObject, URLSessionDownloadDelegate, @uncheck
         guard let guid = downloadTask.taskDescription,
               let source = downloadTask.originalRequest?.url else { return }
         let name = Self.fileName(for: guid, url: source)
+        Diagnostics.emit("download.response", episode: guid, fields: ["status": "\((downloadTask.response as? HTTPURLResponse)?.statusCode ?? 0)", "mime": downloadTask.response?.mimeType ?? "unknown", "transfer": "\(downloadTask.taskIdentifier)"])
         let dest = Self.audioDirectory.appending(path: name)
         do {
             try DownloadStore.commit(
@@ -317,6 +335,7 @@ final class BackgroundDownloader: NSObject, URLSessionDownloadDelegate, @uncheck
     /// that completed while the app was suspended sat on disk, unattached and
     /// untranscribed, until the person next opened the app.
     func urlSessionDidFinishEvents(forBackgroundURLSession session: URLSession) {
+        Diagnostics.emit("download.batch_finish", outcome: "started")
         lock.lock()
         let handler = storedSystemCompletionHandler
         storedSystemCompletionHandler = nil
@@ -339,6 +358,7 @@ final class BackgroundDownloader: NSObject, URLSessionDownloadDelegate, @uncheck
             // Documented contract: call this once the events are handled, or
             // the system takes the app's background time away next launch.
             handler?()
+            Diagnostics.emit("download.batch_finish", outcome: "succeeded", fields: ["system_handler_present": "\(handler != nil)"])
         }
     }
 }

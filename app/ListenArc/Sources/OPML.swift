@@ -92,8 +92,10 @@ enum OPMLImport {
     /// attempted either way.
     static func read(_ url: URL) throws -> Data {
         let scoped = url.startAccessingSecurityScopedResource()
+        Diagnostics.emit("opml.read", outcome: "started", fields: ["security_scope": "\(scoped)", "owned_copy": "\(isOwnedInboxCopy(url))"])
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         guard let data = try? Data(contentsOf: url) else {
+            Diagnostics.emit("opml.read", outcome: "failed", fields: ["reason": "unreadable"])
             throw OPMLImportError.unreadable
         }
         // A file handed over by another app is copied into our own
@@ -142,6 +144,7 @@ enum OPMLImport {
         pipeline: Pipeline?,
         progress: @MainActor (Int, Int) -> Void = { _, _ in }
     ) async throws -> Summary {
+        Diagnostics.emit("opml.import", outcome: "started", fields: ["bytes": "\(data.count)"])
         let subscriptions = OPMLParser.parse(data)
         guard !subscriptions.isEmpty else { throw OPMLImportError.noSubscriptions }
 
@@ -176,6 +179,7 @@ enum OPMLImport {
 
         try Persistence.saveRequired(
             context, operation: "Import subscriptions", pipeline: pipeline)
+        Diagnostics.emit("opml.import", outcome: "succeeded", fields: ["added": "\(summary.added)", "refreshed": "\(summary.refreshed)", "unavailable": "\(summary.unavailable)"])
         return summary
     }
 }

@@ -255,13 +255,13 @@ final class BackgroundPreparationTests: XCTestCase {
         var cancellations = 0
         BackgroundRuntime.resetForTesting()
 
-        BackgroundRuntime.handleStageExpiration(named: "test") {
+        BackgroundRuntime.handleStageExpiration(named: "test", foreground: false) {
             cancellations += 1
         }
         XCTAssertEqual(cancellations, 1)
 
         BackgroundRuntime.beginSystemTask()
-        BackgroundRuntime.handleStageExpiration(named: "test") {
+        BackgroundRuntime.handleStageExpiration(named: "test", foreground: false) {
             cancellations += 1
         }
         XCTAssertEqual(cancellations, 1,

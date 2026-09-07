@@ -158,6 +158,7 @@ struct SettingsView: View {
                 } footer: {
                     Text("Exports your ad corrections, detector predictions, and nearby transcript excerpts. Nothing is sent anywhere; the file is shared only when you choose to.")
                 }
+                DiagnosticSettingsSection()
             }
             .navigationTitle("Settings")
             .task {

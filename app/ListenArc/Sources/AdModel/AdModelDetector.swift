@@ -1,6 +1,5 @@
 import CoreML
 import Foundation
-import os
 
 // Core ML's Objective-C feature types are not annotated for Swift 6
 // concurrency. These values are immutable for the lifetime of a prediction,
@@ -90,15 +89,13 @@ actor AdModelDetector {
     private let model: CoreMLModelBox
     private let tokenizer: WordPiece
     private let config: AdModelConfig
-    private let logger: Logger
+
 
     init(model: CoreMLModelBox, tokenizer: WordPiece, config: AdModelConfig) {
         self.model = model
         self.tokenizer = tokenizer
         self.config = config
-        self.logger = Logger(
-            subsystem: Bundle.main.bundleIdentifier ?? "ListenArc",
-            category: "AdModel")
+
     }
 
     /// Returns one raw model probability for every transcript line.
@@ -168,8 +165,9 @@ actor AdModelDetector {
     }
 
     private func log(metrics: AdModelPassMetrics) {
-        logger.info(
-            "Ad model pass windows=\(metrics.windowCount) truncatedLines=\(metrics.truncatedLineCount) wallClockSec=\(metrics.wallClockSeconds)")
+        Diagnostics.emit("model.inference", outcome: "succeeded", fields: [
+            "windows": "\(metrics.windowCount)", "truncated_lines": "\(metrics.truncatedLineCount)",
+            "seconds": "\(metrics.wallClockSeconds)"])
     }
 
     /// Builds fixed-size inputs while preserving transcript line boundaries.

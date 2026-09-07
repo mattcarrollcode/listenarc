@@ -105,6 +105,10 @@ final class TranscriptionCapacityCoordinator {
         _ episodeID: String,
         queued: (Int) -> Void = { _ in }
     ) async -> Bool {
+        let diagnosticSpan = DiagnosticSpan.begin("PreparationCoordinator.acquire")
+        defer { diagnosticSpan?.end() }
+        Diagnostics.emit("speech.capacity", episode: episodeID,
+                         fields: ["active": "\(running.count)", "waiting": "\(waiters.count)", "capacity": "\(capacity)"])
         if running.contains(episodeID) { return true }
         if running.count < capacity {
             running.insert(episodeID)
@@ -129,18 +133,22 @@ final class TranscriptionCapacityCoordinator {
     }
 
     func release(_ episodeID: String) {
+        let diagnosticSpan = DiagnosticSpan.begin("PreparationCoordinator.release")
+        defer { diagnosticSpan?.end() }
         guard running.remove(episodeID) != nil else { return }
         promoteIfPossible()
     }
 
     func cancel(_ episodeID: String) {
+        let diagnosticSpan = DiagnosticSpan.begin("PreparationCoordinator.cancel")
+        defer { diagnosticSpan?.end() }
         if let index = waiters.firstIndex(where: { $0.episodeID == episodeID }) {
             let waiter = waiters.remove(at: index)
             waiter.continuation.resume(returning: false)
             return
         }
-        guard running.remove(episodeID) != nil else { return }
-        promoteIfPossible()
+        // An active analyzer retains its slot until its owner's defer releases
+        // it after shutdown. Canceling admission must not start a second one.
     }
 
     private func promoteIfPossible() {

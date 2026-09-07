@@ -119,8 +119,12 @@ struct PodcastSettingsView: View {
     }
 
     private func save() {
-        Persistence.save(
+        let saved = Persistence.save(
             context, operation: "Save podcast settings", pipeline: pipeline)
+        Diagnostics.emit("settings.podcast", outcome: saved ? "succeeded" : "failed", fields: [
+            "feed_ref": DiagnosticRecorder.shared.reference(podcast.feedURL),
+            "auto_queue": "\(podcast.queuesNewEpisodes)", "latest_count": "\(podcast.preparesLatestCount)",
+            "locale": podcast.transcriptLanguageCode ?? "device"])
     }
 
     private func refreshEpisodeCount() {

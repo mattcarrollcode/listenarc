@@ -17,6 +17,8 @@ enum FeedRefresh {
         pipeline: Pipeline? = nil,
         concurrencyLimit: Int = 4
     ) async {
+        let diagnosticSpan = DiagnosticSpan.begin("Feeds.FeedRefresh.refreshAll")
+        defer { diagnosticSpan?.end() }
         await refreshAll(
             podcasts,
             context: context,
@@ -38,6 +40,8 @@ enum FeedRefresh {
         concurrencyLimit: Int = 4,
         fetch: @escaping FetchOperation
     ) async {
+        let diagnosticSpan = DiagnosticSpan.begin("Feeds.FeedRefresh.refreshAll")
+        defer { diagnosticSpan?.end() }
         let limit = max(1, concurrencyLimit)
         let requests = podcasts.map {
             RefreshRequest(
@@ -66,6 +70,7 @@ enum FeedRefresh {
                         return RefreshResponse(
                             id: request.episodeOwnerID, result: result)
                     } catch {
+                        Diagnostics.emit("Feeds.FeedRefresh.error", outcome: "failed", error: error)
                         return RefreshResponse(
                             id: request.episodeOwnerID, result: nil)
                     }
@@ -108,6 +113,8 @@ enum FeedRefresh {
         pipeline: Pipeline? = nil,
         timeout: TimeInterval = 10
     ) async -> Bool {
+        let diagnosticSpan = DiagnosticSpan.begin("Feeds.FeedRefresh.refresh")
+        defer { diagnosticSpan?.end() }
         let validators = FeedValidators(
             eTag: podcast.feedETag, lastModified: podcast.feedLastModified)
         do {
@@ -116,6 +123,7 @@ enum FeedRefresh {
             return apply(result, to: podcast, context: context,
                          app: app, pipeline: pipeline)
         } catch {
+            Diagnostics.emit("Feeds.FeedRefresh.error", outcome: "failed", error: error)
             return false
         }
     }
@@ -127,6 +135,8 @@ enum FeedRefresh {
         app: AppModel?,
         pipeline: Pipeline?
     ) -> Bool {
+        let diagnosticSpan = DiagnosticSpan.begin("Feeds.FeedRefresh.apply")
+        defer { diagnosticSpan?.end() }
         let priorETag = podcast.feedETag
         let priorLastModified = podcast.feedLastModified
         let priorRefreshedAt = podcast.lastRefreshedAt
@@ -153,6 +163,7 @@ enum FeedRefresh {
             }
             return true
         } catch {
+            Diagnostics.emit("Feeds.FeedRefresh.error", outcome: "failed", error: error)
             // A required validator write may fail after the model was changed.
             // Restore only this refresh operation so a later unrelated save
             // cannot make an unsuccessful refresh appear durable.

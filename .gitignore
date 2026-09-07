@@ -1,4 +1,6 @@
 .DS_Store
+# User-exported diagnostics may contain private notes and training excerpts.
+/diagnostics/
 __pycache__/
 *.py[cod]
 .pytest_cache/

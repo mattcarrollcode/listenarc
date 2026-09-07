@@ -76,12 +76,15 @@ enum EpisodeAutomation {
     /// elapsed. Annotations intentionally remain as durable ground truth.
     static func cleanupPlayed(context: ModelContext, keeping currentEpisodeID: String?,
                               pipeline: Pipeline? = nil) {
+        let diagnosticSpan = DiagnosticSpan.begin("Automation.cleanupPlayed")
+        defer { diagnosticSpan?.end() }
         // Both passes below only ever act on an episode somebody has listened
         // to. Unstarted episodes are the bulk of a library and reading them
         // here was pure launch cost.
         let started = FetchDescriptor<Episode>(
             predicate: #Predicate { $0.isPlayed || $0.playPosition > 0 })
         let episodes = (try? context.fetch(started)) ?? []
+        Diagnostics.emit("retention.scan", fields: ["episodes": "\(episodes.count)"])
         let now = Date.now
         var changed = false
 
@@ -96,6 +99,8 @@ enum EpisodeAutomation {
 
         for episode in episodes where episode.episodeID != currentEpisodeID &&
             retentionLapsed(episode, now: now) {
+            Diagnostics.emit("retention.cleanup", episode: episode.episodeID,
+                             fields: ["audio_present": "\(episode.localFileName != nil)", "transcript_present": "\(episode.transcriptJSON != nil)"])
             if let fileName = episode.localFileName {
                 let url = URL.documentsDirectory.appending(path: "audio/\(fileName)")
                 try? FileManager.default.removeItem(at: url)
@@ -137,6 +142,8 @@ enum EpisodeAutomation {
     /// first, and oldest first when it is appended, which is the same thing
     /// seen from the other end.
     static func placeInQueue(_ episodes: [Episode], context: ModelContext) {
+        let diagnosticSpan = DiagnosticSpan.begin("Automation.placeInQueue")
+        defer { diagnosticSpan?.end() }
         let fresh = episodes.filter { $0.addedToQueueAt == nil }
         guard !fresh.isEmpty else { return }
         let atTop = addsToQueueTop
@@ -178,6 +185,9 @@ enum EpisodeAutomation {
 
     static func queue(_ episode: Episode, context: ModelContext,
                       app: AppModel, pipeline: Pipeline?) {
+        let diagnosticSpan = DiagnosticSpan.begin("Automation.queue")
+        defer { diagnosticSpan?.end() }
+        Diagnostics.emit("queue.add_request", episode: episode.episodeID)
         guard episode.addedToQueueAt == nil else { return }
         placeInQueue([episode], context: context)
         // Only when the queue actually promises preparation. The durable
@@ -191,12 +201,15 @@ enum EpisodeAutomation {
         }
         Persistence.save(context, operation: "Queue episode", pipeline: pipeline)
         if prepareIfNeeded(episode, app: app, pipeline: pipeline) {
-            BackgroundWork.continueForegroundPreparations()
+            BackgroundWork.continueForegroundPreparations(userInitiated: true)
         }
     }
 
     static func removeFromQueue(_ episode: Episode, context: ModelContext,
                                 pipeline: Pipeline? = nil) {
+        let diagnosticSpan = DiagnosticSpan.begin("Automation.removeFromQueue")
+        defer { diagnosticSpan?.end() }
+        Diagnostics.emit("queue.remove_request", episode: episode.episodeID)
         episode.addedToQueueAt = nil
         episode.preparationRequestedAt = nil
         Persistence.save(context, operation: "Remove episode from queue", pipeline: pipeline)
@@ -214,6 +227,8 @@ enum EpisodeAutomation {
     static func applyPodcastRules(to podcast: Podcast, newEpisodes: [Episode],
                                   context: ModelContext, app: AppModel?,
                                   pipeline: Pipeline?) {
+        let diagnosticSpan = DiagnosticSpan.begin("Automation.applyPodcastRules")
+        defer { diagnosticSpan?.end() }
         if podcast.queuesNewEpisodes {
             placeInQueue(newEpisodes, context: context)
         }
@@ -250,6 +265,8 @@ enum EpisodeAutomation {
 
     static func prepareQueuedEpisodes(_ episodes: [Episode], app: AppModel,
                                       pipeline: Pipeline) {
+        let diagnosticSpan = DiagnosticSpan.begin("Automation.prepareQueuedEpisodes")
+        defer { diagnosticSpan?.end() }
         guard app.autoPrepareQueuedEpisodes else { return }
         let ordered = episodes
             .filter { $0.addedToQueueAt != nil }
@@ -273,6 +290,8 @@ enum EpisodeAutomation {
     /// not narrow that list back to the queue here: G2 promises that any
     /// runtime grant works on everything pending.
     static func preparePendingEpisodes(_ episodes: [Episode], pipeline: Pipeline) {
+        let diagnosticSpan = DiagnosticSpan.begin("Automation.preparePendingEpisodes")
+        defer { diagnosticSpan?.end() }
         var startedAny = false
         for episode in episodes where PreparationEligibility.allows(episode) {
             BackgroundWork.startPreparation(
@@ -285,6 +304,10 @@ enum EpisodeAutomation {
     @discardableResult
     private static func prepareIfNeeded(_ episode: Episode, app: AppModel,
                                         pipeline: Pipeline?) -> Bool {
+        let diagnosticSpan = DiagnosticSpan.begin("Automation.prepareIfNeeded")
+        defer { diagnosticSpan?.end() }
+        Diagnostics.emit("automation.eligibility", episode: episode.episodeID,
+                         fields: ["enabled": "\(app.autoPrepareQueuedEpisodes)", "pipeline_available": "\(pipeline != nil)", "allowed": "\(PreparationEligibility.allows(episode))", "failure_count": "\(episode.preparationFailureCount ?? 0)", "state": "\(episode.processing)"])
         guard app.autoPrepareQueuedEpisodes,
               let pipeline,
               PreparationEligibility.allows(episode) else { return false }

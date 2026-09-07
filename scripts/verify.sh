@@ -40,6 +40,7 @@ verify_fast() {
     require_command uv
     require_command swift
     require_command node
+    python3 -m unittest discover -s "$REPOSITORY_ROOT/scripts/diagnostics" -v
     (
         cd "$MODEL_ROOT"
         UV_CACHE_DIR="$MODEL_ROOT/.uv-cache" uv lock --check --offline

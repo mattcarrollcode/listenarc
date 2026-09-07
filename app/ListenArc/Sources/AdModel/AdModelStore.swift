@@ -1,7 +1,6 @@
 import CoreML
 import CryptoKit
 import Foundation
-import os
 
 struct AdModelConfig: Codable, Sendable {
     let schemaVersion: Int
@@ -74,9 +73,7 @@ actor AdModelStore {
     /// rebuild; otherwise the app falls back to the copy it ships with, which
     /// Xcode has already compiled to `.mlmodelc` inside the bundle.
     private let fileManager = FileManager.default
-    private let logger = Logger(
-        subsystem: Bundle.main.bundleIdentifier ?? "ListenArc",
-        category: "AdModel")
+
     private var cached: CachedModel?
     private var cachedValidation: CachedValidation?
 
@@ -149,7 +146,8 @@ actor AdModelStore {
         } catch AdModelStoreError.absent {
             throw AdModelStoreError.absent
         } catch {
-            logger.error("Ad model unavailable: \(error.localizedDescription, privacy: .public)")
+            Diagnostics.emit("AdModel.AdModelStore.error", outcome: "failed", error: error)
+            Diagnostics.emit("legacy.AdModelStore.error", fields: ["message": "Ad model unavailable: \(error.localizedDescription)"])
             throw error
         }
     }
@@ -214,6 +212,8 @@ actor AdModelStore {
     /// If a legacy installed release is hash-valid but cannot compile/load, it
     /// is rejected as a unit and the shipped policy/model are selected instead.
     func detectionReleaseSnapshot() throws -> AdDetectionReleaseSnapshot {
+        let diagnosticSpan = DiagnosticSpan.begin("AdModel.AdModelStore.detectionReleaseSnapshot")
+        defer { diagnosticSpan?.end() }
         if let validated = validatedInstalledRelease() {
             do {
                 let loaded = try loadInstalled(validated: validated)
@@ -224,7 +224,8 @@ actor AdModelStore {
                     adapter: try makeAdapter(from: loaded),
                     identity: loaded.releaseIdentity)
             } catch {
-                logger.error("Installed release is unusable as a unit: \(error.localizedDescription, privacy: .public); using bundled release")
+                Diagnostics.emit("AdModel.AdModelStore.error", outcome: "failed", error: error)
+                Diagnostics.emit("legacy.AdModelStore.error", fields: ["message": "Installed release is unusable as a unit: \(error.localizedDescription); using bundled release"])
             }
         }
 
@@ -248,6 +249,9 @@ actor AdModelStore {
     }
 
     func activateRelease(from stagedDirectory: URL) throws {
+        let diagnosticSpan = DiagnosticSpan.begin("AdModel.AdModelStore.activateRelease")
+        defer { diagnosticSpan?.end() }
+        Diagnostics.emit("model.activation", outcome: "started")
         _ = try AdModelReleaseLayout.activate(
             stagedDirectory: stagedDirectory,
             activeDirectory: modelsDirectory,
@@ -270,6 +274,7 @@ actor AdModelStore {
         } catch AdModelStoreError.absent {
             return .absent
         } catch {
+            Diagnostics.emit("AdModel.AdModelStore.error", outcome: "failed", error: error)
             return .failed(error.localizedDescription)
         }
     }
@@ -278,6 +283,8 @@ actor AdModelStore {
         model: MLModel, config: AdModelConfig,
         source: AdModelReleaseSource, releaseIdentity: String
     ) {
+        let diagnosticSpan = DiagnosticSpan.begin("AdModel.AdModelStore.loadCachedOrCompile")
+        defer { diagnosticSpan?.end() }
         if let validated = validatedInstalledRelease() {
             return try loadInstalled(validated: validated)
         }
@@ -292,7 +299,10 @@ actor AdModelStore {
         model: MLModel, config: AdModelConfig,
         source: AdModelReleaseSource, releaseIdentity: String
     ) {
+        let diagnosticSpan = DiagnosticSpan.begin("AdModel.AdModelStore.loadInstalled")
+        defer { diagnosticSpan?.end() }
         if let cached, cached.source == .installed,
+           cached.model.configuration.computeUnits == .cpuOnly,
            cached.releaseIdentity == validated.identity {
             return (cached.model, cached.config, cached.source,
                     cached.releaseIdentity)
@@ -326,6 +336,7 @@ actor AdModelStore {
                         .write(to: markerURL, options: .atomic)
                     try? fileManager.removeItem(at: backup)
                 } catch {
+                    Diagnostics.emit("AdModel.AdModelStore.error", outcome: "failed", error: error)
                     try? fileManager.removeItem(at: compiledURL)
                     if fileManager.fileExists(atPath: backup.path) {
                         try? fileManager.moveItem(at: backup, to: compiledURL)
@@ -347,6 +358,8 @@ actor AdModelStore {
         model: MLModel, config: AdModelConfig,
         source: AdModelReleaseSource, releaseIdentity: String
     ) {
+        let diagnosticSpan = DiagnosticSpan.begin("AdModel.AdModelStore.loadBundled")
+        defer { diagnosticSpan?.end() }
         guard let bundledConfigURL else {
             throw AdModelStoreError.absent
         }
@@ -382,6 +395,7 @@ actor AdModelStore {
         let releaseIdentity = SHA256.hash(data: identityMaterial)
             .map { String(format: "%02x", $0) }.joined()
         if let cached, cached.source == .bundled,
+           cached.model.configuration.computeUnits == .cpuOnly,
            cached.releaseIdentity == releaseIdentity {
             return (cached.model, cached.config, cached.source,
                     cached.releaseIdentity)
@@ -403,6 +417,8 @@ actor AdModelStore {
     }
 
     private func validateUsableRelease(at directory: URL) throws {
+        let diagnosticSpan = DiagnosticSpan.begin("AdModel.AdModelStore.validateUsableRelease")
+        defer { diagnosticSpan?.end() }
         let config = try decodeConfig(at: directory.appending(path: "config.json"))
         _ = try WordPiece(vocabularyURL: directory.appending(path: "tokenizer/vocab.txt"))
         _ = try AdEnginePolicy.load(
@@ -425,16 +441,11 @@ actor AdModelStore {
         source: AdModelReleaseSource, releaseIdentity: String
     ) {
         let configuration = MLModelConfiguration()
-#if targetEnvironment(simulator)
-        // The simulator has no Neural Engine, and selecting its GPU path for
-        // this v3 MIL program returns an all-zero output tensor. CPU-only at
-        // least keeps local development deterministic; the release-parity
-        // test runs under macOS Core ML (and on physical iOS devices).
+        // Preparation can cross into background after loading. Keep every
+        // cached model CPU-only: a runtime grant is not GPU permission.
         configuration.computeUnits = .cpuOnly
-#else
-        configuration.computeUnits = .all
-#endif
         let model = try MLModel(contentsOf: url, configuration: configuration)
+        Diagnostics.emit("model.load", outcome: "succeeded", fields: ["compute_units": "\(configuration.computeUnits.rawValue)", "release": releaseIdentity])
         cached = CachedModel(
             model: model,
             config: config,

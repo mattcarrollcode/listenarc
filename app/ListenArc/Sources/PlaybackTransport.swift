@@ -119,7 +119,7 @@ final class AVPlayerTransport: NSObject, PlaybackTransporting {
         do {
             try AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio)
         } catch {
-            NSLog("ListenArc: could not configure the audio session: %@", error.localizedDescription)
+            Diagnostics.emit("playback.audio_session", outcome: "failed", error: error)
         }
         NotificationCenter.default.addObserver(
             self, selector: #selector(handleInterruption),

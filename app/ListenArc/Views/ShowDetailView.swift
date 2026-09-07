@@ -58,6 +58,10 @@ struct ShowDetailView: View {
         .toolbar {
             Menu {
                 Button(role: .destructive) {
+                    for episode in podcast.episodes {
+                        DiagnosticRecorder.shared.eraseTraining(episode: episode.episodeID)
+                    }
+                    Diagnostics.emit("library.delete_show", fields: ["episodes": "\(podcast.episodes.count)"])
                     context.delete(podcast)
                     Persistence.save(context, operation: "Unsubscribe podcast", pipeline: pipeline)
                 } label: { Label("Unsubscribe", systemImage: "trash") }

@@ -35,11 +35,15 @@ final class PlaybackPositionPersistence {
         }
         lastWrite = now
         if let modelContext {
-            Persistence.save(modelContext, operation: "Checkpoint playback position")
+            let saved = Persistence.save(modelContext, operation: "Checkpoint playback position")
+            Diagnostics.emit("playback.checkpoint", outcome: saved ? "succeeded" : "failed", episode: episode.episodeID,
+                             fields: ["position_seconds": "\(position)", "duration": "\(bestKnownDuration)"])
         }
     }
 
     func finish(episode: Episode, measuredDuration: Double?, now: Date = .now) {
+        let diagnosticSpan = DiagnosticSpan.begin("PlaybackPersistence.finish")
+        defer { diagnosticSpan?.end() }
         episode.isPlayed = true
         if episode.playedAt == nil { episode.playedAt = now }
         episode.playPosition = measuredDuration ?? episode.duration

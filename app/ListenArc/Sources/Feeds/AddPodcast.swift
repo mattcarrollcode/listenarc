@@ -11,6 +11,7 @@ func addPodcast(
     app: AppModel? = nil,
     pipeline: Pipeline? = nil
 ) throws -> Podcast {
+    Diagnostics.emit("feed.merge", outcome: "started", fields: ["feed_ref": DiagnosticRecorder.shared.reference(feed), "items": "\(parsed.items.count)"])
     // A feed with no playable items is almost always an error page that
     // happened to parse as XML. Never let one become a subscription.
     guard !parsed.items.isEmpty else { throw FeedMergeError.noPlayableEpisodes }
@@ -75,6 +76,7 @@ func addPodcast(
         try Persistence.saveRequired(
             context, operation: "Save podcast feed", pipeline: pipeline)
     } catch {
+        Diagnostics.emit("feed.merge", outcome: "failed", error: error)
         // Do not roll back the shared context: it may contain unrelated user
         // edits. Restore only the operation's mutations.
         podcastSnapshot.restore(podcast)
@@ -89,6 +91,7 @@ func addPodcast(
         context: context,
         app: app,
         pipeline: pipeline)
+    Diagnostics.emit("feed.merge", outcome: "succeeded", fields: ["feed_ref": DiagnosticRecorder.shared.reference(feed), "inserted": "\(newEpisodes.count)", "merged": "\(episodeSnapshots.count)", "duplicates": "\(parsed.items.count - seen.count)"])
     return podcast
 }
 

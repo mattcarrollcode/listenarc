@@ -6,6 +6,7 @@ import CryptoKit
 
 @main
 struct ListenArcApp: App {
+    @State private var player: PlayerService
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @Environment(\.scenePhase) private var scenePhase
 
@@ -17,6 +18,9 @@ struct ListenArcApp: App {
     init() {
         // Before any other code reads the key.
         AppDefaults.register()
+        _player = State(initialValue: PlayerService())
+        DiagnosticContext.snapshot(reason: "process_launch")
+        DiagnosticContext.updateObservers()
         ArtworkCache.configure()
 
         let schema = Schema([Podcast.self, Episode.self, AdSegment.self,
@@ -29,6 +33,7 @@ struct ListenArcApp: App {
             // episodes belonging to `mainContext`, so the mutations register
             // there while the pipeline saves a context that has none of them.
             let context = openedContainer.mainContext
+            Diagnostics.emit("store.open", outcome: "succeeded")
             try EpisodeRepository(context: context).migrateIdentities()
             container = openedContainer
             storeError = nil
@@ -47,7 +52,7 @@ struct ListenArcApp: App {
             sharedContext = nil
             pipeline = nil
             BackgroundWork.configure(pipeline: { nil }, context: { nil })
-            NSLog("ListenArc: unable to open the library store: %@", error.localizedDescription)
+            Diagnostics.emit("store.open", outcome: "failed", error: error)
         }
     }
 
@@ -55,6 +60,7 @@ struct ListenArcApp: App {
         WindowGroup {
             if let container, let pipeline {
                 RootView()
+                    .environment(player)
                     .modelContainer(container)
                     .environment(pipeline)
                     // Reconciliation belongs to `RootView.catchUpForegroundWork`,
@@ -62,7 +68,11 @@ struct ListenArcApp: App {
                     // then acts on the result. Doing it here as well meant every
                     // foreground paid for the same library sweep twice.
                     .onChange(of: scenePhase) { _, phase in
-                        if phase == .background { BackgroundWork.scheduleAll() }
+                        DiagnosticContext.snapshot(reason: "scene_\(phase)")
+                        if phase == .background {
+                            BackgroundWork.scheduleAll()
+                            BackgroundRuntime.pauseUnownedStages()
+                        }
                     }
             } else {
                 StoreUnavailableView(message: storeError ?? "Unknown store error")
@@ -144,22 +154,41 @@ enum ArtworkCache {
 @MainActor
 enum ArtworkLoader {
     static func image(from url: URL, pixelSize: Int) async -> UIImage? {
+        let diagnosticSpan = DiagnosticSpan.begin("artwork.load")
+        defer { diagnosticSpan?.end() }
         let cacheKey = "\(url.absoluteString)#\(pixelSize)"
         if let cached = await Task.detached(priority: .utility, operation: {
             ArtworkDiskCache.image(for: cacheKey, pixelSize: pixelSize)
         }).value {
+            Diagnostics.emit("artwork.cache", outcome: "succeeded", fields: ["image_ref": DiagnosticRecorder.shared.reference(cacheKey)])
             return cached
         }
 
-        guard let (data, _) = try? await URLSession.shared.data(from: url),
-              !Task.isCancelled else { return nil }
+        let data: Data
+        do {
+            let response: URLResponse
+            (data, response) = try await URLSession.shared.data(from: url)
+            Diagnostics.emit("artwork.response", fields: ["image_ref": DiagnosticRecorder.shared.reference(cacheKey),
+                "status": "\((response as? HTTPURLResponse)?.statusCode ?? 0)", "bytes": "\(data.count)"])
+        } catch {
+            Diagnostics.emit("artwork.network", outcome: error is CancellationError || (error as? URLError)?.code == .cancelled ? "canceled" : "failed",
+                             fields: ["image_ref": DiagnosticRecorder.shared.reference(cacheKey)], error: error)
+            return nil
+        }
+        guard !Task.isCancelled else {
+            Diagnostics.emit("artwork.load", outcome: "canceled")
+            return nil
+        }
 
-        return await Task.detached(priority: .utility) {
+        let image: UIImage? = await Task.detached(priority: .utility) {
             guard let image = ArtworkDecoder.downsample(
                 data: data, maxPixelSize: pixelSize) else { return nil }
             ArtworkDiskCache.insert(image, for: cacheKey)
             return image
         }.value
+        Diagnostics.emit("artwork.decode", outcome: image == nil ? "failed" : "succeeded",
+                         fields: ["image_ref": DiagnosticRecorder.shared.reference(cacheKey), "pixel_size": "\(pixelSize)"])
+        return image
     }
 }
 

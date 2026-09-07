@@ -284,7 +284,10 @@ struct AnnotationView: View {
         segment.episode = episode
         context.insert(segment)
 
-        Persistence.save(context, operation: "Save ad annotation", pipeline: pipeline)
+        if Persistence.save(context, operation: "Save ad annotation", pipeline: pipeline) {
+            DiagnosticTraining.capture(episode: episode, subject: annotation.diagnosticID,
+                action: "create", start: start, end: end, review: "missed_ad")
+        }
         player.refreshSegments()
         NotificationCenter.default.post(
             name: .listenArcEpisodeSegmentsDidChange, object: episode.episodeID)
@@ -301,7 +304,12 @@ struct AnnotationView: View {
             annotation.episode = episode
             context.insert(annotation)
         }
-        Persistence.save(context, operation: "Save not-an-ad annotation", pipeline: pipeline)
+        if Persistence.save(context, operation: "Save not-an-ad annotation", pipeline: pipeline) {
+            DiagnosticTraining.capture(episode: episode, subject: segment.diagnosticID,
+                action: segment.override == .none ? "revert" : "reject",
+                start: segment.start, end: segment.end,
+                review: segment.override == .none ? "untouched" : "not_an_ad")
+        }
         player.refreshSegments()
         NotificationCenter.default.post(
             name: .listenArcEpisodeSegmentsDidChange, object: episode.episodeID)
