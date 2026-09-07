@@ -131,7 +131,7 @@ struct RootView: View {
         } message: {
             Text(openedImportMessage ?? "")
         }
-        .alert("ListenArc couldn't save a change", isPresented: Binding(
+        .alert("ListenArc encountered a problem", isPresented: Binding(
             get: { pipeline.lastError != nil },
             set: { if !$0 { pipeline.clearLastError() } }
         )) {

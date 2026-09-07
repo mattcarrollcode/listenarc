@@ -68,9 +68,9 @@ final class BackgroundReliabilityTests: XCTestCase {
         var previous = 1.0
         var count = 0
         while let chunk = try await converted.next() {
-            let start = try XCTUnwrap(chunk.bufferStartTime).seconds
+            let start = chunk.bufferStartTime?.seconds ?? previous
             XCTAssertGreaterThanOrEqual(start, previous)
-            previous = start
+            previous = start + Double(chunk.buffer.frameLength) / chunk.buffer.format.sampleRate
             count += Int(chunk.buffer.frameLength)
         }
         XCTAssertGreaterThan(count, 23_000)
@@ -82,6 +82,51 @@ final class BackgroundReliabilityTests: XCTestCase {
         canceled.cancel()
         do { _ = try await canceled.value; XCTFail("Canceled input must throw") }
         catch is CancellationError {}
+    }
+
+    func testContiguousAudioNeverResubmitsRoundedBufferTimestamps() async throws {
+        // The old implementation independently rounded starts to microseconds.
+        // At 24 kHz some starts precede the previous buffer's exact end.
+        let duration = CMTime(value: 16_384, timescale: 24_000)
+        let oldStarts = (0..<8).map {
+            CMTime(seconds: Double($0) * duration.seconds, preferredTimescale: 1_000_000).seconds
+        }
+        XCTAssertTrue(zip(oldStarts, oldStarts.dropFirst()).contains {
+            $0.1 < $0.0 + duration.seconds
+        }, "Independently rounded timestamps can overlap even when starts strictly increase")
+
+        let url = FileManager.default.temporaryDirectory.appending(path: "contiguous-\(UUID().uuidString).caf")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let sourceFormat = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 44_100, channels: 1))
+        do {
+            let file = try AVAudioFile(forWriting: url, settings: sourceFormat.settings)
+            let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: sourceFormat, frameCapacity: 44_100))
+            buffer.frameLength = 44_100
+            for i in 0..<44_100 { buffer.floatChannelData![0][i] = 0.25 }
+            for _ in 0..<5 { try file.write(from: buffer) }
+        }
+        for rate in [16_000.0, 24_000, 44_100, 48_000] {
+            for offset in [0.0, 0.137] {
+                let format = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: rate, channels: 1))
+                let input = try SpeechFileInput(url: url, offset: offset, format: format)
+                var buffers = 0
+                var end = CMTime.zero
+                while let chunk = try await input.next() {
+                    if buffers == 0 {
+                        let expected = CMTime(value: Int64((offset * 44_100).rounded(.down)), timescale: 44_100)
+                        let anchor = try XCTUnwrap(chunk.bufferStartTime)
+                        XCTAssertEqual(CMTimeCompare(anchor, expected), 0)
+                        end = anchor
+                    } else {
+                        XCTAssertNil(chunk.bufferStartTime, "Every subsequent buffer, including conversion tail, must append contiguously")
+                    }
+                    end = CMTimeAdd(end, CMTime(value: Int64(chunk.buffer.frameLength), timescale: CMTimeScale(rate)))
+                    buffers += 1
+                }
+                XCTAssertGreaterThan(buffers, 3)
+                XCTAssertEqual(end.seconds, 5, accuracy: 0.02)
+            }
+        }
     }
 
     func testCheckpointRecordsTimebaseAndAudioIdentity() throws {

@@ -2,7 +2,8 @@ import AVFoundation
 import Speech
 
 /// Pull-based input: at most one source and one converted buffer are live.
-/// Every buffer carries an absolute episode time; seeking cannot rebase results.
+/// The first buffer anchors absolute episode time. Subsequent buffers use
+/// Speech's contiguous-input contract rather than independently rounded times.
 actor SpeechFileInput {
     private let file: AVAudioFile
     private let format: AVAudioFormat
@@ -14,7 +15,9 @@ actor SpeechFileInput {
     init(url: URL, offset: Double, format: AVAudioFormat) throws {
         file = try AVAudioFile(forReading: url)
         self.format = format
-        guard offset.isFinite, offset >= 0, file.processingFormat.sampleRate > 0 else {
+        let sourceRate = file.processingFormat.sampleRate
+        guard offset.isFinite, offset >= 0, sourceRate > 0,
+              sourceRate <= Double(Int32.max), sourceRate.rounded() == sourceRate else {
             throw InputError.invalidTime
         }
         firstFrame = min(file.length, AVAudioFramePosition((offset * file.processingFormat.sampleRate).rounded(.down)))
@@ -59,12 +62,20 @@ actor SpeechFileInput {
             return try next()
         }
         let seconds = Double(firstFrame) / file.processingFormat.sampleRate + Double(outputFrames) / format.sampleRate
+        // Repeated microsecond rounding can put a start fractionally before
+        // the preceding buffer's end. Only anchor once, in source-frame time;
+        // nil tells Speech to append exactly after the preceding audio buffer,
+        // including any converter tail. No artificial gaps or offset drift.
+        let startTime: CMTime? = outputFrames == 0
+            ? CMTime(value: firstFrame, timescale: CMTimeScale(file.processingFormat.sampleRate))
+            : nil
         let frameCount = output.frameLength
         outputFrames += Int64(frameCount)
         Diagnostics.sampled("speech.input_progress", key: Diagnostics.operation ?? "speech-input",
             fields: ["read_frame": "\(file.framePosition)", "buffer_start_seconds": "\(seconds)",
-                     "buffer_frames": "\(frameCount)", "timebase": "2"])
-        return AnalyzerInput(buffer: output, bufferStartTime: CMTime(seconds: seconds, preferredTimescale: 1_000_000))
+                     "buffer_frames": "\(frameCount)", "timebase": "2",
+                     "timestamp_mode": startTime == nil ? "contiguous" : "absolute_anchor"])
+        return AnalyzerInput(buffer: output, bufferStartTime: startTime)
     }
 
     enum InputError: Error { case invalidTime, conversion }
