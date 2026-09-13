@@ -44,13 +44,15 @@ verify_fast() {
     (
         cd "$MODEL_ROOT"
         UV_CACHE_DIR="$MODEL_ROOT/.uv-cache" uv lock --check --offline
-        UV_CACHE_DIR="$MODEL_ROOT/.uv-cache" uv run --offline --no-sync python -m pytest -m hermetic -q
+        UV_CACHE_DIR="$MODEL_ROOT/.uv-cache" uv run --offline --no-sync python -m unittest -v
+        # Historical W7 and manifest-dependent corpus classes require the removed
+        # model pipeline. Keep the independent benchmark/replay helper tests.
         UV_CACHE_DIR="$MODEL_ROOT/.uv-cache" uv run --offline --no-sync python -m pytest \
             ../scripts/tests ../benchmarks/scripts/test_benchmarks.py \
             ../benchmarks/scripts/test_replay_ad_engine.py \
-            ../benchmarks/scripts/test_ad_engine_w7.py \
             ../benchmarks/matrix/test_matrix.py \
-            ../benchmarks/matrix/test_matrix_helpers.py -q
+            ../benchmarks/matrix/test_matrix_helpers.py \
+            -k 'not LexicalEvaluatorTests and not ReplayCorpusTests' -q
     )
     node --test "$REPOSITORY_ROOT/website/tests/site.test.js"
     local swift_module_cache="/private/tmp/listenarc-swift-module-cache"
@@ -65,14 +67,7 @@ verify_corpus() {
     require_command uv
     (
         cd "$MODEL_ROOT"
-        UV_CACHE_DIR="$MODEL_ROOT/.uv-cache" uv run --offline --no-sync python -m pytest -m corpus -q
-        UV_CACHE_DIR="$MODEL_ROOT/.uv-cache" uv run --offline --no-sync python -m admodel.v3_corpus \
-            validate --project-root "$MODEL_ROOT" --offline
-        UV_CACHE_DIR="$MODEL_ROOT/.uv-cache" uv run --offline --no-sync python -m admodel.v3_evaluate \
-            verify-manifest --manifest data/manifests/splits-v3.json
-        PYTHONDONTWRITEBYTECODE=1 UV_CACHE_DIR="$MODEL_ROOT/.uv-cache" \
-            uv run --offline --no-sync python -m pytest ../benchmarks/matrix/test_matrix.py \
-            ../benchmarks/matrix/test_matrix_helpers.py -q
+        UV_CACHE_DIR="$MODEL_ROOT/.uv-cache" uv run --offline --no-sync python collect.py audit
     )
 }
 

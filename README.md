@@ -27,7 +27,7 @@ uv sync --locked
 | `app/ListenArc` | iOS application, bundled model/tokenizer/policy, persistence, playback, feeds, and UI. |
 | `app/Packages/AdDetectionCore` | Pure detection library plus the shared `ad-engine-replay` executable. |
 | `app/Tests` | Hosted app, persistence, integration, migration, and behavior tests. |
-| `ad-detection-model` | Locked Python environment, corpus/training/export/release tools, manifests, reports, and releases. |
+| `ad-detection-model` | Fresh, resumable top-100 YouTube podcast / SponsorBlock corpus collector. |
 | `benchmarks` | Historical fixtures, frozen parser snapshots, replay matrix, macOS/device experiments, and reports. |
 | `scripts` | Build identity, device installation, release, and tiered verification entry points. |
 | `website` | Static public site and its fallback/accessibility tests. |
@@ -68,15 +68,13 @@ LISTENARC_DEVICE_ID=<uuid> scripts/verify.sh device
 scripts/verify.sh all
 ```
 
-The fast Python selector is `pytest -m hermetic`; tests marked `corpus` are deliberately excluded because they require optional ignored normalized inputs. Run `scripts/verify.sh corpus` only after acquiring those inputs. The simulator tier discovers an available installed iPhone runtime, or accepts an explicit `LISTENARC_SIMULATOR_DESTINATION`. Signing, TestFlight upload, expensive inference, corpus downloads, training, Core ML export, and the one-shot V3 final evaluation are intentionally outside ordinary CI.
+The collector's fast Python tests use `python -m unittest -v`; the corpus tier audits locally acquired pairs without network access. The simulator tier discovers an available installed iPhone runtime, or accepts an explicit `LISTENARC_SIMULATOR_DESTINATION`. Signing, TestFlight upload, expensive inference, corpus downloads, training, and Core ML export are outside ordinary CI.
 
 ## Data and model workflow
 
-Checked-in manifests and small fixtures are enough for fast tests. Large or machine-specific inputs are optional and gitignored: benchmark audio, top-100 downloads, normalized V3 transcripts/raw caches, training checkpoints, Apple speech assets, and local derived data. See `ad-detection-model/data/README.md` and `benchmarks/README.md` for acquisition prerequisites and provenance rules.
+The model directory was reset at the user's request on September 8, 2026. Previous model tooling, datasets, reports, and release evidence there are retired; old plans and benchmark instructions may reference those removed files. The active runtime bundle at `app/ListenArc/Resources/AdModel` is unchanged.
 
-The active runtime bundle is `app/ListenArc/Resources/AdModel`; versioned release evidence lives under `ad-detection-model/releases`. Reports, frozen V1–V3 parser fixtures, historical receipts, and prior releases are evidence—not scratch files and not a request to regenerate results. V4’s curated source list is `ad-detection-model/data/source-lists/v4-curated-youtube.txt`.
-
-V3 deliberately separates frozen partitions and B0/final one-shot receipts. Do not run `make eval-v3` as a refactor check. Use unit fixtures, `verify-manifest`, and stored matrix/report replay. V4 intentionally trains on its entire curated corpus, so its engineering parity/benchmark status is not held-out quality evidence.
+See [the new collector](ad-detection-model/README.md) for acquisition, quality filters, resume/stop commands, rate-limit handling, and licensing. It targets 5,000 eligible transcript/SponsorBlock pairs from the frozen YouTube US top-100 podcast chart. Acquired data stays local and gitignored. No new training or deployment is included yet.
 
 ## Schema and export compatibility
 

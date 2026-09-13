@@ -1,158 +1,152 @@
-# Ad detection model
+# Fresh podcast corpus
 
-This folder contains the learned recall layer described in
-`plans/previous/AD-DETECTION-MODEL.md` and the v2 repair work order in
-`plans/AD-DETECTION-MODEL-FIX.md`. It is deliberately self-contained: the
-lexical detector remains the safe floor, and model predictions are fused by
-union so they can never veto or shrink a lexical block.
+This directory was reset on 2026-09-08. It contains **data acquisition only**:
+no previous datasets, checkpoints, trainers, or evaluation results are reused.
+The app's existing bundled model is unchanged. Historical plans elsewhere in the
+repository describe the retired pipeline, not this collector.
 
-## Quickstart
+## Run and resume
 
-```bash
-uv sync
-make corpus
-make test
+```sh
+cd ad-detection-model
+uv sync --locked
+uv run --no-sync python -m unittest -v
+uv run --no-sync python collect.py chart
+uv run --no-sync python manage.py start --target 5000
+uv run --no-sync python collect.py status
+uv run --no-sync python collect.py audit
+uv run --no-sync python manage.py stop
+# Resume exactly the same queue, cached data, and cooldowns:
+uv run --no-sync python manage.py start --target 5000
 ```
 
-The benchmark corpus is read through symlinks under `data/`; it is never copied
-or changed. `make corpus` writes only the checked-in manifest files. Labeling,
-training, export, and release are resumable command-line stages:
+The detached worker survives the launching shell. It needs the Mac to remain on
+and connected; it does not install a login service, prevent sleep, or restart after
+a reboot. Run `manage.py start` after a reboot. A lock prevents concurrent workers.
+Default run budget is seven days (`--run-hours 168`); it stops earlier at 5,000
+accepted unique pairs, playlist exhaustion, or a stop request. A runtime error is
+visible in `data/worker.log`; fix it and resume rather than repeatedly hammering
+an endpoint. `collect.py run` runs in the foreground instead.
 
-```bash
-make label-calibrate   # offline Codex evidence calibration; no API credential
-make label              # emits structured labels-v1.json for all 99 episodes
-ADM_SKIP_MODERNBERT=1 make train  # MiniLM + winner/augmentation; W3 blocked ModernBERT on this host
-ADM_CHECKPOINT=models/minilm-aug make eval
-ADM_CHECKPOINT=models/minilm-aug ADM_MODEL=minilm make export
-ADM_ARTIFACT=models/minilm-aug/AdClassifier.mlpackage ADM_CHECKPOINT=models/minilm-aug make release
-```
+## Source and scheduling
 
-Training and inference accept `--device mps|cuda|cpu`; MPS uses SDPA and fp32.
-The reference Python windowing and decoding implementation is in
-`src/admodel/windowing.py` and `src/admodel/infer.py`. The Core ML benchmark
-accepts the pre-tokenized JSON produced by `python -m admodel.infer tokenize`.
-Set `ADM_PRETOKENIZED`, `ADM_WINDOW_TOKENS`, and `ADM_STRIDE` before `make bench`.
+- Source: <https://charts.youtube.com/podcasts/us>. Freeze the **first successful
+  full 100-show snapshot**, its actual chart date, playlist IDs, ranks, channel
+  details, and retrieval timestamp. Never silently substitute another chart or
+  supplement with non-chart channels. Initial live snapshot: week ending
+  **2026-08-30**, retrieved 2026-09-08.
+- Enumerate playlist pages with yt-dlp, caching every successful page before
+  advancing its SQLite cursor. Process all shows' first pages before deeper pages.
+  Captions and enumeration interleave. Four of every five SponsorBlock attempts
+  favor shows with higher observed usable-pair yield; every fifth explores the
+  least-sampled available show. A soft penalty after accumulating pairs limits
+  concentration in prolific shows. Caption downloads favor underrepresented shows.
+  Productive playlists are refilled when fewer than 20 pending videos remain.
+  50/show is a useful aspiration, not a quota.
+  A playlist may have no qualifying episodes; do not invent coverage.
+- Deduplicate video IDs across playlists; deduplicate accepted full normalized
+  transcript hashes across videos. Preserve memberships in SQLite (a pair file's
+  show list is a snapshot at acceptance). Near-duplicate campaigns are not yet
+  detected; future splitting must group channels and similar sponsor scripts.
+- Query SponsorBlock **before** listing or downloading captions. Cache absence,
+  rejected annotations, and complete API responses. No media files are downloaded.
+  Negative lookups stay frozen for this acquisition; a later refresh should be a
+  deliberate new dataset snapshot, not silently changing this one.
+- Target counts only accepted unique pairs. Report exhausted playlists, failures,
+  pending work, per-show coverage, and quality reasons in `data/status.json`.
+  There may not be 5,000 qualifying available pairs in these playlists.
 
-## v2 repair workflow
+## Quality policy (version 1)
 
-The v2 path is additive. It never overwrites v1 labels, reports, models, or
-the release bundle. The manual labeler reads only transcript files while an
-episode is being annotated:
+Only `sponsor` / `skip` annotations with at least **one positive vote or a locked
+segment** qualify; negative-vote annotations are excluded even if locked. Keep
+votes, UUIDs, lock state, excluded segments, source URLs, and submission duration.
+Self-promotion, intros, outros, and interaction reminders are not ad positives.
+SponsorBlock's API returns its selected visible annotations, not a full voting
+history or independently reviewed ground truth.
 
-```bash
-make label-status-v2
-uv run --offline python -m admodel.label_cli next --project-root .
-uv run --offline python -m admodel.label_cli save SLUG annotation.json --project-root .
-make calibration-v2       # after the four blind gold labels are saved
-make novelty-v2
-make tranche1-v2
-make splits-v2
-make corpus-v2
-make train-v2 ADM_DEVICE=cpu
-make eval-v2 ADM_CHECKPOINT=models/minilm-v2 ADM_DEVICE=cpu
-```
+Prefer original manually authored English captions, otherwise original generated
+English captions. Never machine-translate captions or shift annotations from an RSS
+audio edition onto a YouTube transcript. Save raw caption cues and acquisition
+metadata. Reject missing video duration, episodes under 10 minutes, invalid timing,
+fewer than 50 cues, captions beginning after 90 seconds or ending before 90% of
+duration, caption time coverage below 65%, or sponsor-region coverage below 70%.
+Require each retained SponsorBlock annotation's recorded video duration to match
+the playlist's video duration within two seconds; unknown duration is quarantined.
+If one eligible annotation is stale/misaligned, quarantine the pair, not silently
+discard that ad. Overlapping caption cues are retained, with union-based coverage.
 
-The v2 trainer stops on an invalid line projection, a positive-token rate
-outside 3–30%, or a training novel-block share below 25%. Threshold selection
-also stops rather than shipping a silent model when no zero-false-alarm
-threshold has positive novel-block recall.
+These are conservative mechanical filters, **not proof of transcript accuracy,
+precise ad boundaries, or complete annotation coverage**. Music, unusually sparse
+speech, and edited videos may be rejected. Full captions are preserved so future
+boundary work is possible. Unmarked content is always `unknown`, never negative.
+Zero-vote segments may describe additional ads even in accepted pairs; those remain
+in raw data and must not be used as negative training examples.
 
-The W2 runner accepts up to two additional retry manifests with repeated
-`--attempt-labels` arguments. W3/W4 deliberately stop until the manual
-manifest is complete; there is no lexical or API-based auto-label fallback.
+`--min-votes` can be increased for a separate quality tier. Changing it on an
+existing acquisition is rejected: use a separate `--data` directory. Do not relax
+quality just to reach the numerical target. An independent evaluation set and
+show/campaign-aware splits still need to be designed before training.
 
-## v3 outcome workflow
+## Rate limits and failures
 
-V3 implements `plans/AD-DETECTION-MODEL-V3.md` as a separate, fail-closed
-pipeline. It does not modify the app, benchmarks, or the V2 release. Its
-engine bridge compiles the exact production Swift decoder sources from
-`../app` into `/private/tmp`; generated probabilities, lexical inputs, curves,
-and prediction artifacts stay under `data/generated/v3/`.
+Single worker; default minimum intervals: YouTube operations 20 seconds,
+SponsorBlock requests two seconds, plus jitter. A caption operation can entail
+several HTTP requests inside the transcript library. Both playlist and caption
+operations share the same persistent YouTube circuit breaker.
 
-The current frozen corpus contains 141 accepted YouTube videos from 21
-channels (198 requested): 76 train, 12 calibration, 41 frozen test, and 12
-hard negatives. The test partition has 89 independently verifiable ad blocks
-after adding the four audio-verified podcast episodes. Waveform is excluded.
-Raw metadata, captions, and SponsorBlock responses are immutable local cache
-inputs; audio and video are never requested.
+HTTP 429/403 and YouTube request/IP blocks pause the whole service for at least an
+hour, doubling toward a day on repeated blocks, honoring longer `Retry-After`
+headers when exposed by the client. Other transient failures start at one minute.
+Requests have timeouts. Real blocks double the interval; transient server/network
+errors pause the service without permanently raising its interval. Every five
+consecutive successes reduce the interval by 25%, down to the configured minimum.
+Recovery never erases a scheduled cooldown. Cooldowns, success streaks, scheduling
+counters, and per-item retries survive restarts;
+another service may progress while one cools down. No proxies, account/cookie
+rotation, paid APIs, or CAPTCHA bypass. Permanent missing-caption outcomes are
+recorded rather than endlessly retried. Unexpected playlist failures remain queued.
 
-Run the stages in this order:
+Raise `--youtube-interval` / `--sponsorblock-interval` when restarting to slow down
+further. Restarting cannot erase an existing cooldown. `data/events.jsonl` contains
+operational events; `data/worker.log` also includes unexpected tracebacks.
 
-```bash
-# First acquisition (network; metadata, captions, SponsorBlock only):
-uv run python -m admodel.v3_corpus all --project-root .
+The September 8 scheduler revision fixes starvation of productive shows by the
+original lowest-accepted-count rule, and ratcheting slowdown after transient
+failures. It preserves all existing pairs, checks, votes, and quality thresholds.
+No additional sources, proxies, parallel request bursts, or relaxed annotations
+are used to increase throughput. Measured post-change throughput is needed before
+giving a revised ETA; the initial chart-discovery rate was not representative.
 
-# Deterministic rebuild/validation from the immutable cache:
-make v3-corpus
-make v3-corpus-validate
-make v3-manifest
+## Files and reproducibility
 
-# Only after the production engine policy is frozen:
-make v3-b0 ADM_DEVICE=mps
-make train-v3 ADM_DEVICE=mps
-make calibrate-v3 ADM_DEVICE=mps
+`data/` is gitignored and local only. Keep the whole directory together when moving
+machines (stop the worker first): `state.sqlite` plus WAL files, chart snapshot,
+playlist pages, raw SponsorBlock responses, raw captions, accepted `pairs/`, status,
+and event log. JSON files are atomically replaced; DB state advances only after
+their writes complete. A saved caption survives a crash before pair acceptance.
+`collect.py audit` rechecks accepted pairs against cached source data offline.
 
-# Consumes the frozen test exactly once. Supply measured device latency and
-# assembled release-bundle size as separate values so zsh cannot collapse the
-# two flags into one argument:
-make eval-v3 ADM_DEVICE=mps ADM_LATENCY_SECONDS=2.1 ADM_BUNDLE_BYTES=34500000
-```
+Python packages are pinned by `uv.lock`. Use `--locked`; future source-site changes
+may require a reviewed dependency update. No training, uploads, or app deployment
+are part of acquisition.
 
-`train-v3` refuses to start until `reports/017-b0-v3.json` proves that V2 was
-measured on the same frozen manifest and decoder policy. Calibration accepts
-only calibration-partition rows. Final evaluation checks all nine ship gates,
-requires decoder-produced blocks at every preregistered curve threshold, and
-records a hash-bound one-shot receipt beside the frozen manifest. Re-running
-or redirecting the receipt cannot bypass that guard.
+Repository verification now runs these collector tests and the offline pair audit.
+Legacy W7 tests depend on the deleted `admodel` package; `LexicalEvaluatorTests`
+and `ReplayCorpusTests` depend on deleted V2–V4 manifests. Those historical checks
+are explicitly excluded from CI rather than recreating retired datasets. Other
+independent shell, replay, and matrix helper tests remain enabled.
 
-Release additionally requires measured Core ML parity and on-device benchmark
-reports:
+## Attribution and rights
 
-```bash
-ADM_ARTIFACT=models/minilm-v3/AdClassifier.mlpackage \
-ADM_PARITY=reports/v3-parity.json ADM_BENCHMARK=reports/018-v3-benchmark.json \
-ADM_CALIBRATION_ECE=0.009122383837070532 \
-ADM_SAMPLE=reports/v3-release-sample.json \
-  make release-v3
-```
+SponsorBlock annotations: <https://sponsor.ajay.app/>, API documentation at
+<https://wiki.sponsor.ajay.app/w/API_Docs>. The database is licensed **CC BY-NC-SA
+4.0** (see <https://github.com/ajayyy/SponsorBlock/wiki/Database-and-API-License>).
+Keep source attribution; do not assume permission for commercial model training or
+distribution. Resolve licensing before using a resulting model commercially.
+YouTube transcripts remain subject to their owners' rights and applicable terms;
+public availability does not grant redistribution rights. This tool makes no
+license compatibility claim and does not publish the corpus.
 
-The release builder refuses a failed or incomplete nine-gate evaluation, an
-unmeasured latency, an oversized bundle, a mutable/non-V3 checkpoint, or an
-output outside `releases/adclassifier-v3/`.
-
-## v4 curated YouTube workflow
-
-V4 is a clean-room model line built only from the unique YouTube URLs in the
-authoritative, hash-frozen `data/source-lists/v4-curated-youtube.txt`, their auto-captions, and their
-SponsorBlock `sponsor` ranges. The trainer requires all 66 unique videos,
-retains every constructed training window, initializes from the stock public
-Microsoft MiniLM checkpoint, and rejects V1--V3 examples and learned weights.
-
-The source list is repository data, not a planning document. Its recorded
-SHA-256 remains `9e5376e58ee0655002d57030494f0b009d81b86eff09806f83e2213f42ce1f56`;
-validation fails if its bytes or the frozen 66-video membership change.
-
-```bash
-make train-v4 ADM_DEVICE=mps
-make export-v4
-make parity-v4
-make bench-v4
-make eval-v4-shared ADM_LATENCY_SECONDS=2.1 ADM_BUNDLE_BYTES=34000000
-make release-v4
-```
-
-Because every curated video is assigned to training, V4 has no internal
-quality partition. `eval-v4-shared` first proves zero episode overlap, then
-grades V4 on the exact frozen V2/V3 test and production decoder, giving an
-apples-to-apples comparison without using previous data for training or
-calibration. The release separately records `engineeringReady`,
-`qualityValidated`, and `qualityGatePassed`; training metrics and Core ML
-parity are never presented as quality evidence.
-
-## Data and release contract
-
-`data/manifests/` is the reproducibility boundary. All generated JSON and
-reports carry a sidecar containing the git SHA, configuration hash, manifest
-hash, and timestamp. `releases/adclassifier-v1/` follows the fixed-shape Core
-ML contract in the plan and includes a worked integration recipe plus a gold
-sample.
+Clients: <https://github.com/yt-dlp/yt-dlp> and
+<https://github.com/jdepoix/youtube-transcript-api>.

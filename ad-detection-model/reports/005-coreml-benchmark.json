@@ -1,9 +1,0 @@
-{
-  "computeUnits": "<MLCPUComputeDevice: 0x9aba14120>=17,<MLNeuralEngineComputeDevice: 0x105685880>=291",
-  "durationSec": 3600,
-  "episode": "r034-the-shawn-ryan-show-1492492083",
-  "latencySecPer60Min": 0.853,
-  "rawOutput": "windows=47 windowTokens=512 stride=256\nwallClockSec=0.853\nmeanWindowMs=18.149\ncomputeUnits=requested-all\ncomputePlan=<MLCPUComputeDevice: 0x9aba14120>=17,<MLNeuralEngineComputeDevice: 0x105685880>=291\n[0/1] Planning build\nBuilding for debugging...\n[0/3] Write swift-version--58304C5D6DBC2206.txt\nBuild of product 'coreml-bench' complete! (0.13s)\n",
-  "status": "benchmarked",
-  "windows": 47
-}

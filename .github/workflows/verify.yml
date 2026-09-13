@@ -29,19 +29,21 @@ jobs:
       - name: Sync locked development environment
         working-directory: ad-detection-model
         run: uv sync --locked
-      - name: Python model tests
+      - name: Podcast collector tests
         working-directory: ad-detection-model
-        run: uv run --locked python -m pytest -m hermetic -q
+        run: uv run --locked python -m unittest -v
       - name: Shell, replay, and matrix behavior tests
         working-directory: ad-detection-model
+        # W7 requires the retired admodel package; these two corpus test classes
+        # require manifests explicitly removed by the fresh-corpus reset.
         run: >-
           uv run --locked python -m pytest
           ../scripts/tests
           ../benchmarks/scripts/test_benchmarks.py
           ../benchmarks/scripts/test_replay_ad_engine.py
-          ../benchmarks/scripts/test_ad_engine_w7.py
           ../benchmarks/matrix/test_matrix.py
           ../benchmarks/matrix/test_matrix_helpers.py
+          -k 'not LexicalEvaluatorTests and not ReplayCorpusTests'
           -q
       - name: Website fallback and interaction tests
         run: node --test website/tests/site.test.js
