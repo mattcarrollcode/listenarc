@@ -90,6 +90,25 @@ final class AdModelAdapterTests: XCTestCase {
         XCTAssertThrowsError(try AdModelReleaseLayout.validateInstalled(at: directory))
     }
 
+    func testEpisodeReleaseRejectsMissingOrChangedContextWeights() throws {
+        let directory = temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try makeLegacyRelease(at: directory, modelBytes: "encoder")
+        let package = directory.appending(path: "AdEpisode.mlpackage")
+        try FileManager.default.createDirectory(at: package, withIntermediateDirectories: true)
+        let weights = package.appending(path: "weights.bin")
+        try Data("context-one".utf8).write(to: weights)
+        let config = AdModelConfig(schemaVersion: 4, modelVersion: "test-episode", experimental: true,
+            gatePassed: false, failedCriteria: [], windowTokens: 512, strideTokens: 384,
+            episodeModelSHA256: try AdModelReleaseLayout.contentSHA256(package))
+        try JSONEncoder().encode(config).write(to: directory.appending(path: "config.json"))
+        XCTAssertNoThrow(try AdModelReleaseLayout.validateInstalled(at: directory))
+        try Data("context-two".utf8).write(to: weights)
+        XCTAssertThrowsError(try AdModelReleaseLayout.validateInstalled(at: directory))
+        try FileManager.default.removeItem(at: package)
+        XCTAssertThrowsError(try AdModelReleaseLayout.validateInstalled(at: directory))
+    }
+
     func testReleaseIdentityChangesWhenPackageBytesChangeWithoutMTimeContract() throws {
         let directory = temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }

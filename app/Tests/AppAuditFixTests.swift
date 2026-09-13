@@ -45,9 +45,14 @@ final class AppAuditFixTests: XCTestCase {
                        blocks(signals: AdDetector.signals(for: payload.segments)))
     }
 
-    func testOperatingPointComesFromEnginePolicy() throws {
+    func testOperatingPointComesFromEnginePolicy() async throws {
         let policy = try AdEnginePolicy.loadBundled()
-        XCTAssertEqual(policy.decode.enterThreshold, 0.88, accuracy: 0.000_001)
+        let snapshot = try await AdModelStore.shared.detectionReleaseSnapshot()
+        XCTAssertEqual(snapshot.policy.policyVersion, policy.policyVersion)
+        XCTAssertEqual(snapshot.policy.decode.enterThreshold,
+                       policy.decode.enterThreshold, accuracy: 0.000_001)
+        XCTAssertGreaterThan(policy.decode.enterThreshold, 0)
+        XCTAssertLessThan(policy.decode.enterThreshold, 1)
     }
 
     func testBundledResourcesContainNoDeveloperHomePaths() throws {

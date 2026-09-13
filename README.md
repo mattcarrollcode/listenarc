@@ -7,6 +7,8 @@ ListenArc is an iPhone podcast player that transcribes episodes on device and co
 - macOS with Xcode and at least one available iPhone simulator runtime for app tests.
 - Swift 6 and [XcodeGen](https://github.com/yonaskolb/XcodeGen).
 - Python 3.12 and [uv](https://docs.astral.sh/uv/).
+- Git LFS for the bundled model weights. After cloning, run `git lfs install`
+  and `git lfs pull` before building the app.
 - A connected, unlocked, trusted iPhone for device-only validation.
 - `ffmpeg` and enabled Apple Intelligence/Speech assets only for the optional transcription and Foundation Models benchmarks.
 

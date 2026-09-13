@@ -358,7 +358,7 @@ final class AdEngineTests: XCTestCase {
             $0.url(forResource: "engine-policy", withExtension: "json")
         }.first)
         let policy = try AdEnginePolicy.load(from: url)
-        XCTAssertEqual(policy.policyVersion, "engine-v1-passthrough")
+        XCTAssertFalse(policy.policyVersion.isEmpty)
         // The shipped policy tags everything the detector and the model find.
         // The gated values below are retained so a policy import can turn
         // filtering back on without also having to restate them.

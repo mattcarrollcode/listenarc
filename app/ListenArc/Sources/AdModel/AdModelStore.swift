@@ -2,42 +2,6 @@ import CoreML
 import CryptoKit
 import Foundation
 
-struct AdModelConfig: Codable, Sendable {
-    let schemaVersion: Int
-    let modelVersion: String
-    let experimental: Bool
-    let gatePassed: Bool
-    let failedCriteria: [String]
-    let windowTokens: Int
-    let strideTokens: Int
-    /// Optional release calibration. Older v2 bundles intentionally omit
-    /// this field and therefore remain uncalibrated/shadow-only.
-    var calibration: AdModelCalibration? = nil
-}
-
-extension AdModelConfig {
-    private enum CodingKeys: String, CodingKey {
-        case schemaVersion, modelVersion, experimental, gatePassed, failedCriteria
-        case windowTokens, strideTokens, calibration
-    }
-
-    /// Calibration was added after the shipped v2 release. Decode it with
-    /// `decodeIfPresent` so existing bundles remain valid while malformed
-    /// calibration metadata still fails closed through its validating decoder.
-    init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        schemaVersion = try container.decode(Int.self, forKey: .schemaVersion)
-        modelVersion = try container.decode(String.self, forKey: .modelVersion)
-        experimental = try container.decode(Bool.self, forKey: .experimental)
-        gatePassed = try container.decode(Bool.self, forKey: .gatePassed)
-        failedCriteria = try container.decode([String].self, forKey: .failedCriteria)
-        windowTokens = try container.decode(Int.self, forKey: .windowTokens)
-        strideTokens = try container.decode(Int.self, forKey: .strideTokens)
-        calibration = try container.decodeIfPresent(
-            AdModelCalibration.self, forKey: .calibration)
-    }
-}
-
 enum AdModelAvailability: Sendable {
     case absent
     case ready(version: String, experimental: Bool)
@@ -55,7 +19,7 @@ struct AdDetectionReleaseSnapshot: Sendable {
 
 actor AdModelStore {
     static let shared = AdModelStore()
-    nonisolated static let supportedSchemaVersions: Set<Int> = [2, 3]
+    nonisolated static let supportedSchemaVersions: Set<Int> = [2, 3, 4]
 
     private struct CachedModel {
         let model: MLModel
@@ -76,6 +40,7 @@ actor AdModelStore {
 
     private var cached: CachedModel?
     private var cachedValidation: CachedValidation?
+    private var contextCache: (identity: String, model: CoreMLModelBox)?
 
     private var modelsDirectory: URL {
         URL.documentsDirectory.appending(path: "models")
@@ -178,6 +143,12 @@ actor AdModelStore {
         source: AdModelReleaseSource, releaseIdentity: String
     )) throws -> any AdModelAdapter {
         switch loaded.config.schemaVersion {
+        case 4:
+            let tokenizer = try loaded.source == .installed
+                ? WordPiece(vocabularyURL: tokenizerVocabularyURL, bertCompatible: true) : WordPiece(bertCompatible: true)
+            let context = try loadContextModel(source: loaded.source, identity: loaded.releaseIdentity)
+            return AdEpisodeAdapter(encoder: CoreMLModelBox(loaded.model), context: context,
+                                    tokenizer: tokenizer, config: loaded.config)
         case 2, 3:
             let detector = try makeDetector(
                 model: loaded.model, config: loaded.config, source: loaded.source)
@@ -185,6 +156,36 @@ actor AdModelStore {
         default:
             throw AdModelStoreError.unsupportedSchema(loaded.config.schemaVersion)
         }
+    }
+
+    private func loadContextModel(source: AdModelReleaseSource, identity: String) throws -> CoreMLModelBox {
+        if let contextCache, contextCache.identity == identity { return contextCache.model }
+        let compiled: URL
+        if source == .installed {
+            compiled = try compileContext(at: modelsDirectory.appending(path: "AdEpisode.mlpackage"), identity: identity)
+        } else if let url = Bundle.main.url(forResource: "AdEpisode", withExtension: "mlmodelc") {
+            compiled = url
+        } else if let url = Bundle.main.url(forResource: "AdEpisode", withExtension: "mlpackage") {
+            compiled = try compileContext(at: url, identity: identity)
+        } else { throw AdModelStoreError.missingResource("AdEpisode") }
+        let configuration = MLModelConfiguration()
+        configuration.computeUnits = .cpuOnly
+        let box = CoreMLModelBox(try MLModel(contentsOf: compiled, configuration: configuration))
+        contextCache = (identity, box)
+        return box
+    }
+
+    private func compileContext(at package: URL, identity: String) throws -> URL {
+        // Keep compiled files for the lifetime of old release snapshots too;
+        // Core ML may lazily read weights after MLModel initialization.
+        let directory = URL.cachesDirectory.appending(path: "AdEpisodeModels")
+        try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
+        let destination = directory.appending(path: identity + ".mlmodelc")
+        if !fileManager.fileExists(atPath: destination.path) {
+            let temporary = try MLModel.compileModel(at: package)
+            try fileManager.moveItem(at: temporary, to: destination)
+        }
+        return destination
     }
 
     private func makeDetector(
@@ -261,6 +262,7 @@ actor AdModelStore {
         }
         cached = nil
         cachedValidation = nil
+        contextCache = nil
     }
 
     private var tokenizerVocabularyURL: URL {
@@ -376,6 +378,13 @@ actor AdModelStore {
 
         let config = try decodeConfig(at: bundledConfigURL)
         var identityMaterial = Data()
+        if config.schemaVersion == 4 {
+            guard let context = Bundle.main.url(forResource: "AdEpisode", withExtension: "mlmodelc")
+                    ?? Bundle.main.url(forResource: "AdEpisode", withExtension: "mlpackage") else {
+                throw AdModelStoreError.missingResource("AdEpisode")
+            }
+            identityMaterial.append(Data(try AdModelReleaseLayout.contentSHA256(context, fileManager: fileManager).utf8))
+        }
         identityMaterial.append(Data(try AdModelReleaseLayout.contentSHA256(
             compiled, fileManager: fileManager).utf8))
         identityMaterial.append(Data(try AdModelReleaseLayout.contentSHA256(
@@ -420,6 +429,13 @@ actor AdModelStore {
         let diagnosticSpan = DiagnosticSpan.begin("AdModel.AdModelStore.validateUsableRelease")
         defer { diagnosticSpan?.end() }
         let config = try decodeConfig(at: directory.appending(path: "config.json"))
+        if config.schemaVersion == 4 {
+            let contextURL = try MLModel.compileModel(at: directory.appending(path: "AdEpisode.mlpackage"))
+            defer { try? fileManager.removeItem(at: contextURL) }
+            let settings = MLModelConfiguration()
+            settings.computeUnits = .cpuOnly
+            _ = try MLModel(contentsOf: contextURL, configuration: settings)
+        }
         _ = try WordPiece(vocabularyURL: directory.appending(path: "tokenizer/vocab.txt"))
         _ = try AdEnginePolicy.load(
             from: directory.appending(path: "engine-policy.json"))
@@ -462,6 +478,9 @@ actor AdModelStore {
             AdModelConfig.self, from: Data(contentsOf: url))
         guard Self.supportedSchemaVersions.contains(config.schemaVersion) else {
             throw AdModelStoreError.unsupportedSchema(config.schemaVersion)
+        }
+        if config.schemaVersion == 4 && (config.episodeModelSHA256?.count != 64 || config.windowTokens != 512 || config.strideTokens != 384) {
+            throw AdModelStoreError.invalidBundle
         }
         return config
     }

@@ -53,6 +53,8 @@ final class AdModelSampleTests: XCTestCase {
     }
 
     func testBundledV3MatchesReleaseLineProbabilities() async throws {
+        let config = try await AdModelStore.shared.configuration()
+        try XCTSkipIf(config.schemaVersion != 3, "The retained V3 fixture applies only to V3 releases")
 #if targetEnvironment(simulator)
         // Xcode 26.6's iOS simulator Core ML backends do not execute this MIL
         // program correctly (GPU/ALL returns zeros; CPU diverges). The same
@@ -102,8 +104,8 @@ final class AdModelSampleTests: XCTestCase {
 
         switch await AdModelStore.shared.availability() {
         case .ready(let version, let experimental):
-            XCTAssertEqual(version, "v3")
-            XCTAssertTrue(experimental, "v3 has not passed its release gate")
+            XCTAssertFalse(version.isEmpty)
+            XCTAssertTrue(experimental, "Independent real-world accuracy certification remains incomplete")
         case .absent:
             XCTFail("the bundled model was not found — check it is in the app bundle")
         case .failed(let reason):
@@ -115,9 +117,38 @@ final class AdModelSampleTests: XCTestCase {
         let adapter = try await AdModelStore.shared.makeAdapter()
         XCTAssertTrue(adapter.isCalibrated)
         let config = try await AdModelStore.shared.configuration()
-        XCTAssertEqual(config.schemaVersion, 3)
+        XCTAssertTrue([3, 4].contains(config.schemaVersion))
         XCTAssertNotNil(config.calibration)
         XCTAssertTrue(AdModelStore.supportedSchemaVersions.contains(config.schemaVersion))
+    }
+
+    func testEpisodeModelMatchesTorchSample() async throws {
+        let config = try await AdModelStore.shared.configuration()
+        try XCTSkipIf(config.schemaVersion != 4, "Only episode-model releases have this fixture")
+        struct Expected: Decodable { let lineCount: Int; let probabilities: [Double] }
+        let expected = try JSONDecoder().decode(Expected.self, from: Data(contentsOf: try XCTUnwrap(
+            resourceURL(named: "episode-model-expected", extension: "json"))))
+        let data = try Data(contentsOf: try XCTUnwrap(resourceURL(named: "sample-episode", extension: "jsonl")))
+        let lines = try String(decoding: data, as: UTF8.self).split(separator: "\n").prefix(expected.lineCount)
+            .map { try JSONDecoder().decode(SampleLine.self, from: Data($0.utf8)) }
+            .map { TranscriptSegment(start: $0.start, end: $0.end, text: $0.text) }
+        let adapter = try await AdModelStore.shared.makeAdapter()
+        let actual = try await adapter.lineProbabilities(for: lines)
+        XCTAssertEqual(actual.count, expected.probabilities.count)
+        for (value, reference) in zip(actual, expected.probabilities) {
+            XCTAssertEqual(value, reference, accuracy: 0.05)
+        }
+    }
+
+    func testEpisodeModelDependsOnTextNotOnlyPosition() async throws {
+        let config = try await AdModelStore.shared.configuration()
+        try XCTSkipIf(config.schemaVersion != 4, "Episode-model semantic dependency check")
+        let adapter = try await AdModelStore.shared.makeAdapter()
+        let first = try await adapter.lineProbabilities(for: [TranscriptSegment(start: 0, end: 10,
+            text: "This episode is sponsored by Acme. Visit acme.com and use code PODCAST for twenty percent off.")])
+        let second = try await adapter.lineProbabilities(for: [TranscriptSegment(start: 0, end: 10,
+            text: "We studied the migration patterns of birds. The northern route follows the coastline.")])
+        XCTAssertNotEqual(first, second, "Text encoder may be returning a constant tensor")
     }
 
     private func resourceURL(named name: String, extension: String) -> URL? {

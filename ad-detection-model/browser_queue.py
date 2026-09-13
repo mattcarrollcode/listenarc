@@ -77,6 +77,7 @@ def validate_capture(capture, job):
 
 
 SCHEMA = '''
+CREATE TABLE IF NOT EXISTS browser_exclusions(video_id TEXT PRIMARY KEY, reason TEXT, archived_at REAL);
 CREATE TABLE IF NOT EXISTS browser_jobs(
  video_id TEXT PRIMARY KEY, snapshot_id TEXT, job TEXT, state TEXT DEFAULT 'pending',
  attempts INTEGER DEFAULT 0, next_try REAL DEFAULT 0, lease_owner TEXT,
@@ -142,6 +143,8 @@ class Bridge:
                        'quality_policy': json.loads(policy[0]) if policy else None, 'jobs': jobs}
             dump(path, payload)
         for job in payload['jobs']:
+            if self.db.execute('SELECT 1 FROM browser_exclusions WHERE video_id=?',(job['video_id'],)).fetchone():
+                continue
             item = {**job, 'snapshot_id': payload['snapshot_id']}
             self.db.execute('INSERT OR IGNORE INTO browser_jobs(video_id,snapshot_id,job,updated_at) VALUES (?,?,?,?)', (job['video_id'],payload['snapshot_id'],json.dumps(item),time.time()))
         self.db.execute("INSERT OR REPLACE INTO settings VALUES ('acquisition_mode','browser')")

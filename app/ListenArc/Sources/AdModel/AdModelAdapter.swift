@@ -19,9 +19,20 @@ protocol AdModelAdapter: Sendable {
         for transcript: [TranscriptSegment],
         progress: (@Sendable (Double) -> Void)?
     ) async throws -> [Double]
+
+    func lineProbabilities(
+        for transcript: [TranscriptSegment], episodeDuration: Double?,
+        progress: (@Sendable (Double) -> Void)?
+    ) async throws -> [Double]
 }
 
 extension AdModelAdapter {
+    func lineProbabilities(
+        for transcript: [TranscriptSegment], episodeDuration: Double?,
+        progress: (@Sendable (Double) -> Void)?
+    ) async throws -> [Double] {
+        try await lineProbabilities(for: transcript, progress: progress)
+    }
     /// For callers that only want the probabilities — parity tests, the
     /// diagnostics screen — and have nothing to report progress to.
     func lineProbabilities(for transcript: [TranscriptSegment]) async throws -> [Double] {

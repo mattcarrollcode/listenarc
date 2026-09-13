@@ -77,8 +77,17 @@ enum AdModelReleaseLayout {
         // them. This produces one stable integrity failure for a corrupt or
         // partially updated component instead of leaking whichever parser
         // happened to inspect that component first.
-        _ = try JSONDecoder().decode(
+        let decodedConfig = try JSONDecoder().decode(
             AdModelConfig.self, from: Data(contentsOf: config))
+        if decodedConfig.schemaVersion == 4 {
+            let episodePackage = directory.appending(path: "AdEpisode.mlpackage")
+            guard fileManager.fileExists(atPath: episodePackage.path) else {
+                throw AdModelReleaseError.missingResource("AdEpisode.mlpackage")
+            }
+            guard decodedConfig.episodeModelSHA256 == (try contentSHA256(episodePackage, fileManager: fileManager)) else {
+                throw AdModelReleaseError.hashMismatch
+            }
+        }
         _ = try AdEnginePolicy.load(from: policy)
         guard (try Data(contentsOf: vocabulary)).isEmpty == false else {
             throw AdModelReleaseError.emptyVocabulary

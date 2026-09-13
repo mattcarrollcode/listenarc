@@ -870,7 +870,7 @@ final class Pipeline {
                     // actor, so hop before touching progress state.
                     let span = Self.analysisFusionStart - Self.analysisModelReady
                     modelProbabilities = try await adapter.lineProbabilities(
-                        for: transcript
+                        for: transcript, episodeDuration: episode.duration > 0 ? episode.duration : nil
                     ) { window in
                         Task { @MainActor in
                             progress(Self.analysisModelReady + window * span)

@@ -7,3 +7,4 @@ dependencies = ["yt-dlp>=2026.8.27", "youtube-transcript-api>=1.2.2,<2", "reques
 
 [dependency-groups]
 dev = ["pytest>=8,<10"]
+training = ["torch==2.8.0", "transformers==4.56.2", "coremltools==8.3.0", "numpy==2.2.6", "scikit-learn==1.7.2"]

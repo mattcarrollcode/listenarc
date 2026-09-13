@@ -9,8 +9,9 @@ enum WordPieceError: Error, Equatable, Sendable {
 struct WordPiece: Sendable {
     private let vocabulary: [String: Int32]
     private let unknownTokenID: Int32
+    private let bertCompatible: Bool
 
-    init() throws {
+    init(bertCompatible: Bool = false) throws {
         // The app vocabulary is always in the main bundle. Hosted unit tests
         // put their fixtures in the test bundle, which appears in allBundles;
         // loaded frameworks can never own this app resource.
@@ -20,10 +21,11 @@ struct WordPiece: Sendable {
         }).first else {
             throw WordPieceError.vocabularyNotFound
         }
-        try self.init(vocabularyURL: url)
+        try self.init(vocabularyURL: url, bertCompatible: bertCompatible)
     }
 
-    init(vocabularyURL: URL) throws {
+    init(vocabularyURL: URL, bertCompatible: Bool = false) throws {
+        self.bertCompatible = bertCompatible
         guard let text = try? String(contentsOf: vocabularyURL, encoding: .utf8) else {
             throw WordPieceError.invalidVocabulary
         }
@@ -46,7 +48,27 @@ struct WordPiece: Sendable {
     }
 
     func encode(_ text: String) -> [Int32] {
-        basicTokens(in: text).flatMap(wordPieceIDs(for:))
+        guard bertCompatible && text.contains("[") else {
+            return basicTokens(in: text).flatMap(wordPieceIDs(for:))
+        }
+        // Hugging Face's BERT tokenizer recognizes these exact added tokens
+        // before lowercasing, even when adjacent to ordinary text.
+        let specials = ["[UNK]", "[SEP]", "[PAD]", "[CLS]", "[MASK]"]
+        var remaining = text[...]
+        var result = [Int32]()
+        while !remaining.isEmpty {
+            let matches = specials.compactMap { token -> (String, Range<String.Index>)? in
+                remaining.range(of: token).map { (token, $0) }
+            }
+            guard let match = matches.min(by: { $0.1.lowerBound < $1.1.lowerBound }) else {
+                result += basicTokens(in: String(remaining)).flatMap(wordPieceIDs(for:))
+                break
+            }
+            result += basicTokens(in: String(remaining[..<match.1.lowerBound])).flatMap(wordPieceIDs(for:))
+            result.append(vocabulary[match.0] ?? unknownTokenID)
+            remaining = remaining[match.1.upperBound...]
+        }
+        return result
     }
 
     private func basicTokens(in text: String) -> [String] {
@@ -74,7 +96,7 @@ struct WordPiece: Sendable {
         for scalar in normalizedScalars {
             if isWhitespace(scalar) {
                 flushCurrent()
-            } else if isPunctuation(scalar) {
+            } else if isPunctuation(scalar) || (bertCompatible && isChinese(scalar)) {
                 flushCurrent()
                 tokens.append(String(scalar))
             } else {
@@ -117,12 +139,25 @@ struct WordPiece: Sendable {
             return false
         }
 
+        if bertCompatible {
+            return scalar.value == 0 || scalar.value == 0xFFFD
+                || scalar.properties.generalCategory == .control
+                || scalar.properties.generalCategory == .format
+        }
         switch scalar.properties.generalCategory {
         case .control, .format, .surrogate, .privateUse, .unassigned:
             return true
         default:
             return false
         }
+    }
+
+    private func isChinese(_ scalar: UnicodeScalar) -> Bool {
+        let c = scalar.value
+        return (0x4E00...0x9FFF).contains(c) || (0x3400...0x4DBF).contains(c)
+            || (0x20000...0x2A6DF).contains(c) || (0x2A700...0x2B73F).contains(c)
+            || (0x2B740...0x2B81F).contains(c) || (0x2B820...0x2CEAF).contains(c)
+            || (0xF900...0xFAFF).contains(c) || (0x2F800...0x2FA1F).contains(c)
     }
 
     private func isWhitespace(_ scalar: UnicodeScalar) -> Bool {

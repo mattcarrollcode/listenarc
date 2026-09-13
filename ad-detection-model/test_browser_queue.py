@@ -95,6 +95,20 @@ class QueueTests(unittest.TestCase):
         self.b.begin();self.b.stop()
         self.assertEqual(self.b.db.execute('SELECT state FROM videos').fetchone()[0],'pending_sb')
 
+    def test_snapshot_does_not_resurrect_user_exclusions(self):
+        jobs=[job()]
+        dump(self.root/'browser-backlog.json',{'snapshot_id':digest(jobs),'jobs':jobs})
+        self.b.db.execute('DELETE FROM browser_jobs')
+        self.b.db.execute('INSERT INTO browser_exclusions VALUES (?,?,?)',('abcdefghijk','user_requested_removal',time.time()))
+        self.b.db.commit()
+        self.b.snapshot()
+        self.assertEqual(self.b.db.execute('SELECT count(*) FROM browser_jobs').fetchone()[0],0)
+
+    def test_removal_refuses_different_target_set(self):
+        from prepare_training import remove_unresolved
+        with self.assertRaises(ValueError):remove_unresolved(self.b)
+        self.assertEqual(self.b.db.execute('SELECT count(*) FROM browser_jobs').fetchone()[0],1)
+
     def test_rollout_requires_real_pilot(self):
         with self.assertRaises(ValueError):self.b.begin(rollout=True)
         self.assertFalse(self.b.report()['rollout_allowed'])

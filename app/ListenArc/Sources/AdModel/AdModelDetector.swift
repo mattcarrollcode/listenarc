@@ -68,6 +68,7 @@ enum AdModelDetectorError: Error, Equatable, LocalizedError, Sendable {
     case invalidConfiguration
     case missingOutput(String)
     case invalidOutputShape([Int])
+    case nonFiniteOutput
 
     var errorDescription: String? {
         switch self {
@@ -77,6 +78,8 @@ enum AdModelDetectorError: Error, Equatable, LocalizedError, Sendable {
             return "The ad model did not produce the required output \(name)."
         case .invalidOutputShape(let shape):
             return "The ad model output has an invalid shape: \(shape)."
+        case .nonFiniteOutput:
+            return "The ad model returned an invalid numerical result."
         }
     }
 }
@@ -306,6 +309,9 @@ actor AdModelDetector {
                 throw AdModelDetectorError.invalidOutputShape(shape)
             }
             let maximum = max(first, second)
+            guard first.isFinite, second.isFinite else {
+                throw AdModelDetectorError.nonFiniteOutput
+            }
             let firstExponent = exp(first - maximum)
             let secondExponent = exp(second - maximum)
             probabilities[tokenIndex] = secondExponent / (firstExponent + secondExponent)
