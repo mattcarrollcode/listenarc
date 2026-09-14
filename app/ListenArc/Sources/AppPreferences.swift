@@ -16,6 +16,18 @@ enum AdModelSettings {
         get { skipModelBlocksStore.value }
         set { skipModelBlocksStore.value = newValue }
     }
+
+    static let usesNeuralEngineKey = "adModelUsesNeuralEngine"
+    private static let usesNeuralEngineStore = LockedPreference<Bool>(
+        boolKey: usesNeuralEngineKey)
+
+    /// Off until a device benchmark shows the Neural Engine is faster and
+    /// survives background preparation (plans/CHAPTERS-AND-CODEBASE-FIXES.md
+    /// §2.2). A release that fails to load this way falls back to CPU-only.
+    static var usesNeuralEngine: Bool {
+        get { usesNeuralEngineStore.value }
+        set { usesNeuralEngineStore.value = newValue }
+    }
 }
 
 enum AppDefaults {
@@ -23,6 +35,12 @@ enum AppDefaults {
     static let prepareOnlyWhileChargingKey = "prepareOnlyWhileCharging"
     static let transcriptChapterIndexExpandedKey = "transcriptChapterIndexExpanded"
     static let addToQueueTopKey = "addToQueueTop"
+    /// Experiment: prepare the next queued episode while playing in the
+    /// background. Off unless someone turns it on in Developer settings.
+    static let prepareWhilePlayingKey = "prepareWhilePlaying"
+    static let readinessAtOpenKey = "readinessAtOpen"
+    static let selectedTabKey = "selectedTab"
+    static let hasSeenWelcomeKey = "hasSeenWelcome"
 
     /// Register the product defaults before any model or view reads them.
     ///
@@ -107,6 +125,13 @@ final class AppModel {
         }
     }
 
+    var adModelUsesNeuralEngine: Bool {
+        didSet {
+            Diagnostics.emit("settings.changed", fields: ["setting": "adModelUsesNeuralEngine", "old": "\(oldValue)", "new": "\(adModelUsesNeuralEngine)"])
+            AdModelSettings.usesNeuralEngine = adModelUsesNeuralEngine
+        }
+    }
+
     var playedRetention: PlayedRetention {
         didSet {
             Diagnostics.emit("settings.changed", fields: ["setting": "playedRetention", "old": "\(oldValue)", "new": "\(playedRetention)"])
@@ -130,14 +155,28 @@ final class AppModel {
         }
     }
 
+    /// The tab on screen, restored at the next launch. Up Next is home.
+    var selectedTab: AppTab {
+        didSet { defaults.set(selectedTab.rawValue, forKey: AppDefaults.selectedTabKey) }
+    }
+
+    /// First run is shown once, to someone with no shows yet.
+    var hasSeenWelcome: Bool {
+        didSet { defaults.set(hasSeenWelcome, forKey: AppDefaults.hasSeenWelcomeKey) }
+    }
+
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         autoPrepareQueuedEpisodes = defaults.bool(
             forKey: AppDefaults.autoPrepareQueuedEpisodesKey)
         skipModelBlocks = AdModelSettings.skipModelBlocks
+        adModelUsesNeuralEngine = AdModelSettings.usesNeuralEngine
         playedRetention = PlayedRetention.current
         prepareOnlyWhileCharging = defaults.bool(
             forKey: AppDefaults.prepareOnlyWhileChargingKey)
         addsToQueueTop = defaults.bool(forKey: AppDefaults.addToQueueTopKey)
+        selectedTab = AppTab(rawValue: defaults.string(forKey: AppDefaults.selectedTabKey) ?? "")
+            ?? .upNext
+        hasSeenWelcome = defaults.bool(forKey: AppDefaults.hasSeenWelcomeKey)
     }
 }

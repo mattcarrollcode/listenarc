@@ -34,8 +34,8 @@ struct DiagnosticSettingsSection: View {
             if let first = status.first, let last = status.last {
                 Text("\(first.formatted()) – \(last.formatted())").font(.caption)
             }
-            if status.dropped > 0 { Text("\(status.dropped) events were dropped").foregroundStyle(.orange) }
-            if let warning = status.warning { Text(warning).font(.caption).foregroundStyle(.orange) }
+            if status.dropped > 0 { Text("\(status.dropped) events were dropped").foregroundStyle(Palette.attention) }
+            if let warning = status.warning { Text(warning).font(.caption).foregroundStyle(Palette.attention) }
             Button("Mark a problem…") { note = ""; marker = true }.disabled(!enabled)
             Button("Export diagnostic logs…") { preview = true }.disabled(exporting)
             if exporting {

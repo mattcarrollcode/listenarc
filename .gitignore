@@ -28,3 +28,6 @@ app/.build*/
 app/.uv-cache/
 app/*.xcodeproj/
 benchmarks/goldentest/.build/
+
+# Local App Store Connect credentials; copy .env.example.
+.env

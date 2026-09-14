@@ -73,7 +73,8 @@ enum EpisodeAutomation {
     }
 
     /// Remove local artifacts for played episodes whose retention window has
-    /// elapsed. Annotations intentionally remain as durable ground truth.
+    /// elapsed. Annotations, user-created segments, and explicit overrides
+    /// remain as durable ground truth (see `releaseLocalArtifacts`).
     static func cleanupPlayed(context: ModelContext, keeping currentEpisodeID: String?,
                               pipeline: Pipeline? = nil) {
         let diagnosticSpan = DiagnosticSpan.begin("Automation.cleanupPlayed")
@@ -97,28 +98,25 @@ enum EpisodeAutomation {
             changed = true
         }
 
+        let repository = EpisodeRepository(context: context, pipeline: pipeline)
+        var released: Set<String> = []
+        var files: [URL] = []
         for episode in episodes where episode.episodeID != currentEpisodeID &&
             retentionLapsed(episode, now: now) {
             Diagnostics.emit("retention.cleanup", episode: episode.episodeID,
                              fields: ["audio_present": "\(episode.localFileName != nil)", "transcript_present": "\(episode.transcriptJSON != nil)"])
-            if let fileName = episode.localFileName {
-                let url = URL.documentsDirectory.appending(path: "audio/\(fileName)")
-                try? FileManager.default.removeItem(at: url)
-            }
-            episode.localFileName = nil
-            episode.transcriptJSON = nil
-
-            for segment in Array(episode.adSegments) { context.delete(segment) }
-            for chapter in Array(episode.chapters) { context.delete(chapter) }
-            episode.processing = .none
-            episode.addedToQueueAt = nil
-            episode.transcriptCompleteThrough = nil
-            episode.preparationRequestedAt = nil
+            released.insert(episode.episodeID)
+            if let file = repository.releaseLocalArtifacts(episode) { files.append(file) }
             changed = true
         }
+        // A chapter run for one of these reads the transcript just released.
+        if !released.isEmpty { pipeline?.chapterWork.cancel(released) }
 
-        if changed {
-            Persistence.save(context, operation: "Clean up played episodes", pipeline: pipeline)
+        // Audio goes only once the store no longer references it. A failed
+        // save leaves the files for the launch-time orphan sweep.
+        if changed,
+           Persistence.save(context, operation: "Clean up played episodes", pipeline: pipeline) {
+            for url in files { try? FileManager.default.removeItem(at: url) }
         }
     }
 
@@ -200,8 +198,11 @@ enum EpisodeAutomation {
             episode.preparationRequestedAt = .now
         }
         Persistence.save(context, operation: "Queue episode", pipeline: pipeline)
-        if prepareIfNeeded(episode, app: app, pipeline: pipeline) {
-            BackgroundWork.continueForegroundPreparations(userInitiated: true)
+        // Silent (G4): the scheduler starts what the window admits and leaves
+        // processing requests for the rest. Queueing never shows a Live
+        // Activity.
+        if let pipeline, app.autoPrepareQueuedEpisodes {
+            PreparationScheduler.reconcile(context: context, pipeline: pipeline, reason: "queue")
         }
     }
 
@@ -213,6 +214,10 @@ enum EpisodeAutomation {
         episode.addedToQueueAt = nil
         episode.preparationRequestedAt = nil
         Persistence.save(context, operation: "Remove episode from queue", pipeline: pipeline)
+        // Prepare now outranks the queue and survives leaving it.
+        if episode.explicitPreparationAt == nil {
+            pipeline?.withdrawQueuedPreparation(episode.episodeID)
+        }
     }
 
     static func toggleQueue(_ episode: Episode, context: ModelContext,
@@ -235,87 +240,15 @@ enum EpisodeAutomation {
 
         Persistence.save(context, operation: "Apply podcast automation", pipeline: pipeline)
 
-        if let pipeline, podcast.preparesLatestCount > 0 {
-            let feedURL = podcast.feedURL
-            var descriptor = FetchDescriptor<Episode>(
-                predicate: #Predicate { $0.podcast?.feedURL == feedURL },
-                sortBy: [SortDescriptor(\Episode.pubDate, order: .reverse)])
-            descriptor.fetchLimit = podcast.preparesLatestCount
-            let latest = (try? context.fetch(descriptor)) ?? []
-            var startedAny = false
-            for episode in latest where PreparationEligibility.allows(episode) {
-                BackgroundWork.startPreparation(
-                    episode, pipeline: pipeline, scheduleContinuation: false)
-                startedAny = true
-            }
-            // A feed refresh that turns up new work is exactly when a
-            // BGProcessing successor should be queued to finish it.
-            if startedAny { BackgroundWork.continueForegroundPreparations() }
+        // Only a show whose rules can add work pays for a plan: it prepares
+        // its latest episodes, or new episodes joined a prepared queue. The
+        // scheduler starts what the current window admits — in a background
+        // refresh, only downloads — and leaves processing requests for the rest.
+        let preparesQueue = app?.autoPrepareQueuedEpisodes
+            ?? UserDefaults.standard.bool(forKey: AppDefaults.autoPrepareQueuedEpisodesKey)
+        let queuedWork = podcast.queuesNewEpisodes && !newEpisodes.isEmpty && preparesQueue
+        if let pipeline, podcast.preparesLatestCount > 0 || queuedWork {
+            PreparationScheduler.reconcile(context: context, pipeline: pipeline, reason: "feed_rules")
         }
-
-        if let app, let pipeline {
-            let feedURL = podcast.feedURL
-            let descriptor = FetchDescriptor<Episode>(predicate: #Predicate {
-                $0.podcast?.feedURL == feedURL && $0.addedToQueueAt != nil
-            })
-            prepareQueuedEpisodes(
-                (try? context.fetch(descriptor)) ?? [], app: app, pipeline: pipeline)
-        }
-    }
-
-    static func prepareQueuedEpisodes(_ episodes: [Episode], app: AppModel,
-                                      pipeline: Pipeline) {
-        let diagnosticSpan = DiagnosticSpan.begin("Automation.prepareQueuedEpisodes")
-        defer { diagnosticSpan?.end() }
-        guard app.autoPrepareQueuedEpisodes else { return }
-        let ordered = episodes
-            .filter { $0.addedToQueueAt != nil }
-            .sorted {
-                ($0.addedToQueueAt ?? .distantPast) <
-                    ($1.addedToQueueAt ?? .distantPast)
-            }
-        var startedAny = false
-        for episode in ordered {
-            startedAny = prepareIfNeeded(episode, app: app,
-                                         pipeline: pipeline) || startedAny
-        }
-        // One submission for the whole pass. `submit` is an XPC round trip on
-        // the main actor and a repeat only replaces the pending request, so
-        // submitting per episode costs a launch stutter and buys nothing.
-        if startedAny { BackgroundWork.continueForegroundPreparations() }
-    }
-
-    /// Foreground catch-up receives `BackgroundWork.pendingEpisodes`, which
-    /// includes explicit requests and latest-N work as well as queue rows. Do
-    /// not narrow that list back to the queue here: G2 promises that any
-    /// runtime grant works on everything pending.
-    static func preparePendingEpisodes(_ episodes: [Episode], pipeline: Pipeline) {
-        let diagnosticSpan = DiagnosticSpan.begin("Automation.preparePendingEpisodes")
-        defer { diagnosticSpan?.end() }
-        var startedAny = false
-        for episode in episodes where PreparationEligibility.allows(episode) {
-            BackgroundWork.startPreparation(
-                episode, pipeline: pipeline, scheduleContinuation: false)
-            startedAny = true
-        }
-        if startedAny { BackgroundWork.continueForegroundPreparations() }
-    }
-
-    @discardableResult
-    private static func prepareIfNeeded(_ episode: Episode, app: AppModel,
-                                        pipeline: Pipeline?) -> Bool {
-        let diagnosticSpan = DiagnosticSpan.begin("Automation.prepareIfNeeded")
-        defer { diagnosticSpan?.end() }
-        Diagnostics.emit("automation.eligibility", episode: episode.episodeID,
-                         fields: ["enabled": "\(app.autoPrepareQueuedEpisodes)", "pipeline_available": "\(pipeline != nil)", "allowed": "\(PreparationEligibility.allows(episode))", "failure_count": "\(episode.preparationFailureCount ?? 0)", "state": "\(episode.processing)"])
-        guard app.autoPrepareQueuedEpisodes,
-              let pipeline,
-              PreparationEligibility.allows(episode) else { return false }
-        // G2 — whenever the app has runtime, it works on everything pending.
-        // The common entry point gives this foreground-started preparation the
-        // slot-0 drainer; explicit Prepare taps add slot 1 in `prepareNow`.
-        BackgroundWork.startPreparation(
-            episode, pipeline: pipeline, scheduleContinuation: false)
-        return true
     }
 }

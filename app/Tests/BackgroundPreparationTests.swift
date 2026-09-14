@@ -248,7 +248,7 @@ final class BackgroundPreparationTests: XCTestCase {
         XCTAssertTrue(episode.needsPreparation(),
                       "a pause has no failure backoff and remains immediately eligible")
         XCTAssertEqual(Pipeline.forecast(for: episode).currentLabel,
-                       "Paused — resumes in the background")
+                       "Paused — continues while charging or when you open ListenArc")
     }
 
     func testUIKitStageExpiryOnlyCancelsWithoutASystemTask() {

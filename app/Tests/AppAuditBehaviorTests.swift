@@ -121,6 +121,17 @@ final class AppAuditBehaviorTests: XCTestCase {
             chapter.episode = episode
             context.insert(chapter)
         }
+        // Ground truth and exact chapters outlive the released transcript.
+        let correction = AdSegment(start: 30, end: 40, source: .user)
+        correction.episode = stale
+        context.insert(correction)
+        let rejected = AdSegment(start: 50, end: 60)
+        rejected.override = .notAnAd
+        rejected.episode = stale
+        context.insert(rejected)
+        let published = Chapter(start: 0, title: "Cold open", source: .publisher)
+        published.episode = stale
+        context.insert(published)
         try context.save()
 
         EpisodeAutomation.cleanupPlayed(
@@ -129,8 +140,9 @@ final class AppAuditBehaviorTests: XCTestCase {
         XCTAssertNil(stale.transcriptJSON)
         XCTAssertEqual(stale.processing, .none)
         XCTAssertNil(stale.addedToQueueAt)
-        XCTAssertTrue(stale.adSegments.isEmpty)
-        XCTAssertTrue(stale.chapters.isEmpty)
+        XCTAssertEqual(Set(stale.adSegments.map(\.start)), [30, 50],
+                       "user segments and overrides survive retention cleanup")
+        XCTAssertEqual(stale.chapters.map(\.source), [.publisher])
         XCTAssertNotNil(current.transcriptJSON)
         XCTAssertEqual(current.processing, .ready)
         XCTAssertFalse(current.adSegments.isEmpty)

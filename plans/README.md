@@ -1,5 +1,10 @@
 # Plans
 
+- [Silent background preparation](SILENT-BACKGROUND-PREPARATION.md): one scheduler for
+  download, transcription, ads, and chapters; ready at open with no Live Activities or
+  notifications, preparing only what the user asked for.
+- [Chapters and codebase fixes](CHAPTERS-AND-CODEBASE-FIXES.md): 2026-09-13 audit.
+  Why chapter generation fails on device, the repair plan, and other ranked issues.
 - [Ad-detection training](AD-DETECTION-TRAINING.md): current model-training plan,
   based on the freshly prepared corpus. The first existing-data model is trained
   and integrated; see the [delivery report](../ad-detection-model/reports/PRODUCTION-MODEL.md)

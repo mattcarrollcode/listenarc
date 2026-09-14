@@ -1,5 +1,5 @@
-import SwiftUI
 import SwiftData
+import SwiftUI
 
 struct RootView: View {
     @Environment(\.modelContext) private var context
@@ -9,48 +9,44 @@ struct RootView: View {
     @Environment(PlayerService.self) private var player
     @State private var app = AppModel()
     @Environment(Pipeline.self) private var pipeline
-    @AppStorage("startTab") private var tab = 0
     @State private var sampleEpisode: Episode?
     @State private var refreshingStaleFeeds = false
     @State private var lastSweepAt: Date?
     @State private var openedImportProgress: String?
     @State private var openedImportMessage: String?
+    @State private var returningFromBackground = false
+    #if DEBUG
+    @State private var debugScreen: DebugScreen?
+    #endif
 
     private var tabs: some View {
-        TabView(selection: $tab) {
-            Tab("Library", systemImage: "square.stack.fill", value: 0) {
+        TabView(selection: $app.selectedTab) {
+            Tab("Up Next", image: "GlyphUpNext", value: AppTab.upNext) {
+                UpNextView()
+            }
+            Tab("Latest", systemImage: "newspaper", value: AppTab.latest) {
+                LatestView()
+            }
+            Tab("Library", systemImage: "square.grid.2x2", value: AppTab.library) {
                 LibraryView()
             }
-            Tab("Feed", systemImage: "newspaper.fill", value: 1) {
-                FeedView()
-            }
-            Tab("Queue", systemImage: "list.bullet", value: 2) {
-                QueueView()
-            }
-            // Search is no longer a tab; it is the search field at the top of
-            // Library. Settings deliberately keeps tag 4 rather than sliding
-            // down to 3 — `startTab` is persisted, and renumbering would send
-            // anyone whose last tab was Settings to a tab that no longer
-            // exists. `migrateStartTab` handles the people who were left on 3.
-            Tab("Settings", systemImage: "gearshape.fill", value: 4) {
-                SettingsView()
+            Tab(value: AppTab.search, role: .search) {
+                SearchView()
             }
         }
+        .tabBarMinimizeBehavior(.onScrollDown)
     }
 
     var body: some View {
-        // `safeAreaInset` on a TabView lays the accessory out *below* the tab
-        // bar, covering it. `tabViewBottomAccessory` is the API that docks
-        // above the bar. Branching the whole TabView (rather than making the
-        // accessory content conditional) is deliberate: a conditional accessory
-        // leaves an empty container docked when nothing is playing.
+        // Branching the whole TabView, rather than making the accessory's
+        // content conditional, keeps an empty accessory from docking when
+        // nothing is playing.
         Group {
             if player.current != nil {
                 tabs.tabViewBottomAccessory {
                     MiniPlayer()
                         // Accessory content resolves outside the chain the
-                        // `.environment` calls below establish, exactly like a
-                        // sheet, so inject at the boundary.
+                        // `.environment` calls below establish, like a sheet.
                         .environment(player)
                         .environment(app)
                         .environment(pipeline)
@@ -63,50 +59,91 @@ struct RootView: View {
         .environment(player)
         .environment(app)
         .environment(pipeline)
+        .tint(Palette.tint)
+        .overlay(alignment: .top) { pipelineNotice }
+        .animation(.spring(duration: 0.35), value: pipeline.lastError)
         .task {
-            migrateStartTab()
             player.attach(modelContext: context)
+            // Before any catch-up: what did the time away leave ready?
+            PreparationScheduler.recordReadinessAtOpen(in: context)
             #if DEBUG
             seedQueueIfRequested()
             autoPlayIfRequested()
+            presentDebugScreenIfRequested()
             #endif
             catchUpForegroundWork()
+            UpNextSnapshot.publish(from: context)
             #if DEBUG
             await autoProcessIfRequested()
             #endif
         }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .background { player.persistPositionNow() }
+            if phase == .background {
+                player.persistPositionNow()
+                // Chapter work is not paused here: a chunk in flight finishes
+                // in the leaving grace window, and no new one starts there.
+                returningFromBackground = true
+                UpNextSnapshot.publish(from: context)
+            }
             if phase == .active {
+                if returningFromBackground {
+                    returningFromBackground = false
+                    PreparationScheduler.recordReadinessAtOpen(in: context)
+                }
+                pipeline.chapterWork.resume()
                 catchUpForegroundWork()
             }
+        }
+        .onChange(of: player.current?.episodeID) { _, playing in
+            guard playing != nil else { return }
+            // What is playing is prepared first.
+            PreparationScheduler.reconcile(context: context, pipeline: pipeline, reason: "playing")
         }
         .sheet(isPresented: $app.showingPlayer) {
             PlayerView()
                 // Sheets are hosted in a separate view hierarchy. Inject the
-                // observable services at the presentation boundary instead
-                // of relying on the presenting hierarchy to forward them.
-                // Without this, @Environment(PlayerService.self) traps while
-                // SwiftUI is building the player sheet.
+                // observable services at the presentation boundary.
                 .environment(player)
                 .environment(app)
                 .environment(pipeline)
                 .modelContext(context)
+                .tint(Palette.tint)
         }
         .sheet(item: $sampleEpisode) { episode in
-            NavigationStack { AnnotationView(episode: episode) }
+            NavigationStack { TranscriptView(episode: episode, startsMarking: true) }
                 .environment(player)
                 .environment(app)
                 .environment(pipeline)
                 .modelContext(context)
+                .tint(Palette.tint)
         }
-        .onOpenURL { url in importSharedOPML(url) }
+        .fullScreenCover(isPresented: Binding(
+            get: { !app.hasSeenWelcome && podcasts.isEmpty },
+            set: { if !$0 { app.hasSeenWelcome = true } }
+        )) {
+            WelcomeView()
+                .environment(player)
+                .environment(app)
+                .environment(pipeline)
+                .modelContext(context)
+                .tint(Palette.tint)
+        }
+        .onOpenURL { url in open(url) }
+        #if DEBUG
+        .sheet(item: $debugScreen) { screen in
+            NavigationStack { debugView(screen) }
+                .environment(player)
+                .environment(app)
+                .environment(pipeline)
+                .modelContext(context)
+                .tint(Palette.tint)
+        }
+        #endif
         .overlay {
             if let openedImportProgress {
                 // A share-sheet import fetches every feed with a timeout, so
                 // it runs for minutes. Blocking interaction is deliberate:
-                // subscriptions are appearing underneath, and letting someone
-                // drive the app through that is how you get two importers.
+                // subscriptions are appearing underneath.
                 ZStack {
                     Color.black.opacity(0.35).ignoresSafeArea()
                     VStack(spacing: 12) {
@@ -117,8 +154,7 @@ struct RootView: View {
                     }
                     .padding(24)
                     .background(.regularMaterial,
-                                in: RoundedRectangle(cornerRadius: 16,
-                                                     style: .continuous))
+                                in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                 }
                 .transition(.opacity)
             }
@@ -131,20 +167,45 @@ struct RootView: View {
         } message: {
             Text(openedImportMessage ?? "")
         }
-        .alert("ListenArc encountered a problem", isPresented: Binding(
-            get: { pipeline.lastError != nil },
-            set: { if !$0 { pipeline.clearLastError() } }
-        )) {
-            Button("OK", role: .cancel) { pipeline.clearLastError() }
-        } message: {
-            Text(pipeline.lastError ?? "Please try again.")
+    }
+
+    /// Background problems arrive as a notice, never a modal alert.
+    @ViewBuilder private var pipelineNotice: some View {
+        if let message = pipeline.lastError {
+            Notice(message: message, systemImage: "exclamationmark.circle",
+                   onDismiss: { pipeline.clearLastError() })
+                .padding(.horizontal, 16)
+                .padding(.top, 6)
+                .transition(.move(edge: .top).combined(with: .opacity))
         }
     }
 
-    /// An OPML file handed to us by another app — Overcast's "Export OPML"
-    /// share sheet is the case this exists for. The Info.plist claims
-    /// `org.opml.opml`, which is what puts ListenArc in that sheet; this is
-    /// where the file actually arrives.
+    /// `listenarc://up-next` opens Up Next; `listenarc://up-next/play` also
+    /// resumes or starts the next episode. Anything else is an OPML file.
+    private func open(_ url: URL) {
+        guard url.scheme == "listenarc" else {
+            importSharedOPML(url)
+            return
+        }
+        guard url.host == "up-next" else { return }
+        app.selectedTab = .upNext
+        guard url.path == "/play" else { return }
+        if player.current != nil {
+            player.play()
+            app.showingPlayer = true
+            return
+        }
+        var descriptor = FetchDescriptor<Episode>(
+            predicate: #Predicate { $0.addedToQueueAt != nil },
+            sortBy: [SortDescriptor(\Episode.addedToQueueAt)])
+        descriptor.fetchLimit = 1
+        if let next = try? context.fetch(descriptor).first, player.load(next) {
+            app.showingPlayer = true
+        }
+    }
+
+    /// An OPML file handed over by another app, such as Overcast's "Export
+    /// OPML" share sheet.
     private func importSharedOPML(_ url: URL) {
         guard url.isFileURL, openedImportProgress == nil else { return }
         openedImportProgress = "Reading subscriptions…"
@@ -166,25 +227,19 @@ struct RootView: View {
         }
     }
 
-    /// The Search tab was tag 3 and is gone. Anyone whose last session ended
-    /// there would otherwise launch into a `TabView` whose selection matches
-    /// nothing. Library is where search now lives, so that is where they land.
-    private func migrateStartTab() {
-        if tab == 3 { tab = 0 }
-    }
-
     @MainActor
     private func catchUpForegroundWork() {
         // No context reset here. Foreground and background work share the one
-        // main context (see `ListenArcApp.init`), so there is no stale view to
-        // discard — and a `rollback()` would throw away an in-flight episode's
-        // unsaved transcript rather than adopting anything.
+        // main context (see `ListenArcApp.init`).
         BackgroundWork.reconcileDownloads(in: context, pipeline: pipeline)
+        // Every activation, not only after the throttle below: restart what
+        // leaving paused, in priority order — including chapters for episodes
+        // prepared earlier. A few bounded fetches.
+        PreparationScheduler.reconcile(context: context, pipeline: pipeline, reason: "foreground")
 
-        // Reconciliation above runs on every activation — it is what makes a
-        // download that finished while we were away appear. The rest is
-        // housekeeping over the whole library, and nothing it reads changes
-        // second to second, so a quick app switch should not pay for it twice.
+        // The rest is housekeeping over the whole library, and nothing it
+        // reads changes second to second, so a quick app switch should not
+        // pay for it twice.
         let now = Date.now
         if let lastSweepAt, now.timeIntervalSince(lastSweepAt) < 60 { return }
         lastSweepAt = now
@@ -192,11 +247,9 @@ struct RootView: View {
         EpisodeAutomation.cleanupPlayed(context: context,
                                         keeping: player.current?.episodeID,
                                         pipeline: pipeline)
-        // `pendingEpisodes` already answers "what needs work", queue rules
-        // included. Faulting `podcasts.flatMap(\.episodes)` in first pulled the
-        // entire library into memory to compute a subset of the same answer.
-        let pending = BackgroundWork.pendingEpisodes(in: context)
-        EpisodeAutomation.preparePendingEpisodes(pending, pipeline: pipeline)
+        // After reconciliation above, so a delivered download is referenced
+        // before its file could look orphaned.
+        DownloadStore.sweepOrphanedAudio(context: context)
         refreshStaleFeedsIfNeeded()
     }
 
@@ -224,7 +277,64 @@ struct RootView: View {
 }
 
 #if DEBUG
+/// Screens `-debugScreen <name>` opens at launch, for screenshots without taps.
+enum DebugScreen: Identifiable {
+    case transcript(Episode)
+    case episode(Episode)
+    case settings
+    case welcome
+
+    var id: String {
+        switch self {
+        case .transcript: "transcript"
+        case .episode: "episode"
+        case .settings: "settings"
+        case .welcome: "welcome"
+        }
+    }
+}
+
 extension RootView {
+    /// Debug hook: `-debugScreen player|transcript|episode|settings|welcome`.
+    /// Uses an episode with a transcript when there is one; never plays audio.
+    func presentDebugScreenIfRequested() {
+        guard let screen = UserDefaults.standard.string(forKey: "debugScreen") else { return }
+        var transcribed = FetchDescriptor<Episode>(predicate: #Predicate { $0.transcriptJSON != nil })
+        transcribed.fetchLimit = 1
+        var queued = FetchDescriptor<Episode>(
+            predicate: #Predicate { $0.addedToQueueAt != nil },
+            sortBy: [SortDescriptor(\Episode.addedToQueueAt)])
+        queued.fetchLimit = 1
+        let sample = (try? context.fetch(transcribed))?.first ?? (try? context.fetch(queued))?.first
+        switch screen {
+        case "player":
+            if let sample {
+                player.previewForScreenshot(sample)
+                app.showingPlayer = true
+            }
+        case "transcript":
+            if let sample { debugScreen = .transcript(sample) }
+        case "episode":
+            if let sample { debugScreen = .episode(sample) }
+        case "settings":
+            debugScreen = .settings
+        case "welcome":
+            debugScreen = .welcome
+        default:
+            break
+        }
+    }
+
+    @ViewBuilder
+    func debugView(_ screen: DebugScreen) -> some View {
+        switch screen {
+        case .transcript(let episode): TranscriptView(episode: episode)
+        case .episode(let episode): EpisodeDetailView(episode: episode)
+        case .settings: SettingsView()
+        case .welcome: WelcomeView()
+        }
+    }
+
     /// Debug hook: `-autoPlay 1` starts playback immediately so the crash
     /// path can be reproduced without tapping.
     func autoPlayIfRequested() {
@@ -249,8 +359,7 @@ extension RootView {
             .sorted { $0.pubDate > $1.pubDate }
         for episode in candidates.prefix(4) { episode.addedToQueueAt = .now }
         Persistence.save(context, operation: "Seed debug queue", pipeline: pipeline)
-        EpisodeAutomation.prepareQueuedEpisodes(
-            candidates.prefix(4).map { $0 }, app: app, pipeline: pipeline)
+        PreparationScheduler.reconcile(context: context, pipeline: pipeline, reason: "debug_seed")
     }
 
     /// Debug hook: `-autoProcess 1` runs the full pipeline on the shortest

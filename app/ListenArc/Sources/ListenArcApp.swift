@@ -18,7 +18,13 @@ struct ListenArcApp: App {
     init() {
         // Before any other code reads the key.
         AppDefaults.register()
-        _player = State(initialValue: PlayerService())
+        AppTabMigration.migrate()
+        BrandAppearance.apply()
+        // Battery state reads `.unknown` until monitoring is on. The
+        // scheduler's power window and the window history both need it.
+        UIDevice.current.isBatteryMonitoringEnabled = true
+        let player = PlayerService()
+        _player = State(initialValue: player)
         DiagnosticContext.snapshot(reason: "process_launch")
         DiagnosticContext.updateObservers()
         ArtworkCache.configure()
@@ -43,6 +49,10 @@ struct ListenArcApp: App {
             BackgroundWork.configure(
                 pipeline: { [weak builtPipeline] in builtPipeline },
                 context: { [weak context] in context })
+            PreparationScheduler.configure(
+                context: { [weak context] in context },
+                pipeline: { [weak builtPipeline] in builtPipeline },
+                player: { [weak player] in player })
         } catch {
             // Never replace a user's persistent library with an empty
             // in-memory store. Keep the original store and its audio files in
@@ -69,9 +79,16 @@ struct ListenArcApp: App {
                     // foreground paid for the same library sweep twice.
                     .onChange(of: scenePhase) { _, phase in
                         DiagnosticContext.snapshot(reason: "scene_\(phase)")
-                        if phase == .background {
+                        switch phase {
+                        case .background:
+                            // Running stages keep going through the leaving
+                            // grace window instead of pausing here.
+                            PreparationScheduler.sceneDidEnterBackground()
                             BackgroundWork.scheduleAll()
-                            BackgroundRuntime.pauseUnownedStages()
+                        case .active:
+                            PreparationScheduler.sceneDidBecomeActive()
+                        default:
+                            break
                         }
                     }
             } else {
@@ -271,10 +288,10 @@ struct Artwork: View {
                     .aspectRatio(contentMode: .fill)
             } else {
                 ZStack {
-                    Rectangle().fill(.quaternary)
-                    Image(systemName: "waveform")
-                        .font(.system(size: size * 0.3))
-                        .foregroundStyle(.tertiary)
+                    Rectangle().fill(Palette.hatch.opacity(0.35))
+                    ArcMark(line: Palette.secondary.opacity(0.6), hatch: Palette.hatch,
+                            arc: Palette.secondary)
+                        .padding(size * 0.18)
                 }
             }
         }

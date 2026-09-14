@@ -1,0 +1,148 @@
+import SwiftData
+import SwiftUI
+
+/// The last 30 days from every show, by day. Played episodes gather in one
+/// collapsed group at the end instead of fading in place.
+struct LatestView: View {
+    @Environment(\.modelContext) private var context
+    @Environment(AppModel.self) private var app
+    @Environment(Pipeline.self) private var pipeline
+    @Query private var episodes: [Episode]
+    @Query private var podcasts: [Podcast]
+    @State private var days: [DayGroup] = []
+    @State private var played: [Episode] = []
+    @State private var showsPlayed = false
+
+    struct DayGroup: Identifiable {
+        let id: Date
+        let title: String
+        let episodes: [Episode]
+    }
+
+    init() {
+        let cutoff = Date.now.addingTimeInterval(-31 * 24 * 60 * 60)
+        var descriptor = FetchDescriptor<Episode>(
+            predicate: #Predicate { $0.pubDate >= cutoff },
+            sortBy: [SortDescriptor(\Episode.pubDate, order: .reverse)])
+        descriptor.fetchLimit = 2_000
+        _episodes = Query(descriptor)
+    }
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if podcasts.isEmpty {
+                    ScrollView {
+                        EmptyState(title: "Follow a show",
+                                   message: "Search for a show, or import your subscriptions from another app.") {
+                            Button("Find a show") { app.selectedTab = .search }
+                                .buttonStyle(.brandFilledCompact)
+                        }
+                        .padding(.top, 60)
+                    }
+                } else if days.isEmpty && played.isEmpty {
+                    ScrollView {
+                        EmptyState(title: "No new episodes",
+                                   message: "New episodes from your shows appear here for 30 days.")
+                            .padding(.top, 60)
+                    }
+                } else {
+                    list
+                }
+            }
+            .background(Palette.ground)
+            .navigationTitle("Latest")
+            .navigationDestination(for: Episode.self) { EpisodeDetailView(episode: $0) }
+            .refreshable {
+                await FeedRefresh.refreshAll(podcasts, context: context, app: app,
+                                             pipeline: pipeline)
+            }
+            .task { rebuild() }
+            // Two Ints, not a string per episode: this is read on every body
+            // pass, so the change key has to be cheaper than the work it guards.
+            .onChange(of: revision) { _, _ in rebuild() }
+            .onChange(of: app.playedRetention) { _, _ in rebuild() }
+        }
+    }
+
+    private var list: some View {
+        List {
+            ForEach(days) { day in
+                Section {
+                    ForEach(day.episodes) { episode in row(episode) }
+                } header: {
+                    Text(day.title).eyebrow()
+                }
+            }
+            if !played.isEmpty {
+                Section {
+                    DisclosureGroup(isExpanded: $showsPlayed) {
+                        ForEach(played) { episode in row(episode) }
+                    } label: {
+                        Text("Played · \(played.count)")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(Palette.secondary)
+                    }
+                }
+            }
+        }
+        .listStyle(.plain)
+        .scrollContentBackground(.hidden)
+    }
+
+    private func row(_ episode: Episode) -> some View {
+        NavigationLink(value: episode) {
+            EpisodeRow(episode: episode)
+        }
+        .listRowBackground(Color.clear)
+        .alignmentGuide(.listRowSeparatorLeading) { _ in 64 }
+        .swipeActions(edge: .leading) {
+            Button {
+                EpisodeAutomation.toggleQueue(episode, context: context, app: app,
+                                              pipeline: pipeline)
+            } label: {
+                if episode.addedToQueueAt == nil {
+                    Label("Up Next", systemImage: "text.append")
+                } else {
+                    Label("Remove", systemImage: "minus.circle")
+                }
+            }
+            .tint(episode.addedToQueueAt == nil ? Palette.tint : Palette.secondary)
+        }
+        .contextMenu { EpisodeContextMenu(episode: episode) }
+    }
+
+    private var revision: [Int] {
+        [episodes.count, episodes.reduce(into: 0) { if $1.isCompleted { $0 += 1 } }]
+    }
+
+    private func rebuild() {
+        let cutoff = Date.now.addingTimeInterval(-30 * 24 * 60 * 60)
+        let retention = app.playedRetention
+        let now = Date.now
+        let visible = episodes.filter {
+            $0.pubDate >= cutoff && $0.podcast != nil &&
+                !EpisodeAutomation.retentionLapsed($0, now: now, retention: retention)
+        }
+        played = visible.filter(\.isCompleted)
+        let calendar = Calendar.current
+        let grouped = Dictionary(grouping: visible.filter { !$0.isCompleted }) {
+            calendar.startOfDay(for: $0.pubDate)
+        }
+        days = grouped.keys.sorted(by: >).map { day in
+            DayGroup(id: day, title: Self.title(for: day, now: now, calendar: calendar),
+                     episodes: (grouped[day] ?? []).sorted { $0.pubDate > $1.pubDate })
+        }
+    }
+
+    static func title(for day: Date, now: Date, calendar: Calendar) -> String {
+        if calendar.isDateInToday(day) { return "Today" }
+        if calendar.isDateInYesterday(day) { return "Yesterday" }
+        if let days = calendar.dateComponents([.day], from: day,
+                                              to: calendar.startOfDay(for: now)).day,
+           days < 7 {
+            return day.formatted(.dateTime.weekday(.wide))
+        }
+        return day.formatted(.dateTime.month(.wide).day())
+    }
+}

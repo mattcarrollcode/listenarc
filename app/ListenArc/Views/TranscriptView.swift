@@ -1,23 +1,38 @@
-import SwiftUI
 import SwiftData
+import SwiftUI
 
+/// One screen for the transcript: chapters as headings, the current line in a
+/// highlighter wash, and ads collapsed into hatched bands you can correct in
+/// place. Select turns on line selection, to mark an ad the detector missed
+/// or to share a quote.
+///
+/// Marking happens on the transcript, not the timeline: tapping the first and
+/// last line of an ad is faster and more accurate than dragging time handles,
+/// and it lands on the segment granularity the detector reasons about.
 struct TranscriptView: View {
     let episode: Episode
+    var startsMarking = false
 
+    @Environment(\.modelContext) private var context
     @Environment(PlayerService.self) private var player
     @Environment(Pipeline.self) private var pipeline
+    @State private var selecting = false
+    @State private var selection: Set<Int> = []
     @State private var query = ""
     @State private var document = TranscriptDocument()
     @State private var currentLineIndex: Int?
     @State private var adSegmentRevision = 0
     @State private var sortedChapters: [Chapter] = []
-    @State private var chapterSections: [TranscriptSection] = []
-    @State private var isGeneratingChapters = false
+    @State private var sections: [TranscriptSection] = []
+    @State private var bandForLine: [Int: Int] = [:]
+    @State private var expandedBands: Set<Int> = []
+    @State private var sortedSegments: [AdSegment] = []
     @State private var visibleLineIndices: Set<Int> = []
     @State private var capturedPlayhead: Double?
     @State private var didRestoreScroll = false
-    @AppStorage(AppDefaults.transcriptChapterIndexExpandedKey)
-    private var chapterIndexExpanded = true
+    @State private var showingChapters = false
+    @State private var scrollRequest: Int?
+    @State private var quote: QuoteImage?
 
     private var searching: Bool { !query.isEmpty }
     private var documentKey: String {
@@ -27,46 +42,80 @@ struct TranscriptView: View {
     var body: some View {
         Group {
             if document.isEmpty {
-                ContentUnavailableView {
-                    Label("No transcript yet", systemImage: "text.quote")
-                } description: {
-                    Text("Download and process this episode to browse its transcript.")
+                ScrollView {
+                    EmptyState(
+                        title: "No transcript yet",
+                        message: episode.processing == .ready
+                            ? "This episode was prepared without a transcript."
+                            : "Prepare this episode to read along, see its ads, and find its chapters."
+                    ) {
+                        if episode.processing != .ready {
+                            PrepareEpisodeButton(episode: episode) { Text("Prepare") }
+                                .buttonStyle(.brandFilledCompact)
+                        }
+                    }
+                    .padding(.top, 40)
                 }
             } else {
                 ScrollViewReader { proxy in
-                    if searching {
-                        searchList(using: proxy)
-                    } else {
-                        chapterList(using: proxy)
+                    List {
+                        if searching {
+                            ForEach(matchingLines) { line in
+                                lineRow(line).id(TranscriptScrollID.line(line.id))
+                            }
+                        } else {
+                            content
+                        }
+                    }
+                    .listStyle(.plain)
+                    .scrollContentBackground(.hidden)
+                    .onAppear { restoreScrollIfNeeded(using: proxy) }
+                    .onChange(of: document) { _, _ in restoreScrollIfNeeded(using: proxy) }
+                    .onChange(of: scrollRequest) { _, request in
+                        guard let request else { return }
+                        scrollToLine(request, using: proxy)
+                        scrollRequest = nil
+                    }
+                    .onScrollTargetVisibilityChange(idType: TranscriptScrollID.self) { ids in
+                        visibleLineIndices = Set(ids.compactMap(\.lineIndex))
+                    }
+                    .overlay(alignment: .bottomTrailing) { jumpButton(using: proxy) }
+                    .safeAreaInset(edge: .bottom) {
+                        if selecting { selectionBar }
                     }
                 }
             }
         }
-        .navigationTitle("Transcript")
+        .background(Palette.ground)
+        .navigationTitle(selecting ? "Select lines" : "Transcript")
         .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $query, prompt: "Search transcript")
+        .toolbar { toolbar }
+        .sheet(isPresented: $showingChapters) { chapterSheet }
         .onAppear {
-            if capturedPlayhead == nil,
-               player.current?.episodeID == episode.episodeID {
+            if startsMarking { selecting = true }
+            if capturedPlayhead == nil, player.current?.episodeID == episode.episodeID {
                 capturedPlayhead = player.time
             }
             updateCurrentLine()
         }
         .task(id: documentKey) {
             document = await TranscriptDocument.make(episode: episode)
-            rebuildChapterSections()
+            rebuild()
             updateCurrentLine()
         }
         .task(id: episode.episodeID) {
             refreshChapters()
-            guard episode.processing == .ready, sortedChapters.isEmpty else { return }
-            isGeneratingChapters = true
-            await pipeline.generateChaptersIfNeeded(episode)
-            isGeneratingChapters = false
+            // Hand the work to the pipeline's chapter worker. Nothing here
+            // awaits it, so leaving this screen cannot cancel a run.
+            pipeline.requestChapters(episode)
         }
-        .onChange(of: player.time) { _, time in
-            updateCurrentLine(at: time)
+        .onChange(of: player.time) { _, time in updateCurrentLine(at: time) }
+        .onChange(of: selecting) { _, _ in
+            selection = []
+            rebuild()
         }
+        .onChange(of: selection) { _, _ in renderQuote() }
         .onReceive(NotificationCenter.default.publisher(
             for: .listenArcEpisodeSegmentsDidChange)) { note in
                 guard note.object as? String == episode.episodeID else { return }
@@ -77,195 +126,239 @@ struct TranscriptView: View {
                 guard note.object as? String == episode.episodeID else { return }
                 refreshChapters()
             }
-        .onChange(of: document) { _, _ in
-            rebuildChapterSections()
-            updateCurrentLine()
-        }
     }
 
-    private func searchList(using proxy: ScrollViewProxy) -> some View {
-        List {
-            ForEach(matchingLines) { item in
-                lineRow(item)
-                    .id(TranscriptScrollID.line(item.line.id))
+    // MARK: Content
+
+    @ViewBuilder private var content: some View {
+        if showsChapterStatus {
+            Section {
+                ChapterStatusRow(episode: episode)
+                    .listRowBackground(Color.clear)
             }
         }
-        .listStyle(.plain)
-        .onAppear { restoreScrollIfNeeded(using: proxy) }
-        .onChange(of: document) { _, _ in restoreScrollIfNeeded(using: proxy) }
-        .onScrollTargetVisibilityChange(idType: TranscriptScrollID.self) { ids in
-            visibleLineIndices = Set(ids.compactMap(\.lineIndex))
+        if selecting {
+            Section {
+                ForEach(sortedSegments) { segment in
+                    DetectedAdRow(segment: segment) { toggle(segment) }
+                        .listRowBackground(Color.clear)
+                }
+            } header: {
+                Text("Ads we found").eyebrow().textCase(nil)
+            } footer: {
+                Text("Tap the first and last line of an ad we missed, then Mark as ad.")
+                    .font(.footnote)
+                    .foregroundStyle(Palette.secondary)
+            }
         }
-        .overlay(alignment: .bottomTrailing) {
-            jumpButton(using: proxy)
-        }
-    }
-
-    private func chapterList(using proxy: ScrollViewProxy) -> some View {
-        List {
-            chapterIndex(using: proxy)
-
-            ForEach(chapterSections) { section in
-                if let chapter = section.chapter {
-                    Section {
-                        ForEach(section.lines) { item in
-                            lineRow(item)
-                                .id(TranscriptScrollID.line(item.line.id))
-                        }
-                    } header: {
-                        Button {
-                            play(at: chapter.start)
-                        } label: {
-                            HStack(spacing: 6) {
-                                Text(chapter.title)
-                                Spacer(minLength: 0)
-                                Image(systemName: "play.fill")
-                                    .font(.caption2)
+        ForEach(sections) { section in
+            Section {
+                ForEach(section.rows) { row in
+                    switch row {
+                    case .line(let line):
+                        lineRow(line).id(TranscriptScrollID.line(line.id))
+                    case .band(let band):
+                        AdBandRow(band: band, expanded: expandedBands.contains(band.id),
+                                  skipping: player.skipAdsEnabled) {
+                            if expandedBands.contains(band.id) {
+                                expandedBands.remove(band.id)
+                            } else {
+                                expandedBands.insert(band.id)
                             }
+                        } onNotAnAd: {
+                            reject(band)
                         }
-                        .buttonStyle(.plain)
-                        .foregroundStyle(.primary)
+                        .id(TranscriptScrollID.line(band.id))
                     }
-                } else {
-                    Section {
-                        ForEach(section.lines) { item in
-                            lineRow(item)
-                                .id(TranscriptScrollID.line(item.line.id))
-                        }
-                    }
+                }
+            } header: {
+                if let chapter = section.chapter {
+                    ChapterHeading(chapter: chapter) { play(at: chapter.start) }
                 }
             }
         }
-        .listStyle(.plain)
-        .onAppear { restoreScrollIfNeeded(using: proxy) }
-        .onChange(of: document) { _, _ in restoreScrollIfNeeded(using: proxy) }
-        .onScrollTargetVisibilityChange(idType: TranscriptScrollID.self) { ids in
-            visibleLineIndices = Set(ids.compactMap(\.lineIndex))
-        }
-        .overlay(alignment: .bottomTrailing) {
-            jumpButton(using: proxy)
+    }
+
+    private var showsChapterStatus: Bool {
+        pipeline.chapterWork.statuses[episode.episodeID] != nil
+            || ChapterStatusText.idle(for: episode,
+                                      notice: pipeline.chapterWork.notices[episode.episodeID]) != nil
+    }
+
+    private func lineRow(_ line: TranscriptDocument.Line) -> some View {
+        TranscriptLineRow(line: line, isCurrent: line.id == currentLineIndex,
+                          isSelected: selection.contains(line.id), selecting: selecting) {
+            if selecting { tap(line.id) } else { play(line) }
         }
     }
 
-    @ViewBuilder
-    private func chapterIndex(using proxy: ScrollViewProxy) -> some View {
-        if !sortedChapters.isEmpty || isGeneratingChapters {
-            Section {
-                if isGeneratingChapters && sortedChapters.isEmpty {
-                    Text("Generating chapters…")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                } else if chapterIndexExpanded {
-                    ForEach(Array(sortedChapters.enumerated()), id: \.offset) { index, chapter in
-                        let nextStart = index + 1 < sortedChapters.count
-                            ? sortedChapters[index + 1].start
-                            : episode.duration
-                        ChapterIndexRow(
-                            chapter: chapter,
-                            duration: max(0, nextStart - chapter.start),
-                            isCurrent: currentChapterIndex == index,
-                            onSelect: { scrollToChapter(chapter, using: proxy) },
-                            onPlay: { play(at: chapter.start) })
-                            .id(TranscriptScrollID.chapter(index))
+    private var selectionBar: some View {
+        HStack(spacing: 12) {
+            Text(selection.isEmpty ? "Select the lines of an ad or a quote"
+                                   : "\(selection.count) line\(selection.count == 1 ? "" : "s") selected")
+                .font(.footnote)
+                .foregroundStyle(Palette.secondary)
+                .lineLimit(1)
+            Spacer(minLength: 0)
+            if let quote {
+                ShareLink(item: quote.image,
+                          preview: SharePreview("Quote from \(episode.title)", image: quote.image)) {
+                    Image(systemName: "square.and.arrow.up")
+                        .font(.body.weight(.semibold))
+                        .frame(width: 36, height: 36)
+                }
+                .accessibilityLabel("Share quote")
+            }
+            Button("Mark as ad") { markSelection() }
+                .buttonStyle(.brandFilledSmall)
+                .disabled(selection.isEmpty)
+                .opacity(selection.isEmpty ? 0.5 : 1)
+        }
+        .padding(.leading, 18)
+        .padding(.trailing, 10)
+        .padding(.vertical, 8)
+        .glassEffect(.regular, in: .capsule)
+        .padding(.horizontal, 12)
+        .padding(.bottom, 6)
+    }
+
+    @ToolbarContentBuilder private var toolbar: some ToolbarContent {
+        if selecting {
+            ToolbarItem(placement: .confirmationAction) {
+                Button("Done") { selecting = false }
+            }
+        } else {
+            if !sortedChapters.isEmpty {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { showingChapters = true } label: {
+                        Image("GlyphChapterTicks").renderingMode(.template)
                     }
-                } else {
+                    .accessibilityLabel("Chapters")
+                }
+            }
+            ToolbarItem(placement: .topBarTrailing) {
+                Button("Select") { selecting = true }
+                    .disabled(document.isEmpty)
+            }
+        }
+    }
+
+    private var chapterSheet: some View {
+        NavigationStack {
+            List {
+                ForEach(Array(sortedChapters.enumerated()), id: \.offset) { index, chapter in
+                    let nextStart = index + 1 < sortedChapters.count
+                        ? sortedChapters[index + 1].start : episode.duration
                     Button {
-                        chapterIndexExpanded = true
+                        showingChapters = false
+                        if let line = document.lines.first(where: { $0.start >= chapter.start }) {
+                            scrollRequest = line.id
+                        }
                     } label: {
-                        Label("\(sortedChapters.count) chapters", systemImage: "list.number")
+                        HStack(alignment: .firstTextBaseline, spacing: 12) {
+                            Text(formatTime(chapter.start))
+                                .font(.meta(.caption))
+                                .foregroundStyle(Palette.secondary)
+                                .frame(minWidth: 48, alignment: .leading)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(chapter.title)
+                                    .font(.subheadline.weight(currentChapterIndex == index ? .semibold : .regular))
+                                    .foregroundStyle(Palette.text)
+                                Text(formatDurationShort(max(0, nextStart - chapter.start)))
+                                    .font(.meta(.caption2))
+                                    .foregroundStyle(Palette.secondary)
+                            }
+                            Spacer(minLength: 0)
+                            Button {
+                                showingChapters = false
+                                play(at: chapter.start)
+                            } label: {
+                                Image(systemName: "play.fill").font(.caption)
+                                    .frame(width: 32, height: 32)
+                            }
+                            .buttonStyle(.borderless)
+                            .accessibilityLabel("Play \(chapter.title)")
+                        }
                     }
                     .buttonStyle(.plain)
                 }
-            } header: {
-                HStack {
-                    Text("Chapters")
-                    Spacer()
-                    if !sortedChapters.isEmpty {
-                        Button(chapterIndexExpanded ? "Collapse" : "Expand") {
-                            chapterIndexExpanded.toggle()
-                        }
-                        .font(.caption)
-                        .buttonStyle(.plain)
-                    }
+            }
+            .navigationTitle("Chapters")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { showingChapters = false }
                 }
             }
         }
+        .tint(Palette.tint)
+        .presentationDetents([.medium, .large])
     }
 
-    private var matchingLines: [TranscriptLineItem] {
-        document.lines.compactMap { line in
-            guard line.text.localizedStandardContains(query) else { return nil }
-            return TranscriptLineItem(line: line)
-        }
+    // MARK: Structure
+
+    private var matchingLines: [TranscriptDocument.Line] {
+        document.lines.filter { $0.text.localizedStandardContains(query) }
     }
 
-    private func rebuildChapterSections() {
-        guard !sortedChapters.isEmpty else {
-            chapterSections = [TranscriptSection(
-                id: 0, chapter: nil,
-                lines: document.lines.map(TranscriptLineItem.init))]
-            return
-        }
+    private func refreshChapters() {
+        sortedChapters = episode.chapters.sorted { $0.start < $1.start }
+        rebuild()
+    }
 
-        var buckets = Array(
-            repeating: [TranscriptLineItem](),
-            count: sortedChapters.count + 1)
+    /// Chapters bucket the lines; outside selection, consecutive ad lines
+    /// collapse into one band.
+    private func rebuild() {
+        sortedSegments = episode.adSegments.sorted { $0.start < $1.start }
+        var buckets = Array(repeating: [TranscriptDocument.Line](),
+                            count: sortedChapters.count + 1)
         var chapterIndex = -1
         for line in document.lines {
             while chapterIndex + 1 < sortedChapters.count,
                   sortedChapters[chapterIndex + 1].start <= line.start {
                 chapterIndex += 1
             }
-            buckets[chapterIndex + 1].append(TranscriptLineItem(line: line))
+            buckets[chapterIndex + 1].append(line)
         }
-
-        var sections: [TranscriptSection] = []
-        if !buckets[0].isEmpty {
-            sections.append(TranscriptSection(id: 0, chapter: nil, lines: buckets[0]))
+        var built: [TranscriptSection] = []
+        var bands: [Int: Int] = [:]
+        for (index, bucket) in buckets.enumerated() where !bucket.isEmpty {
+            var rows: [TranscriptRow] = []
+            var pending: [TranscriptDocument.Line] = []
+            func flush() {
+                guard !pending.isEmpty else { return }
+                let band = AdBand(lines: pending)
+                for line in pending { bands[line.id] = band.id }
+                rows.append(.band(band))
+                pending = []
+            }
+            for line in bucket {
+                if line.isAd && !selecting {
+                    pending.append(line)
+                } else {
+                    flush()
+                    rows.append(.line(line))
+                }
+            }
+            flush()
+            built.append(TranscriptSection(
+                id: index, chapter: index == 0 ? nil : sortedChapters[index - 1], rows: rows))
         }
-        for (index, chapter) in sortedChapters.enumerated()
-        where !buckets[index + 1].isEmpty {
-            sections.append(TranscriptSection(id: index + 1,
-                                              chapter: chapter,
-                                              lines: buckets[index + 1]))
-        }
-        chapterSections = sections
+        sections = built
+        bandForLine = bands
     }
 
     private var currentChapterIndex: Int? {
         guard let currentLineIndex,
-              document.lines.indices.contains(currentLineIndex) else {
-            return nil
-        }
-        let time = document.lines[currentLineIndex].start
-        var lower = 0
-        var upper = sortedChapters.count
-        while lower < upper {
-            let middle = (lower + upper) / 2
-            if sortedChapters[middle].start <= time {
-                lower = middle + 1
-            } else {
-                upper = middle
-            }
-        }
-        return lower > 0 ? lower - 1 : nil
+              document.lines.indices.contains(currentLineIndex),
+              document.lines[currentLineIndex].start >= (sortedChapters.first?.start ?? 0)
+        else { return nil }
+        return ChapterNavigation.index(
+            at: document.lines[currentLineIndex].start,
+            starts: sortedChapters.map(\.start))
     }
 
-    private func lineRow(_ item: TranscriptLineItem) -> some View {
-        TranscriptLineRow(line: item.line, isCurrent: item.line.id == currentLineIndex) {
-            play(item.line)
-        }
-    }
-
-    private func refreshChapters() {
-        sortedChapters = episode.chapters.sorted { $0.start < $1.start }
-        rebuildChapterSections()
-        if sortedChapters.count > 12,
-           UserDefaults.standard.object(
-            forKey: AppDefaults.transcriptChapterIndexExpandedKey) == nil {
-            chapterIndexExpanded = false
-        }
-    }
+    // MARK: Playhead and scrolling
 
     private func updateCurrentLine(at time: Double? = nil) {
         let next = TranscriptScrollBehavior.currentLine(
@@ -278,7 +371,7 @@ struct TranscriptView: View {
 
     private var shouldShowJumpToNow: Bool {
         !searching && TranscriptScrollBehavior.shouldShowJump(
-            currentLine: currentLineIndex,
+            currentLine: currentLineIndex.map { bandForLine[$0] ?? $0 },
             visibleLines: visibleLineIndices,
             episodeGUID: episode.episodeID,
             playingGUID: player.current?.episodeID)
@@ -286,13 +379,13 @@ struct TranscriptView: View {
 
     @ViewBuilder
     private func jumpButton(using proxy: ScrollViewProxy) -> some View {
-        if shouldShowJumpToNow {
-            Button("Jump to now", systemImage: "location.fill") {
-                jumpToNow(using: proxy)
+        if shouldShowJumpToNow && !selecting {
+            Button {
+                if let currentLineIndex { scrollToLine(currentLineIndex, using: proxy) }
+            } label: {
+                Label("Now", systemImage: "location.fill")
             }
-            .font(.caption.weight(.semibold))
-            .buttonStyle(.borderedProminent)
-            .buttonBorderShape(.capsule)
+            .buttonStyle(.brandFilledSmall)
             .padding(.trailing, 16)
             .padding(.bottom, 12)
         }
@@ -308,33 +401,18 @@ struct TranscriptView: View {
         scrollToLine(index, using: proxy)
     }
 
-    private func jumpToNow(using proxy: ScrollViewProxy) {
-        guard let currentLineIndex else { return }
-        scrollToLine(currentLineIndex, using: proxy)
-    }
-
-    private func scrollToChapter(_ chapter: Chapter, using proxy: ScrollViewProxy) {
-        guard let index = document.lines.first(where: { $0.start >= chapter.start })?.id else {
-            return
-        }
-        // The index row itself is intentionally a scroll-only affordance.
-        scrollToLine(index, using: proxy)
-    }
-
-    private func scrollToLine(_ index: Int, using proxy: ScrollViewProxy? = nil) {
+    /// A line inside a collapsed band scrolls to the band.
+    private func scrollToLine(_ index: Int, using proxy: ScrollViewProxy) {
+        let target = bandForLine[index] ?? index
         var transaction = Transaction()
         transaction.animation = nil
         withTransaction(transaction) {
-            proxy?.scrollTo(TranscriptScrollID.line(index), anchor: .center)
+            proxy.scrollTo(TranscriptScrollID.line(target), anchor: .center)
         }
     }
 
     private func play(_ line: TranscriptDocument.Line) {
-        if player.current?.episodeID != episode.episodeID {
-            guard player.load(episode, autoplay: false) else { return }
-        }
-        player.seek(to: line.start)
-        player.play()
+        play(at: line.start)
     }
 
     private func play(at seconds: Double) {
@@ -344,11 +422,96 @@ struct TranscriptView: View {
         player.seek(to: seconds)
         player.play()
     }
+
+    // MARK: Marking and sharing
+
+    private func tap(_ index: Int) {
+        if selection.contains(index) {
+            selection.remove(index)
+        } else if let low = selection.min(), let high = selection.max() {
+            // Extend the range so two taps select everything between them.
+            let lower = min(low, index), upper = max(high, index)
+            selection = Set(lower...upper)
+        } else {
+            selection = [index]
+        }
+    }
+
+    private func markSelection() {
+        guard let low = selection.min(), let high = selection.max(),
+              low < document.lines.count, high < document.lines.count else { return }
+        let start = document.lines[low].start
+        let end = document.lines[high].end
+
+        let annotation = Annotation(start: start, end: end, kind: "missed_ad")
+        annotation.episode = episode
+        context.insert(annotation)
+
+        let segment = AdSegment(start: start, end: end, evidence: ["user annotation"],
+                                source: .user)
+        segment.episode = episode
+        context.insert(segment)
+
+        if Persistence.save(context, operation: "Save ad annotation", pipeline: pipeline) {
+            DiagnosticTraining.capture(episode: episode, subject: annotation.diagnosticID,
+                action: "create", start: start, end: end, review: "missed_ad")
+        }
+        player.refreshSegments()
+        NotificationCenter.default.post(
+            name: .listenArcEpisodeSegmentsDidChange, object: episode.episodeID)
+        selection = []
+    }
+
+    /// "Not an ad" on a band rejects every detection under it.
+    private func reject(_ band: AdBand) {
+        for segment in sortedSegments where segment.override != .notAnAd
+            && segment.end > band.start && segment.start < band.end {
+            toggle(segment)
+        }
+    }
+
+    private func toggle(_ segment: AdSegment) {
+        if segment.override == .notAnAd {
+            segment.override = .none
+        } else {
+            segment.override = .notAnAd
+            let annotation = Annotation(start: segment.start, end: segment.end,
+                                        kind: "not_an_ad")
+            annotation.episode = episode
+            context.insert(annotation)
+        }
+        if Persistence.save(context, operation: "Save not-an-ad annotation", pipeline: pipeline) {
+            DiagnosticTraining.capture(episode: episode, subject: segment.diagnosticID,
+                action: segment.override == .none ? "revert" : "reject",
+                start: segment.start, end: segment.end,
+                review: segment.override == .none ? "untouched" : "not_an_ad")
+        }
+        player.refreshSegments()
+        NotificationCenter.default.post(
+            name: .listenArcEpisodeSegmentsDidChange, object: episode.episodeID)
+    }
+
+    private func renderQuote() {
+        guard let low = selection.min(), let high = selection.max(),
+              high < document.lines.count else {
+            quote = nil
+            return
+        }
+        let text = document.lines[low...high].map(\.text).joined(separator: " ")
+        let card = QuoteCard(quote: String(text.prefix(420)),
+                             show: episode.podcast?.title ?? "",
+                             episode: episode.title,
+                             timestamp: document.lines[low].timestamp)
+        let renderer = ImageRenderer(content: card)
+        renderer.scale = 2
+        quote = renderer.uiImage.map { QuoteImage(image: Image(uiImage: $0)) }
+    }
 }
+
+// MARK: - Rows
 
 private enum TranscriptScrollID: Hashable {
     case line(Int)
-    case chapter(Int)
 
     var lineIndex: Int? {
         if case .line(let index) = self { return index }
@@ -356,51 +519,58 @@ private enum TranscriptScrollID: Hashable {
     }
 }
 
-private struct TranscriptLineItem: Identifiable {
-    let line: TranscriptDocument.Line
-    var id: Int { line.id }
+private struct AdBand: Identifiable, Equatable {
+    let lines: [TranscriptDocument.Line]
+    var id: Int { lines[0].id }
+    var start: Double { lines[0].start }
+    var end: Double { lines[lines.count - 1].end }
+}
+
+private enum TranscriptRow: Identifiable {
+    case line(TranscriptDocument.Line)
+    case band(AdBand)
+
+    var id: Int {
+        switch self {
+        case .line(let line): line.id
+        case .band(let band): band.id
+        }
+    }
 }
 
 private struct TranscriptSection: Identifiable {
     let id: Int
     let chapter: Chapter?
-    let lines: [TranscriptLineItem]
+    let rows: [TranscriptRow]
 }
 
-private struct ChapterIndexRow: View {
+private struct QuoteImage {
+    let image: Image
+}
+
+private struct ChapterHeading: View {
     let chapter: Chapter
-    let duration: Double
-    let isCurrent: Bool
-    let onSelect: () -> Void
-    let onPlay: () -> Void
+    let play: () -> Void
 
     var body: some View {
-        HStack(spacing: 10) {
-            Button(action: onSelect) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(chapter.title)
-                        .font(.subheadline.weight(isCurrent ? .semibold : .regular))
-                        .lineLimit(2)
-                    Text("\(formatTime(chapter.start)) · \(formatDurationShort(duration))")
-                        .font(.caption2.monospacedDigit())
-                        .foregroundStyle(.secondary)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .buttonStyle(.plain)
-            if isCurrent {
-                Image(systemName: "waveform")
-                    .font(.caption)
-                    .foregroundStyle(.tint)
-            }
-            Button(action: onPlay) {
-                Image(systemName: "play.fill")
-                    .font(.caption)
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Text(formatTime(chapter.start))
+                .font(.meta(.caption))
+                .foregroundStyle(Palette.secondary)
+            Text(chapter.title)
+                .font(.brandTitle(19, relativeTo: .headline))
+                .foregroundStyle(Palette.text)
+                .lineLimit(2)
+            Spacer(minLength: 0)
+            Button(action: play) {
+                Image(systemName: "play.fill").font(.caption)
                     .frame(width: 30, height: 30)
             }
             .buttonStyle(.borderless)
             .accessibilityLabel("Play \(chapter.title)")
         }
+        .padding(.vertical, 4)
+        .textCase(nil)
     }
 }
 
@@ -408,39 +578,187 @@ struct TranscriptLineRow: View {
     let line: TranscriptDocument.Line
     let isCurrent: Bool
     var isSelected = false
+    var selecting = false
     let action: () -> Void
-    @ScaledMetric(relativeTo: .caption2) private var timestampWidth = 44
-
-    private var background: Color {
-        if isSelected { return Color.accentColor.opacity(0.18) }
-        if isCurrent { return Color.accentColor.opacity(0.08) }
-        if line.isAd { return Color.orange.opacity(0.08) }
-        return .clear
-    }
+    @ScaledMetric(relativeTo: .caption2) private var timestampWidth = 46
 
     var body: some View {
         Button(action: action) {
-            HStack(alignment: .top, spacing: 8) {
-                Image(systemName: "waveform")
-                    .font(.caption)
-                    .foregroundStyle(.tint)
-                    .frame(width: 16, alignment: .center)
-                    .opacity(isCurrent ? 1 : 0)
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                if selecting {
+                    Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                        .foregroundStyle(isSelected ? Palette.tint : Palette.hatch)
+                }
                 Text(line.timestamp)
-                    .font(.caption2.monospacedDigit())
-                    .foregroundStyle(.tertiary)
+                    .font(.meta(.caption2))
+                    .foregroundStyle(Palette.secondary)
                     .frame(width: timestampWidth, alignment: .leading)
                 Text(line.text)
-                    .font(.callout)
-                    .foregroundStyle(line.isAd ? AnyShapeStyle(.secondary)
-                                                : AnyShapeStyle(.primary))
+                    .font(.reading(17))
+                    .foregroundStyle(isCurrent ? Palette.onHighlight
+                                     : (line.isAd ? Palette.secondary : Palette.text))
+                    .padding(.horizontal, isCurrent ? 4 : 0)
+                    .background {
+                        if isCurrent {
+                            RoundedRectangle(cornerRadius: 4).fill(Palette.highlighterWash)
+                        }
+                    }
                     .multilineTextAlignment(.leading)
                 Spacer(minLength: 0)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.vertical, 2)
+            .padding(.vertical, 3)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .listRowBackground(background)
+        .listRowBackground(rowBackground)
+        .listRowSeparator(.hidden)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .accessibilityHint(selecting ? "Selects this line" : "Plays from this line")
+    }
+
+    @ViewBuilder private var rowBackground: some View {
+        if isSelected {
+            Palette.tint.opacity(0.14)
+        } else if line.isAd && selecting {
+            Hatch(color: Palette.hatch.opacity(0.35), spacing: 10, lineWidth: 3)
+        } else {
+            Color.clear
+        }
+    }
+}
+
+/// An ad, collapsed: "Ad · 1:32 · skipped", with its lines behind a tap.
+private struct AdBandRow: View {
+    let band: AdBand
+    let expanded: Bool
+    let skipping: Bool
+    let onToggle: () -> Void
+    let onNotAnAd: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                Image("GlyphArcSkip").renderingMode(.template)
+                    .foregroundStyle(Palette.secondary)
+                    .accessibilityHidden(true)
+                Text("Ad")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Palette.text)
+                Text("\(formatTime(band.end - band.start)) · \(skipping ? "skipped" : "not skipped")")
+                    .font(.meta(.caption))
+                    .foregroundStyle(Palette.secondary)
+                Spacer(minLength: 0)
+                Button("Not an ad", action: onNotAnAd)
+                    .font(.footnote.weight(.semibold))
+                    .buttonStyle(.borderless)
+            }
+            if expanded {
+                ForEach(band.lines) { line in
+                    Text(line.text)
+                        .font(.reading(15))
+                        .foregroundStyle(Palette.secondary)
+                }
+            }
+        }
+        .padding(12)
+        .background {
+            ZStack {
+                Palette.surface
+                Hatch(color: Palette.hatch.opacity(0.3), spacing: 10, lineWidth: 3)
+            }
+            .clipShape(RoundedRectangle(cornerRadius: Metrics.bandRadius, style: .continuous))
+        }
+        .overlay(RoundedRectangle(cornerRadius: Metrics.bandRadius, style: .continuous)
+            .strokeBorder(Palette.rule))
+        .contentShape(Rectangle())
+        .onTapGesture(perform: onToggle)
+        .listRowBackground(Color.clear)
+        .listRowSeparator(.hidden)
+        .accessibilityElement(children: .contain)
+        .accessibilityHint(expanded ? "Hides the ad's lines" : "Shows the ad's lines")
+    }
+}
+
+/// One detection in "Ads we found", with Not an ad or Restore.
+private struct DetectedAdRow: View {
+    let segment: AdSegment
+    let onToggle: () -> Void
+
+    private var rejected: Bool { segment.override == .notAnAd }
+
+    private var detail: String {
+        if rejected { return "Marked not an ad" }
+        switch segment.source {
+        case .model: return "\(formatTime(segment.duration)) · found by the model"
+        case .user: return "\(formatTime(segment.duration)) · marked by you"
+        default: return "\(formatTime(segment.duration)) · found in the transcript"
+        }
+    }
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Hatch(color: rejected ? Palette.hatch.opacity(0.4) : Palette.secondary.opacity(0.7),
+                  spacing: 5, lineWidth: 2)
+                .frame(width: 28, height: 18)
+                .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+            VStack(alignment: .leading, spacing: 2) {
+                Text("\(formatTime(segment.start)) – \(formatTime(segment.end))")
+                    .font(.meta(.subheadline))
+                    .foregroundStyle(rejected ? Palette.secondary : Palette.text)
+                Text(detail)
+                    .font(.caption)
+                    .foregroundStyle(Palette.secondary)
+            }
+            Spacer(minLength: 0)
+            Button(rejected ? "Restore" : "Not an ad", action: onToggle)
+                .font(.footnote.weight(.semibold))
+                .buttonStyle(.bordered)
+                .buttonBorderShape(.capsule)
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// A shareable quote: the lines in Literata on ink, with the show, episode,
+/// timestamp, and mark. Rendered at 1080 px wide.
+struct QuoteCard: View {
+    let quote: String
+    let show: String
+    let episode: String
+    let timestamp: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 26) {
+            ArcMark(line: .white.opacity(0.85), hatch: .white.opacity(0.45),
+                    arc: Palette.highlighter)
+                .frame(width: 64)
+            Text("\u{201C}\(quote)\u{201D}")
+                .font(.custom(BrandFont.title, size: 30))
+                .foregroundStyle(.white)
+                .lineSpacing(5)
+                .fixedSize(horizontal: false, vertical: true)
+            VStack(alignment: .leading, spacing: 5) {
+                Text(show.uppercased())
+                    .font(.system(size: 12, weight: .semibold))
+                    .tracking(1.2)
+                    .foregroundStyle(.white.opacity(0.65))
+                Text(episode)
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(.white)
+                Text(timestamp)
+                    .font(.system(size: 14, weight: .medium, design: .monospaced))
+                    .foregroundStyle(Palette.highlighter)
+            }
+            HStack {
+                Spacer()
+                Text("ListenArc")
+                    .font(.custom(BrandFont.display, size: 18))
+                    .foregroundStyle(.white.opacity(0.7))
+            }
+        }
+        .padding(44)
+        .frame(width: 540, alignment: .leading)
+        .background(Color(red: 0x1B / 255, green: 0x1F / 255, blue: 0x4B / 255))
     }
 }

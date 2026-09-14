@@ -291,6 +291,19 @@ func runPass(_ pass: String) async {
                                    snapshotCount: r.snapshots, outputChars: r.outputChars,
                                    promptChars: promptBody.count, ok: true, error: nil, errorKind: nil,
                                    ads: [], chapters: chapterList(from: r.value, chunk: chunk)))
+            case "chapters-text":
+                // Generator version 2, as the app ships it: structured first,
+                // a restrained plain-text retry only for a refused chunk.
+                let started = Date()
+                let shipped = try await shippingChapters(
+                    chunk: chunk, prompt: promptBody, segments: segments)
+                if shipped.recovered { log("  chapters-text chunk \(chunk.id) recovered from guardrail") }
+                record(ChunkResult(chunkId: chunk.id, pass: pass,
+                                   seconds: Date().timeIntervalSince(started),
+                                   ttftSec: nil, decodeSec: nil, snapshotCount: 1,
+                                   outputChars: 0, promptChars: promptBody.count,
+                                   ok: true, error: nil, errorKind: nil,
+                                   ads: [], chapters: shipped.chapters))
             default:
                 let sess = LanguageModelSession(model: model, instructions: PromptRender.combinedInstructions)
                 let r = try await timedGenerate(session: sess, prompt: promptBody,
@@ -322,6 +335,7 @@ var passes: [String] = []
 switch mode {
 case "ads": passes = ["ads"]
 case "chapters": passes = ["chapters"]
+case "chapters-text": passes = ["chapters-text"]
 case "separate": passes = ["ads", "chapters"]
 case "combined": passes = ["combined"]
 default: passes = ["ads", "chapters", "combined"]
@@ -376,6 +390,19 @@ for p in Set(results.map(\.pass)).sorted() {
                                   errorKinds: kinds,
                                   ads: ads, chapters: chs,
                                   adSecondsTotal: ads.reduce(0) { $0 + ($1.endSec - $1.startSec) }))
+}
+
+// The app post-processes chapters further before saving them. Report that
+// output too, from the same chunk results, so a score reflects what ships.
+for output in passOutputs where output.pass == "chapters" || output.pass == "chapters-text" {
+    let raw = results.filter { $0.pass == output.pass }.flatMap(\.chapters)
+    passOutputs.append(PassOutput(
+        pass: output.pass + "+app", chunkCount: output.chunkCount, okChunks: output.okChunks,
+        failedChunks: output.failedChunks, modelSeconds: output.modelSeconds,
+        meanChunkSec: output.meanChunkSec, meanTTFTSec: output.meanTTFTSec,
+        meanDecodeSec: output.meanDecodeSec, meanOutputChars: output.meanOutputChars,
+        decodeCharsPerSec: output.decodeCharsPerSec, errorKinds: output.errorKinds,
+        ads: [], chapters: AppChapterReducer.reduce(raw), adSecondsTotal: 0))
 }
 
 struct AnalysisOut: Codable {

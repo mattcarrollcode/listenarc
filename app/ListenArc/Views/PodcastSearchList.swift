@@ -31,7 +31,13 @@ struct PodcastSearchList: View {
     var body: some View {
         List {
             if showingTop {
-                if !top.isEmpty { Section("Popular") { rows } }
+                if !top.isEmpty {
+                    Section {
+                        rows
+                    } header: {
+                        Text("Popular").eyebrow().textCase(nil)
+                    }
+                }
             } else if !shown.isEmpty {
                 rows
             } else if hasSearched && !busy {
@@ -40,6 +46,7 @@ struct PodcastSearchList: View {
             }
         }
         .listStyle(.plain)
+        .scrollContentBackground(.hidden)
         .onChange(of: query) { _, newValue in scheduleSearch(newValue) }
         .onSubmit(of: .search) { runNow() }
         .overlay {
@@ -71,26 +78,33 @@ struct PodcastSearchList: View {
     private var rows: some View {
         ForEach(shown) { result in
             HStack(spacing: 12) {
-                Artwork(url: result.artworkURL, size: 56)
+                Artwork(url: result.artworkURL, size: 56, corner: 12)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(result.title).font(.subheadline.weight(.medium)).lineLimit(2)
-                    Text(result.author).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    Text(result.title)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Palette.text)
+                        .lineLimit(2)
+                    Text(result.author)
+                        .font(.caption)
+                        .foregroundStyle(Palette.secondary)
+                        .lineLimit(1)
                 }
                 Spacer(minLength: 8)
                 if subscribed.contains(result.feedURL) {
-                    Image(systemName: "checkmark.circle.fill")
-                        .foregroundStyle(.green)
-                        .accessibilityLabel("Subscribed")
+                    Label("Following", systemImage: "checkmark")
+                        .labelStyle(.titleAndIcon)
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(Palette.secondary)
                 } else if adding == result.feedURL {
                     ProgressView().controlSize(.small)
                 } else {
-                    Button("Add") { Task { await subscribe(result) } }
-                        .buttonStyle(.bordered)
-                        .buttonBorderShape(.capsule)
-                        .controlSize(.small)
+                    Button("Follow") { Task { await subscribe(result) } }
+                        .buttonStyle(.brandFilledSmall)
+                        .accessibilityLabel("Follow \(result.title)")
                 }
             }
-            .padding(.vertical, 2)
+            .padding(.vertical, 4)
+            .listRowBackground(Color.clear)
         }
     }
 

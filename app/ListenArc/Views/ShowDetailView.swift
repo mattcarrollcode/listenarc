@@ -1,205 +1,178 @@
-import SwiftUI
 import SwiftData
-
-private struct EpisodeAdSummary {
-    let count: Int
-    let duration: Double
-}
+import SwiftUI
 
 struct ShowDetailView: View {
     let podcast: Podcast
     @Environment(\.modelContext) private var context
+    @Environment(\.dismiss) private var dismiss
     @Environment(Pipeline.self) private var pipeline
     @Environment(PlayerService.self) private var player
     @Environment(AppModel.self) private var app
     @State private var sortedEpisodes: [Episode] = []
-    @State private var adSummaries: [String: EpisodeAdSummary] = [:]
+    @State private var confirmingUnsubscribe = false
+    @State private var showingSettings = false
 
     var body: some View {
+        // The view can render once more between deletion and dismissal. A
+        // deleted model's attributes must not be read.
+        if podcast.isDeleted || podcast.modelContext == nil {
+            Color.clear
+        } else {
+            content
+        }
+    }
+
+    private var content: some View {
         List {
             Section {
-                HStack(alignment: .top, spacing: 14) {
-                    Artwork(url: podcast.artworkURL, size: 96, corner: 12)
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(podcast.title).font(.headline).lineLimit(3)
-                        Text(podcast.author).font(.subheadline).foregroundStyle(.secondary)
-                        Text("\(sortedEpisodes.count) episodes")
-                            .font(.caption).foregroundStyle(.tertiary)
-                    }
-                    Spacer(minLength: 0)
+                ShowHeader(podcast: podcast, episodeCount: sortedEpisodes.count) {
+                    showingSettings = true
                 }
+                .listRowBackground(Color.clear)
                 .listRowSeparator(.hidden)
-                if !podcast.summary.isEmpty {
-                    Text(podcast.summary)
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(4)
-                        .listRowSeparator(.hidden)
-                }
+                .listRowInsets(EdgeInsets(top: 8, leading: 20, bottom: 16, trailing: 20))
             }
 
-            Section("Episodes") {
+            Section {
                 ForEach(sortedEpisodes) { episode in
-                    EpisodeRow(episode: episode, adSummary: adSummaries[episode.episodeID])
+                    NavigationLink(value: episode) {
+                        EpisodeRow(episode: episode, showsShow: false, artworkSize: 44)
+                    }
+                    .listRowBackground(Color.clear)
+                    .swipeActions(edge: .leading) {
+                        Button {
+                            EpisodeAutomation.toggleQueue(episode, context: context, app: app,
+                                                          pipeline: pipeline)
+                        } label: {
+                            if episode.addedToQueueAt == nil {
+                                Label("Up Next", systemImage: "text.append")
+                            } else {
+                                Label("Remove", systemImage: "minus.circle")
+                            }
+                        }
+                        .tint(episode.addedToQueueAt == nil ? Palette.tint : Palette.secondary)
+                    }
+                    .contextMenu { EpisodeContextMenu(episode: episode) }
                 }
+            } header: {
+                Text("Episodes").eyebrow().textCase(nil)
             }
         }
         .listStyle(.plain)
+        .scrollContentBackground(.hidden)
+        .background(Palette.ground)
         .navigationTitle(podcast.title)
         .navigationBarTitleDisplayMode(.inline)
         .navigationDestination(for: Episode.self) { EpisodeDetailView(episode: $0) }
         .task { refreshEpisodes() }
         .onChange(of: podcast.episodes.count) { _, _ in refreshEpisodes() }
-        .onReceive(NotificationCenter.default.publisher(
-            for: .listenArcEpisodeSegmentsDidChange)) { note in
-                guard let guid = note.object as? String else { return }
-                refreshAdSummary(for: guid)
-            }
         .toolbar {
-            Menu {
-                Button(role: .destructive) {
-                    for episode in podcast.episodes {
-                        DiagnosticRecorder.shared.eraseTraining(episode: episode.episodeID)
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu {
+                    Button { showingSettings = true } label: {
+                        Label("Show settings", systemImage: "slider.horizontal.3")
                     }
-                    Diagnostics.emit("library.delete_show", fields: ["episodes": "\(podcast.episodes.count)"])
-                    context.delete(podcast)
-                    Persistence.save(context, operation: "Unsubscribe podcast", pipeline: pipeline)
-                } label: { Label("Unsubscribe", systemImage: "trash") }
-            } label: { Image(systemName: "ellipsis.circle") }
-            .accessibilityLabel("Podcast actions")
+                    Button(role: .destructive) {
+                        confirmingUnsubscribe = true
+                    } label: {
+                        Label("Unfollow", systemImage: "minus.circle")
+                    }
+                } label: {
+                    Image(systemName: "ellipsis")
+                }
+                .accessibilityLabel("Show actions")
+            }
         }
+        .sheet(isPresented: $showingSettings) {
+            NavigationStack {
+                PodcastSettingsView(podcast: podcast)
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("Done") { showingSettings = false }
+                        }
+                    }
+            }
+            .environment(app)
+            .environment(pipeline)
+            .tint(Palette.tint)
+        }
+        .confirmationDialog(
+            "Unfollow \(podcast.title)?",
+            isPresented: $confirmingUnsubscribe,
+            titleVisibility: .visible
+        ) {
+            Button("Unfollow", role: .destructive) { unsubscribe() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Its downloaded audio, transcripts, and your ad corrections for its episodes are deleted.")
+        }
+    }
+
+    private func unsubscribe() {
+        let target = podcast
+        sortedEpisodes = []
+        dismiss()
+        // Failures are reported through the pipeline's notice by the required
+        // save.
+        try? EpisodeRepository(context: context, pipeline: pipeline)
+            .unsubscribe(target, player: player)
     }
 
     private func refreshEpisodes() {
         sortedEpisodes = podcast.episodes.sorted { $0.pubDate > $1.pubDate }
-        adSummaries = Dictionary(uniqueKeysWithValues: sortedEpisodes.map { episode in
-            let ads = episode.activeAdSegments
-            return (episode.episodeID, EpisodeAdSummary(
-                count: ads.count, duration: ads.reduce(0) { $0 + $1.duration }))
-        })
-    }
-
-    private func refreshAdSummary(for episodeID: String) {
-        guard let episode = sortedEpisodes.first(
-            where: { $0.episodeID == episodeID }) else {
-            return
-        }
-        let ads = episode.activeAdSegments
-        adSummaries[episodeID] = EpisodeAdSummary(
-            count: ads.count, duration: ads.reduce(0) { $0 + $1.duration })
     }
 }
 
-private struct EpisodeRow: View {
-    let episode: Episode
-    let adSummary: EpisodeAdSummary?
-    @Environment(Pipeline.self) private var pipeline
-    @Environment(PlayerService.self) private var player
-    @Environment(AppModel.self) private var app
-    @Environment(\.modelContext) private var context
+private struct ShowHeader: View {
+    let podcast: Podcast
+    let episodeCount: Int
+    let openSettings: () -> Void
 
-    private var live: EpisodeProgress? { pipeline.progress(for: episode.episodeID) }
-    private var isQueued: Bool { episode.addedToQueueAt != nil }
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            NavigationLink(value: episode) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(episode.pubDate, format: .dateTime.month().day())
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                    Text(episode.title).font(.subheadline.weight(.medium)).lineLimit(2)
-                    if !episode.subtitle.isEmpty {
-                        Text(episode.subtitle).font(.caption)
-                            .foregroundStyle(.secondary).lineLimit(2)
+        VStack(alignment: .leading, spacing: 14) {
+            let layout = typeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 14))
+                : AnyLayout(HStackLayout(alignment: .top, spacing: 16))
+            layout {
+                Artwork(url: podcast.artworkURL, size: 120, corner: 18)
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(podcast.title)
+                        .font(.brandTitle(24))
+                        .foregroundStyle(Palette.text)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if !podcast.author.isEmpty {
+                        Text(podcast.author)
+                            .font(.subheadline)
+                            .foregroundStyle(Palette.secondary)
                     }
+                    Text(settingsSummary)
+                        .font(.meta(.caption))
+                        .foregroundStyle(Palette.secondary)
                 }
             }
-
-            HStack(spacing: 10) {
-                Button {
-                    if player.load(episode) { app.showingPlayer = true }
-                } label: {
-                    Label(formatDurationShort(episode.duration).isEmpty
-                          ? "Play" : formatDurationShort(episode.duration),
-                          systemImage: "play.circle.fill")
-                        .font(.caption.weight(.medium))
-                }
-                .buttonStyle(.bordered)
-                .buttonBorderShape(.capsule)
-                .controlSize(.small)
-
-                // Queueing must not require the episode to be processed first:
-                // adding to the queue is how you say "do this one next".
-                Button {
-                    toggleQueue()
-                } label: {
-                    Label(isQueued ? "Queued" : "Queue",
-                          systemImage: isQueued ? "checkmark" : "text.append")
-                        .font(.caption.weight(.medium))
-                }
-                .buttonStyle(.bordered)
-                .buttonBorderShape(.capsule)
-                .controlSize(.small)
-                .tint(isQueued ? .green : .secondary)
-
-                adStatus
-                Spacer(minLength: 0)
+            if !podcast.summary.isEmpty {
+                Text(podcast.summary)
+                    .font(.reading(15))
+                    .foregroundStyle(Palette.secondary)
+                    .lineLimit(4)
             }
-            .padding(.leading, 2)
-
-            statusArea
-        }
-        .padding(.vertical, 4)
-        .swipeActions(edge: .leading) {
-            Button { toggleQueue() } label: {
-                Label(isQueued ? "Remove" : "Queue",
-                      systemImage: isQueued ? "minus.circle" : "text.append")
+            Button(action: openSettings) {
+                Label("Show settings", systemImage: "slider.horizontal.3")
+                    .font(.subheadline.weight(.semibold))
             }
-            .tint(isQueued ? .gray : .accentColor)
+            .buttonStyle(.glass)
         }
     }
 
-    @ViewBuilder private var statusArea: some View {
-        if let live, !live.value.isComplete {
-            PipelineInlineStatus(progress: live.value)
-        } else if episode.processing != .ready {
-            // Not started: show what it will cost before committing to it.
-            let forecast = Pipeline.forecast(for: episode)
-            HStack(spacing: 6) {
-                Image(systemName: "clock").font(.caption2)
-                if let total = Estimates.format(forecast.totalETA) {
-                    Text("about \(total) to prepare")
-                } else {
-                    Text("Not prepared")
-                }
-                PrepareEpisodeButton(episode: episode) {
-                    Text("Prepare")
-                }
-                        .font(.caption2.weight(.semibold))
-                        .buttonStyle(.plain)
-                        .foregroundStyle(.tint)
-            }
-            .font(.caption2)
-            .foregroundStyle(.secondary)
+    /// "240 episodes · new ones join Up Next · latest 3 prepared".
+    private var settingsSummary: String {
+        var parts = ["\(episodeCount) episode\(episodeCount == 1 ? "" : "s")"]
+        if podcast.queuesNewEpisodes { parts.append("new ones join Up Next") }
+        if podcast.preparesLatestCount > 0 {
+            parts.append("latest \(podcast.preparesLatestCount) prepared")
         }
-    }
-
-    @ViewBuilder private var adStatus: some View {
-        if let adSummary, adSummary.count > 0 {
-            Label("\(adSummary.count) ad\(adSummary.count == 1 ? "" : "s") · \(formatTime(adSummary.duration))",
-                  systemImage: "scissors")
-                .font(.caption2.weight(.medium))
-                .foregroundStyle(.green)
-        } else if episode.processing == .ready {
-            Label("No ads found", systemImage: "checkmark.circle")
-                .font(.caption2)
-                .foregroundStyle(.secondary)
-        }
-    }
-
-    private func toggleQueue() {
-        EpisodeAutomation.toggleQueue(
-            episode, context: context, app: app, pipeline: pipeline)
+        return parts.joined(separator: " · ")
     }
 }

@@ -154,9 +154,30 @@ final class BackgroundDownloader: NSObject, URLSessionDownloadDelegate, @uncheck
 
     static func fileName(for guid: String, url: URL) -> String {
         let ext = url.pathExtension.isEmpty ? "mp3" : url.pathExtension
-        let digest = SHA256.hash(data: Data(guid.utf8))
-        let identifier = digest.map { String(format: "%02x", $0) }.joined()
-        return "\(identifier).\(ext)"
+        return "\(fileStem(for: guid)).\(ext)"
+    }
+
+    /// The extension-free part of `fileName(for:url:)`. Enough to recognise a
+    /// transfer's file without knowing the enclosure URL.
+    static func fileStem(for guid: String) -> String {
+        SHA256.hash(data: Data(guid.utf8)).map { String(format: "%02x", $0) }.joined()
+    }
+
+    /// Stops transfers for episodes being deleted, so a late delivery cannot
+    /// write audio nothing references. Identifiers may be internal IDs or, for
+    /// transfers started by older builds, publisher GUIDs.
+    @MainActor
+    func cancelTransfers(for identifiers: Set<String>) {
+        guard !identifiers.isEmpty else { return }
+        let tracked = Set(Self.inFlightGUIDs).intersection(identifiers)
+        for identifier in tracked { Self.clearInFlight(identifier) }
+        Task { [weak self] in
+            guard let self else { return }
+            for task in await self.session.allTasks
+            where task.taskDescription.map(identifiers.contains) == true {
+                task.cancel()
+            }
+        }
     }
 
     /// Wake the session so downloads that finished while we were dead are

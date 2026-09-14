@@ -178,7 +178,8 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--manifest", default=os.path.join(ROOT, "data", "top100", "manifest.json"))
     parser.add_argument("--analysis-dir", default=os.path.join(ROOT, "data", "analysis", "top100"))
-    parser.add_argument("--pass", dest="pass_name", default="chapters", choices=("chapters", "combined"))
+    parser.add_argument("--pass", dest="pass_name", default="chapters", choices=("chapters", "chapters+app", "chapters-text",
+                                 "chapters-text+app", "combined"))
     parser.add_argument("--include-show-notes", action="store_true")
     parser.add_argument("--out", default=os.path.join(ROOT, "data", "analysis", "top100_chapter_scores.json"))
     args = parser.parse_args()

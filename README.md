@@ -76,7 +76,25 @@ The collector's fast Python tests use `python -m unittest -v`; the corpus tier a
 
 The model directory was reset at the user's request on September 8, 2026. Previous model tooling, datasets, reports, and release evidence there are retired; old plans and benchmark instructions may reference those removed files. The active runtime bundle at `app/ListenArc/Resources/AdModel` is unchanged.
 
-See [the new collector](ad-detection-model/README.md) for acquisition, quality filters, resume/stop commands, rate-limit handling, and licensing. It targets 5,000 eligible transcript/SponsorBlock pairs from the frozen YouTube US top-100 podcast chart. Acquired data stays local and gitignored. No new training or deployment is included yet.
+See [the new collector](ad-detection-model/README.md) for acquisition, quality filters, resume/stop commands, rate-limit handling, and licensing. It targets 5,000 eligible transcript/SponsorBlock pairs from the frozen YouTube US top-100 podcast chart. Acquired data stays local and gitignored. The first model trained on that corpus ships in the bundle; see [its delivery report](ad-detection-model/reports/PRODUCTION-MODEL.md) for results and open work.
+
+## Chapters
+
+Chapters come from three sources, in precedence order: the publisher's feed (`podcast:chapters` JSON or Podlove Simple Chapters), chapters muxed into the downloaded audio, and on-device Foundation Models generation from the transcript. `ChapterWorker` runs all of it: one episode at a time, checkpointed after every chunk, in the order `PreparationScheduler` gives it, and only where chapter work is admitted — the foreground and background processing tasks. Generation asks for structured topics first (capped at six per chunk); a chunk the guardrails refuse gets one plain-text retry under permissive guardrails, accepted only if it names a few separated topic starts, and otherwise just that chunk is skipped. Bump `ChapterService.generatorVersion` when generation changes enough that existing generated chapters should be replaced.
+
+## Background preparation
+
+ListenArc prepares only what was asked for: the episode playing, **Prepare now**, the queue when **Automatically prepare queued episodes** is on (including episodes a show's **Add new episodes to queue** puts there), and a show's **Prepare latest episodes**. `PreparationScheduler` orders that work in those tiers and starts, in each window, only the stages the window can finish: everything in the foreground and in `BGProcessingTask`s (one request requires power, one does not; **Only run background processing while charging** withdraws the second), downloads and a short ad pass in the ~30 seconds after leaving the app, and downloads alone in feed refreshes and download deliveries. Nothing shows system UI — there are no continued-processing tasks or notifications — so an episode left mid-way finishes while charging or at the next open. Settings → Developer shows the last 20 background windows and how much was ready at the last open. Design and device acceptance: [plans/SILENT-BACKGROUND-PREPARATION.md](plans/SILENT-BACKGROUND-PREPARATION.md).
+
+## Design system
+
+The identity is "the arc over the ad": a playhead lifted over a hatched ad block. It is the app icon, the readiness ring (three arcs closing as an episode downloads, is transcribed, and has its ads found), and the one animation that matters, the hop on the player's timeline when a skip lands. The proposal and mockups are in [plans/UI-OVERHAUL-AND-BRAND.md](plans/UI-OVERHAUL-AND-BRAND.md).
+
+- **Colors** are roles, not literals: `Palette` in `app/Shared/Palette.swift`, backed by color sets in `app/Shared/Brand.xcassets` with light, dark, and high-contrast appearances. `design/brand/make_brand_assets.py` generates them and the icon SVG masters; `design/brand/render_icons.sh` renders the app icons (default, dark, tinted) and the alternate icons (Paper, Highlighter, Classic). Highlighter yellow is a wash behind text on light grounds and a stroke only on ink.
+- **Type:** Literata (SIL Open Font License, `app/ListenArc/Resources/Fonts`) as three static instances subset to Latin: display for large titles, title for headings, text for transcripts and show notes. SF Pro handles everything you tap and SF Mono every number. Custom styles go through `relativeTo:` so they follow Dynamic Type.
+- **Components** in `app/ListenArc/Views/DesignSystem`: `EpisodeRow`, `ReadyRing`, `ArcTimeline`, `Notice`, `EmptyState`, `SkipToast`, and the filled button style. `Readiness` is the one mapping from an episode's state to what every surface shows.
+- **Widgets:** `app/Widgets` (Up Next on the Home Screen and Lock Screen) share `app/Shared` with the app and read a snapshot the app writes to the `group.app.listenarc` app group.
+- **Screenshots without taps:** Debug builds accept `-selectedTab upNext|latest|library|search` and `-debugScreen player|transcript|episode|settings|welcome`.
 
 ## Schema and export compatibility
 

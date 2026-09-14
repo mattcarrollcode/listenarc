@@ -1,8 +1,9 @@
 import CoreML
 import Foundation
 
-/// Two-stage on-device detector. Both components stay CPU-only so a preparation
-/// pass can safely continue after the app enters the background.
+/// Two-stage on-device detector. Both components load with
+/// `AdModelStore.preferredComputeUnits`: CPU-only by default, so a
+/// preparation pass can safely continue after the app enters the background.
 actor AdEpisodeAdapter: AdModelAdapter {
     nonisolated let version: String
     nonisolated let isCalibrated: Bool

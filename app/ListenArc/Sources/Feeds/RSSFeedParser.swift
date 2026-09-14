@@ -17,6 +17,10 @@ struct ParsedItem: Sendable {
     var enclosureURL = ""
     var enclosureLength: Int64 = 0
     var artworkURL: String?
+    /// `podcast:chapters` JSON URL (Podcasting 2.0).
+    var chaptersURL: String?
+    /// Podlove Simple Chapters listed inline in the item.
+    var inlineChapters: [ExternalChapter] = []
 }
 
 /// Deliberately forgiving. Real podcast RSS is malformed in endless ways and
@@ -80,6 +84,19 @@ final class FeedParser: NSObject, XMLParserDelegate {
                 } else if feed.artworkURL == nil {
                     feed.artworkURL = url.absoluteString
                 }
+            }
+        case "podcast:chapters":
+            // The namespace defines only JSON chapters; a missing type is
+            // taken at its word, anything explicitly non-JSON is skipped.
+            if attributes["type"].map({ $0.lowercased().contains("json") }) ?? true,
+               let rawURL = attributes["url"],
+               let url = webURL(rawURL) {
+                item?.chaptersURL = url.absoluteString
+            }
+        case "psc:chapter":
+            if let start = attributes["start"].flatMap(PublisherChapters.parseTime) {
+                item?.inlineChapters.append(
+                    ExternalChapter(start: start, title: attributes["title"] ?? ""))
             }
         default:
             break
@@ -171,23 +188,38 @@ final class FeedParser: NSObject, XMLParserDelegate {
             .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    private static let dateFormats = [
+    // Built once, not per item and format: a large feed parsed thousands of
+    // formatters. Feeds parse in concurrent refresh tasks. `DateFormatter` is
+    // Sendable; `ISO8601DateFormatter` is not annotated, but it is documented
+    // thread-safe and these instances are never mutated after creation.
+    nonisolated(unsafe) private static let fractionalISO: ISO8601DateFormatter = {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return formatter
+    }()
+
+    nonisolated(unsafe) private static let wholeSecondISO: ISO8601DateFormatter = {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime]
+        return formatter
+    }()
+
+    private static let rfcFormatters: [DateFormatter] = [
         "EEE, d MMM yyyy HH:mm:ss Z",
         "EEE, d MMM yyyy HH:mm:ss zzz",
         "EEE, d MMM yyyy HH:mm Z",
         "yyyy-MM-dd'T'HH:mm:ssZ"
-    ]
+    ].map { format in
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = format
+        return formatter
+    }
 
     private static func date(_ string: String) -> Date? {
-        let iso = ISO8601DateFormatter()
-        iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        if let date = iso.date(from: string) { return date }
-        iso.formatOptions = [.withInternetDateTime]
-        if let date = iso.date(from: string) { return date }
-        for format in dateFormats {
-            let formatter = DateFormatter()
-            formatter.locale = Locale(identifier: "en_US_POSIX")
-            formatter.dateFormat = format
+        if let date = fractionalISO.date(from: string) { return date }
+        if let date = wholeSecondISO.date(from: string) { return date }
+        for formatter in rfcFormatters {
             if let date = formatter.date(from: string) { return date }
         }
         return nil

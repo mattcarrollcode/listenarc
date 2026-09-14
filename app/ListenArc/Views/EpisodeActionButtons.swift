@@ -16,7 +16,10 @@ struct PrepareEpisodeButton<Label: View>: View {
 
     var body: some View {
         let live = pipeline.progress(for: episode.episodeID)
-        if episode.processing != .queued && !(live?.value.isWorking ?? false) {
+        // An episode waiting its turn can still be moved ahead of the queue;
+        // one already moved, or working, cannot.
+        let movable = episode.processing != .queued || episode.explicitPreparationAt == nil
+        if movable && !(live?.value.isWorking ?? false) {
             Button {
                 BackgroundWork.prepareNow(episode, pipeline: pipeline)
             } label: {

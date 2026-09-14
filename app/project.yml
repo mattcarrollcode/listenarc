@@ -44,8 +44,16 @@ targets:
     platform: iOS
     sources:
       - path: ListenArc
+      - path: Shared
     dependencies:
       - package: AdDetectionCore
+      - target: ListenArcWidgets
+    # The widgets read the Up Next snapshot the app writes to this group.
+    entitlements:
+      path: ListenArc/ListenArc.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.app.listenarc
     info:
       path: ListenArc/Info.plist
       properties:
@@ -58,7 +66,19 @@ targets:
         # from one made at that commit.
         ListenArcSourceHash: $(LISTENARC_SOURCE_HASH)
         CFBundleIconName: AppIcon
-        UILaunchScreen: {}
+        UILaunchScreen:
+          UIColorName: Ground
+        # Literata (SIL Open Font License), as static instances subset to
+        # Latin. See Resources/Fonts/Literata-OFL.txt.
+        UIAppFonts:
+          - LiterataDisplay-SemiBold.ttf
+          - LiterataTitle-SemiBold.ttf
+          - LiterataText-Regular.ttf
+          - LiterataText-Italic.ttf
+        # Widgets and links open the app at a screen: listenarc://up-next/play
+        CFBundleURLTypes:
+          - CFBundleURLName: app.listenarc
+            CFBundleURLSchemes: [listenarc]
         UIBackgroundModes: [audio, fetch, processing]
         # Required whenever UIBackgroundModes contains `processing` or `fetch`;
         # App Store Connect rejects the upload without it (error 90771).
@@ -74,7 +94,13 @@ targets:
         # two fixed slots, so listing them keeps every mistake catchable.
         BGTaskSchedulerPermittedIdentifiers:
           - app.listenarc.processing
+          - app.listenarc.processing.power
           - app.listenarc.refresh
+          # Retired continued-processing slots. The app no longer submits
+          # them; they stay permitted and registered (with handlers that
+          # complete at once) for one release so a request an older build
+          # left pending cannot launch into an unregistered identifier. Remove
+          # both, and their registration, in the release after.
           - app.listenarc.prepare.0
           - app.listenarc.prepare.1
         NSAppTransportSecurity:
@@ -132,10 +158,52 @@ targets:
         CODE_SIGN_IDENTITY: "Apple Development"
         GENERATE_INFOPLIST_FILE: NO
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        # Settings → Appearance → App icon.
+        ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES: "AppIconPaper AppIconHighlighter AppIconClassic"
+        ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS: NO
         TARGETED_DEVICE_FAMILY: "1"
       configs:
         Release:
           EXCLUDED_SOURCE_FILE_NAMES: "SampleData.swift SampleTranscript.json SampleTranscriptLarge.json"
+
+  # Home Screen and Lock Screen widgets for Up Next. They share the brand
+  # core (colors, type, the mark) and read the snapshot the app publishes.
+  ListenArcWidgets:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: Widgets
+      - path: Shared
+      - path: ListenArc/Resources/Fonts/LiterataDisplay-SemiBold.ttf
+      - path: ListenArc/Resources/Fonts/LiterataTitle-SemiBold.ttf
+      - path: ListenArc/Resources/Fonts/LiterataText-Regular.ttf
+    info:
+      path: Widgets/Info.plist
+      properties:
+        CFBundleDisplayName: ListenArc
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+        UIAppFonts:
+          - LiterataDisplay-SemiBold.ttf
+          - LiterataTitle-SemiBold.ttf
+          - LiterataText-Regular.ttf
+    entitlements:
+      path: Widgets/ListenArcWidgets.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.app.listenarc
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.listenarc.widgets
+        DEVELOPMENT_TEAM: DDVFBD62K8
+        CODE_SIGN_STYLE: Automatic
+        GENERATE_INFOPLIST_FILE: NO
+        TARGETED_DEVICE_FAMILY: "1"
+        SKIP_INSTALL: YES
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
 
   # Logic tests for the ad-model integration: WordPiece parity, windowing,
   # decode, and fusion. Hosted by the app target so `@testable import ListenArc`

@@ -1,4 +1,5 @@
 import Foundation
+import SwiftData
 
 enum DownloadFailure: LocalizedError, Equatable {
     case nonHTTPResponse
@@ -91,6 +92,61 @@ enum DownloadStore {
         if bytes.count >= 8,
            String(decoding: bytes[4..<8], as: UTF8.self) == "ftyp" { return true }
         return false
+    }
+
+    /// Audio no episode references: files of deleted shows, and anything a
+    /// crash or failed save left behind. Files of transfers still waiting for
+    /// reconciliation, and anything modified within `grace`, are kept, so a
+    /// download that has landed but not yet been recorded is never taken.
+    /// Interrupted staging and quarantine files go after a day.
+    static func orphanedFiles(
+        in directory: URL,
+        referenced: Set<String>,
+        protectedStems: Set<String>,
+        now: Date = .now,
+        grace: TimeInterval = 600,
+        fileManager: FileManager = .default
+    ) -> [URL] {
+        let keys: [URLResourceKey] = [.contentModificationDateKey, .isRegularFileKey]
+        guard let contents = try? fileManager.contentsOfDirectory(
+            at: directory, includingPropertiesForKeys: keys) else { return [] }
+        return contents.filter { url in
+            guard let values = try? url.resourceValues(forKeys: Set(keys)),
+                  values.isRegularFile == true else { return false }
+            let age = now.timeIntervalSince(values.contentModificationDate ?? now)
+            let name = url.lastPathComponent
+            if name.hasPrefix(".staging-") || name.hasPrefix(".invalid-") {
+                return age > 86_400
+            }
+            guard !name.hasPrefix("."), age > grace,
+                  !referenced.contains(name) else { return false }
+            let stem = (name as NSString).deletingPathExtension
+            return !protectedStems.contains(stem)
+        }
+    }
+
+    /// Deletes orphaned audio in the background after reading, on the main
+    /// actor, which files the library still references.
+    @MainActor
+    static func sweepOrphanedAudio(context: ModelContext) {
+        let downloaded = FetchDescriptor<Episode>(
+            predicate: #Predicate { $0.localFileName != nil })
+        guard let episodes = try? context.fetch(downloaded) else { return }
+        let referenced = Set(episodes.compactMap(\.localFileName))
+        let protected = Set(BackgroundDownloader.inFlightGUIDs.map(BackgroundDownloader.fileStem))
+        let directory = BackgroundDownloader.audioDirectory
+        Task.detached(priority: .utility) {
+            let orphans = orphanedFiles(
+                in: directory, referenced: referenced, protectedStems: protected)
+            var removed = 0
+            for url in orphans where (try? FileManager.default.removeItem(at: url)) != nil {
+                removed += 1
+            }
+            if removed > 0 {
+                Diagnostics.emit("download.orphan_sweep", outcome: "succeeded",
+                                 fields: ["removed": "\(removed)"])
+            }
+        }
     }
 
     static func commit(

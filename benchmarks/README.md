@@ -164,6 +164,10 @@ macOS transcripts, 108.4 hours of audio, 8.28 GB of downloaded audio, and
 97,670 timed transcript segments. Only two episodes exposed formal publisher
 chapters (25 starts total); the Apple chapter model predicted 31 chapters on
 that subset, with pooled F1 0.3929 at 30 seconds and 0.5357 at 60 seconds.
+On 2026-09-13 the app's shipping generator (`--mode chapters-text`: structured
+first, restrained plain-text retry for refused chunks) scored 0.393 and 0.557 on
+the same subset, answering all 27 chunks; see
+`plans/CHAPTERS-AND-CODEBASE-FIXES.md` for the table including the app reducer.
 The top-100 lexical output contains 210 predicted blocks across 99 transcripts,
 but has no ad labels and therefore is not an accuracy score.
 
@@ -186,7 +190,7 @@ Every step is safe to re-run. Completed work is skipped via checkpoint files
 | Flag | Meaning |
 |---|---|
 | `--transcript <json> --slug <name>` | required |
-| `--mode ads\|chapters\|separate\|combined\|both` | run only the requested pass(es); `separate` runs ads and chapters independently |
+| `--mode ads\|chapters\|chapters-text\|separate\|combined\|both` | run only the requested pass(es); `separate` runs ads and chapters independently; `chapters-text` is the app's shipping chapter generator (plain-text lines, permissive guardrails) |
 | `--body-budget 3500` | chars of transcript per chunk (calibrated, see ASSESSMENT.md §5) |
 | `--overlap 1200` | chars of previous chunk replayed as context |
 | `--dry-run` | write the chunk plan, make no model calls |

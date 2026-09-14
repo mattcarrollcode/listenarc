@@ -73,151 +73,251 @@ func onMainActor(_ body: @escaping @MainActor () -> Void) {
     }
 }
 
-/// Process-wide ownership of system-granted runtime. A count, rather than a
-/// Boolean, is required because a continued task and a processing task can
-/// overlap briefly while handing work to one another.
+/// The kinds of work one episode's preparation is made of.
+enum PreparationStage: String, Sendable, CaseIterable {
+    case download
+    case transcribe
+    case detect
+    case chapters
+}
+
+/// The execution contexts iOS gives the app, and what each may start (G5 in
+/// plans/SILENT-BACKGROUND-PREPARATION.md). None of them shows system UI (G4):
+/// the app never submits a continued-processing task.
+enum PreparationWindow: String, Sendable, CaseIterable {
+    case foreground
+    /// The roughly 30 seconds UIKit assertions keep running after the app
+    /// leaves the screen.
+    case leavingGrace
+    case processingOnPower
+    case processingOnBattery
+    case refresh
+    case downloadDelivery
+    /// Experimental: background audio playback, limited to one episode.
+    case playback
+    case suspended
+
+    /// Whether a stage may start in this window.
+    func admitsNew(_ stage: PreparationStage) -> Bool {
+        switch self {
+        case .foreground, .processingOnPower, .processingOnBattery, .playback:
+            // On battery, chapters run last and a rate limit only pauses them.
+            return true
+        case .leavingGrace:
+            // Finish rather than start: a short ad pass fits in the grace
+            // window; a transcription or a Foundation Models call does not.
+            return stage == .download || stage == .detect
+        case .refresh, .downloadDelivery:
+            return stage == .download
+        case .suspended:
+            return false
+        }
+    }
+
+    /// A stage already running keeps going through the grace window; its own
+    /// UIKit assertion expiring is what pauses it, at its last checkpoint.
+    func admitsInFlight(_ stage: PreparationStage) -> Bool {
+        self == .leavingGrace || admitsNew(stage)
+    }
+
+    /// Whether the system is granting sustained runtime for compute, so a
+    /// UIKit assertion expiring says nothing about suspension.
+    var grantsCompute: Bool {
+        switch self {
+        case .processingOnPower, .processingOnBattery, .playback: true
+        default: false
+        }
+    }
+}
+
+/// Process-wide ownership of system-granted runtime and the window it
+/// defines. Grants are counted, not flagged, because a refresh and a
+/// processing task can overlap briefly while handing work to one another.
 @MainActor
 enum BackgroundRuntime {
-    private static var liveSystemTasks = 0
-    private(set) static var diagnosticGrantIDs: Set<String> = []
-    private static var computeGrants: Set<String> = []
-    private static var grantMembers: [String: Set<String>] = [:]
-    private static var stages: [String: (Bool) -> Void] = [:]
-    static var permitsCompute: Bool {
-        UIApplication.shared.applicationState != .background || !computeGrants.isEmpty
+    enum GrantKind: String, Sendable {
+        case processing
+        case refresh
+        case downloadDelivery
+        case playback
     }
-    static func permitsCompute(for episode: String?, foreground: Bool? = nil) -> Bool {
-        if foreground ?? (UIApplication.shared.applicationState != .background) { return true }
-        return computeGrants.contains { id in
-            guard let members = grantMembers[id] else { return true }
-            return episode.map(members.contains) ?? false
+
+    private static var grants: [String: GrantKind] = [:]
+    private static var grantOrder: [String] = []
+    private static var stages: [String: (PreparationWindow) -> Void] = [:]
+    private static var graceDeadline: Date?
+    private static var graceMeter: BackgroundWindowMeter?
+    /// When the last grace-window stage ended; the app is suspended after.
+    private static var graceLastActivity: Date?
+    /// The one episode the playback window may prepare.
+    private(set) static var playbackTarget: String?
+    private(set) static var stageCompletions = 0
+    private(set) static var chapterCompletions = 0
+
+    /// How long iOS usually honours assertions after the app leaves the
+    /// screen. It only bounds admission of new short stages; each assertion's
+    /// own expiration is what actually pauses running work.
+    static let graceInterval: TimeInterval = 30
+
+    /// Test seams. Production derives both from the system.
+    static var windowOverride: PreparationWindow?
+    static var powerOverride: Bool?
+
+    static var hasLiveSystemTask: Bool { !grants.isEmpty }
+    static var diagnosticGrantIDs: Set<String> { Set(grants.keys) }
+
+    /// Requires `UIDevice.isBatteryMonitoringEnabled`, set at launch; without
+    /// it the state is always `.unknown`.
+    static var isOnExternalPower: Bool {
+        if let powerOverride { return powerOverride }
+        switch UIDevice.current.batteryState {
+        case .charging, .full: return true
+        default: return false
         }
     }
-    static func bind(_ id: String?, episodes: Set<String>) {
-        if let id { grantMembers[id] = episodes }
+
+    static func currentWindow(now: Date = .now, foreground: Bool? = nil) -> PreparationWindow {
+        if let windowOverride { return windowOverride }
+        if foreground ?? (UIApplication.shared.applicationState != .background) {
+            return .foreground
+        }
+        let kinds = Set(grants.values)
+        if kinds.contains(.processing) {
+            return isOnExternalPower ? .processingOnPower : .processingOnBattery
+        }
+        if kinds.contains(.playback) { return .playback }
+        if kinds.contains(.refresh) { return .refresh }
+        if kinds.contains(.downloadDelivery) { return .downloadDelivery }
+        if let graceDeadline, now < graceDeadline { return .leavingGrace }
+        return .suspended
     }
 
-    static func registerStage(episode: String? = nil, _ cancel: @escaping () -> Void) -> String {
-        let id = UUID().uuidString
-        stages[id] = { foreground in if !permitsCompute(for: episode, foreground: foreground) { cancel() } }
-        return id
-    }
-    static func unregisterStage(_ id: String) { stages.removeValue(forKey: id) }
-    static func pauseUnownedStages(foreground: Bool? = nil) {
-        let foreground = foreground ?? (UIApplication.shared.applicationState != .background)
-        for cancel in Array(stages.values) { cancel(foreground) }
+    static func admitsNew(_ stage: PreparationStage, episode: String?,
+                          window: PreparationWindow? = nil) -> Bool {
+        let window = window ?? currentWindow()
+        guard window.admitsNew(stage) else { return false }
+        return window != .playback || (episode != nil && episode == playbackTarget)
     }
 
+    static func admitsInFlight(_ stage: PreparationStage, episode: String?,
+                               window: PreparationWindow? = nil) -> Bool {
+        let window = window ?? currentWindow()
+        guard window.admitsInFlight(stage) else { return false }
+        return window != .playback || (episode != nil && episode == playbackTarget)
+    }
 
-    static var hasLiveSystemTask: Bool { liveSystemTasks > 0 }
-
+    /// Kept for the processing and refresh handlers and their tests: compute
+    /// grants are processing tasks, others are refreshes.
     @discardableResult
     static func beginSystemTask(compute: Bool = true) -> String? {
-        liveSystemTasks += 1
-        let id: String? = UUID().uuidString
-        if let id {
-            diagnosticGrantIDs.insert(id)
-            if compute { computeGrants.insert(id) }
-        }
-        Diagnostics.emit("runtime.grant.begin", fields: ["live_count": "\(liveSystemTasks)", "grant": id ?? "start_not_observed"])
+        beginWindow(compute ? .processing : .refresh)
+    }
+
+    @discardableResult
+    static func beginWindow(_ kind: GrantKind, target: String? = nil) -> String {
+        let id = UUID().uuidString
+        grants[id] = kind
+        grantOrder.append(id)
+        if kind == .playback { playbackTarget = target }
+        Diagnostics.emit("runtime.grant.begin", fields: [
+            "kind": kind.rawValue, "live_count": "\(grants.count)", "grant": id])
         return id
     }
 
     static func endSystemTask(_ id: String? = nil) {
-        let id = id ?? diagnosticGrantIDs.first
-        liveSystemTasks = max(0, liveSystemTasks - 1)
-        if let id { diagnosticGrantIDs.remove(id) }
-        if let id { computeGrants.remove(id) }
-        if let id { grantMembers.removeValue(forKey: id) }
-        Diagnostics.emit("runtime.grant.end", fields: ["live_count": "\(liveSystemTasks)", "grant": id ?? "start_not_observed"])
+        guard let id = id ?? grantOrder.first,
+              let kind = grants.removeValue(forKey: id) else { return }
+        grantOrder.removeAll { $0 == id }
+        if kind == .playback, !grants.values.contains(.playback) { playbackTarget = nil }
+        Diagnostics.emit("runtime.grant.end", fields: [
+            "kind": kind.rawValue, "live_count": "\(grants.count)", "grant": id])
         pauseUnownedStages()
+    }
+
+    static func registerStage(_ stage: PreparationStage, episode: String?,
+                              cancel: @escaping () -> Void) -> String {
+        let id = UUID().uuidString
+        stages[id] = { window in
+            if !admitsInFlight(stage, episode: episode, window: window) { cancel() }
+        }
+        return id
+    }
+
+    static func unregisterStage(_ id: String) {
+        stages.removeValue(forKey: id)
+        if graceMeter != nil { graceLastActivity = .now }
+    }
+
+    /// Cancels running stages the current window no longer covers, for
+    /// example when a processing grant ends.
+    static func pauseUnownedStages(window: PreparationWindow? = nil) {
+        let window = window ?? currentWindow()
+        for check in Array(stages.values) { check(window) }
     }
 
     /// UIKit's short assertion and BGTaskScheduler's runtime grant are
     /// independent. Expiry of the former carries no information while the
     /// latter still holds the process alive, so cancelling then would destroy
-    /// exactly the checkpointed work the system granted time to finish.
+    /// exactly the checkpointed work the system granted time to finish. In
+    /// the leaving grace window, expiry is the end of the window: pause.
     static func handleStageExpiration(
         named name: String, foreground: Bool? = nil, cancel: () -> Void
     ) {
-        if (foreground ?? (UIApplication.shared.applicationState != .background)) || !computeGrants.isEmpty {
-            Diagnostics.emit("runtime.assertion.expired", outcome: "observed", fields: ["stage": name, "decision": "continue", "live_count": "\(liveSystemTasks)"])
+        let window = currentWindow(foreground: foreground)
+        if window == .foreground || window.grantsCompute {
+            Diagnostics.emit("runtime.assertion.expired", outcome: "observed", fields: [
+                "stage": name, "decision": "continue", "window": window.rawValue,
+                "live_count": "\(grants.count)"])
         } else {
-            Diagnostics.emit("runtime.assertion.expired", outcome: "paused", fields: ["stage": name, "decision": "cancel", "live_count": "\(liveSystemTasks)"])
+            Diagnostics.emit("runtime.assertion.expired", outcome: "paused", fields: [
+                "stage": name, "decision": "cancel", "window": window.rawValue,
+                "live_count": "\(grants.count)"])
             cancel()
+            graceMeter?.finish(outcome: "expired")
+            graceMeter = nil
         }
     }
+
+    /// The app left the screen. Running stages keep their assertions and
+    /// continue (the leaving grace window) instead of being paused here.
+    static func enterBackground(now: Date = .now) {
+        graceDeadline = now.addingTimeInterval(graceInterval)
+        if !stages.isEmpty, graceMeter == nil {
+            graceMeter = BackgroundWindowMeter(kind: .leavingGrace)
+            graceLastActivity = nil
+        }
+    }
+
+    static func enterForeground() {
+        graceDeadline = nil
+        // Stages that all finished were followed by suspension; the window
+        // ended with the last of them, not when the app returned.
+        let drained = stages.isEmpty
+        graceMeter?.finish(outcome: drained ? "drained" : "returned",
+                           endedAt: drained ? graceLastActivity : nil)
+        graceMeter = nil
+        graceLastActivity = nil
+    }
+
+    static func recordStageCompletion() { stageCompletions += 1 }
+    static func recordChapterCompletion() { chapterCompletions += 1 }
 
     static func resetForTesting() {
-        liveSystemTasks = 0
-        diagnosticGrantIDs.removeAll()
-        computeGrants.removeAll()
-        grantMembers.removeAll()
+        grants.removeAll()
+        grantOrder.removeAll()
         stages.removeAll()
+        graceDeadline = nil
+        graceMeter = nil
+        graceLastActivity = nil
+        playbackTarget = nil
+        windowOverride = nil
+        powerOverride = nil
     }
 }
 
-/// Pure one-shot used at the OS task boundary. Expiration and delayed work
-/// completion may both arrive, but only the first owns `setTaskCompleted`.
-struct BackgroundTaskCompletionGate: Sendable {
-    private(set) var isCompleted = false
-
-    mutating func claim() -> Bool {
-        guard !isCompleted else { return false }
-        isCompleted = true
-        return true
-    }
-}
-
-/// The system-facing half of one continued-processing task.
-///
-/// `setTaskCompleted` has to be called exactly once. Never, and the system
-/// kills the app for holding a task past its time; twice, and it kills the app
-/// for completing a finished one. Expiration and the work finishing both want
-/// to call it, so the decision lives here instead of in a flag each of them
-/// checks — and the progress reporter is owned here too, so expiring the task
-/// stops it in the same step.
-@MainActor
-final class ContinuedTaskSession {
-    private let task: BGContinuedProcessingTask
-    private let identifier: String
-    private let diagnosticGrant: String?
-    private var reporter: Task<Void, Never>?
-    private var completionGate = BackgroundTaskCompletionGate()
-    var isCompleted: Bool { completionGate.isCompleted }
-    var leaseID: String? { diagnosticGrant }
-
-    init(task: BGContinuedProcessingTask) {
-        self.task = task
-        self.identifier = task.identifier
-        diagnosticGrant = BackgroundRuntime.beginSystemTask()
-    }
-
-    func observe(with reporter: Task<Void, Never>) {
-        guard !isCompleted else {
-            // Expired before reporting even began.
-            reporter.cancel()
-            return
-        }
-        self.reporter = reporter
-    }
-
-    func complete(success: Bool) {
-        Diagnostics.emit("runtime.continued.complete", outcome: success ? "succeeded" : "failed",
-                         fields: ["identifier": identifier, "already_completed": "\(isCompleted)"])
-        guard completionGate.claim() else { return }
-        DiagnosticRecorder.shared.requestFlush()
-        reporter?.cancel()
-        reporter = nil
-        BackgroundWork.releaseContinuedSlot(identifier)
-        BackgroundRuntime.endSystemTask(diagnosticGrant)
-        task.setTaskCompleted(success: success)
-    }
-}
-
-/// A short UIApplication grace assertion for one checkpointed pipeline stage.
-/// This is measured in seconds, not minutes; BGProcessing/continued processing
-/// remain the mechanisms for sustained work.
+/// A UIKit grace assertion for one checkpointed pipeline stage, admitted only
+/// when the current window allows the stage (G5). This is measured in seconds,
+/// not minutes; processing tasks remain the mechanism for sustained work.
 @MainActor
 func withBackgroundStage<T: Sendable>(
     _ name: String,
@@ -225,8 +325,10 @@ func withBackgroundStage<T: Sendable>(
     operation: @escaping @MainActor () async throws -> T
 ) async throws -> T {
     let episodeID = episodeID ?? Diagnostics.episode
-    guard name == "download" || BackgroundRuntime.permitsCompute(for: episodeID) else {
-        Diagnostics.emit("stage.admission", outcome: "paused", fields: ["stage": name, "reason": "no_compute_owner"])
+    let kind = PreparationStage(rawValue: name) ?? .detect
+    guard BackgroundRuntime.admitsNew(kind, episode: episodeID) else {
+        Diagnostics.emit("stage.admission", outcome: "paused", fields: [
+            "stage": name, "window": BackgroundRuntime.currentWindow().rawValue])
         throw CancellationError()
     }
     let stage = Task { @MainActor in
@@ -236,15 +338,14 @@ func withBackgroundStage<T: Sendable>(
         }
     }
     let assertion = BackgroundStageAssertion()
-    let stageID = BackgroundRuntime.registerStage(episode: episodeID) { stage.cancel() }
+    let stageID = BackgroundRuntime.registerStage(kind, episode: episodeID) { stage.cancel() }
     defer { BackgroundRuntime.unregisterStage(stageID) }
     let identifier = UIApplication.shared.beginBackgroundTask(
         withName: "ListenArc.\(name)") {
             // The assertion has to be released here, before this handler
             // returns — UIKit kills the app if it is still held. G1 — runtime
             // loss never destroys work — means cancellation is requested only
-            // when this was the last grant; a live BG task, not this assertion,
-            // is then the authority on whether the process may continue.
+            // when no processing grant still owns the process.
             assertion.end()
             BackgroundRuntime.handleStageExpiration(named: name) {
                 stage.cancel()
@@ -252,9 +353,11 @@ func withBackgroundStage<T: Sendable>(
         }
     assertion.arm(identifier)
     defer { assertion.end() }
-    return try await withTaskCancellationHandler {
+    let value = try await withTaskCancellationHandler {
         try await stage.value
     } onCancel: {
         stage.cancel()
     }
+    BackgroundRuntime.recordStageCompletion()
+    return value
 }

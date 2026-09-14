@@ -9,6 +9,9 @@ struct PlaybackNowPlayingSnapshot: Equatable, Sendable {
     let elapsed: Double
     let duration: Double?
     let rate: Double
+    /// Zero-based, as MediaPlayer expects.
+    var chapterNumber: Int? = nil
+    var chapterCount: Int? = nil
 }
 
 struct PlaybackRemoteCommands: Sendable {
@@ -126,6 +129,10 @@ final class SystemPlaybackPublisher: PlaybackPublishing {
         ]
         if let duration = snapshot.duration {
             info[MPMediaItemPropertyPlaybackDuration] = duration
+        }
+        if let number = snapshot.chapterNumber, let count = snapshot.chapterCount {
+            info[MPNowPlayingInfoPropertyChapterNumber] = number
+            info[MPNowPlayingInfoPropertyChapterCount] = count
         }
         if let artwork { info[MPMediaItemPropertyArtwork] = artwork }
         MPNowPlayingInfoCenter.default().nowPlayingInfo = info

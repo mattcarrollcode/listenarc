@@ -21,11 +21,21 @@ actor AdModelStore {
     static let shared = AdModelStore()
     nonisolated static let supportedSchemaVersions: Set<Int> = [2, 3, 4]
 
+    /// CPU-only unless the Developer setting opts into the Neural Engine,
+    /// which is under evaluation for speed and background behaviour. A load
+    /// that fails with the Neural Engine falls back to CPU-only.
+    static var preferredComputeUnits: MLComputeUnits {
+        AdModelSettings.usesNeuralEngine ? .cpuAndNeuralEngine : .cpuOnly
+    }
+
     private struct CachedModel {
         let model: MLModel
         let config: AdModelConfig
         let releaseIdentity: String
         let source: AdModelReleaseSource
+        /// What was asked for. The model itself may have fallen back to
+        /// CPU-only, which must not force a reload on every pass.
+        let requestedUnits: MLComputeUnits
     }
     private struct CachedValidation {
         let metadataFingerprint: String
@@ -40,7 +50,7 @@ actor AdModelStore {
 
     private var cached: CachedModel?
     private var cachedValidation: CachedValidation?
-    private var contextCache: (identity: String, model: CoreMLModelBox)?
+    private var contextCache: (identity: String, units: MLComputeUnits, model: CoreMLModelBox)?
 
     private var modelsDirectory: URL {
         URL.documentsDirectory.appending(path: "models")
@@ -159,7 +169,10 @@ actor AdModelStore {
     }
 
     private func loadContextModel(source: AdModelReleaseSource, identity: String) throws -> CoreMLModelBox {
-        if let contextCache, contextCache.identity == identity { return contextCache.model }
+        let units = Self.preferredComputeUnits
+        if let contextCache, contextCache.identity == identity, contextCache.units == units {
+            return contextCache.model
+        }
         let compiled: URL
         if source == .installed {
             compiled = try compileContext(at: modelsDirectory.appending(path: "AdEpisode.mlpackage"), identity: identity)
@@ -168,11 +181,25 @@ actor AdModelStore {
         } else if let url = Bundle.main.url(forResource: "AdEpisode", withExtension: "mlpackage") {
             compiled = try compileContext(at: url, identity: identity)
         } else { throw AdModelStoreError.missingResource("AdEpisode") }
-        let configuration = MLModelConfiguration()
-        configuration.computeUnits = .cpuOnly
-        let box = CoreMLModelBox(try MLModel(contentsOf: compiled, configuration: configuration))
-        contextCache = (identity, box)
+        let box = CoreMLModelBox(try Self.loadModel(at: compiled, units: units))
+        contextCache = (identity, units, box)
         return box
+    }
+
+    /// Loads with the requested compute units, falling back to CPU-only,
+    /// which every release supports.
+    private static func loadModel(at url: URL, units: MLComputeUnits) throws -> MLModel {
+        let configuration = MLModelConfiguration()
+        configuration.computeUnits = units
+        do {
+            return try MLModel(contentsOf: url, configuration: configuration)
+        } catch let error where units != .cpuOnly {
+            Diagnostics.emit("model.load", outcome: "failed",
+                             fields: ["compute_units": "\(units.rawValue)", "decision": "fallback_cpu_only"],
+                             error: error)
+            configuration.computeUnits = .cpuOnly
+            return try MLModel(contentsOf: url, configuration: configuration)
+        }
     }
 
     private func compileContext(at package: URL, identity: String) throws -> URL {
@@ -304,7 +331,7 @@ actor AdModelStore {
         let diagnosticSpan = DiagnosticSpan.begin("AdModel.AdModelStore.loadInstalled")
         defer { diagnosticSpan?.end() }
         if let cached, cached.source == .installed,
-           cached.model.configuration.computeUnits == .cpuOnly,
+           cached.requestedUnits == Self.preferredComputeUnits,
            cached.releaseIdentity == validated.identity {
             return (cached.model, cached.config, cached.source,
                     cached.releaseIdentity)
@@ -404,7 +431,7 @@ actor AdModelStore {
         let releaseIdentity = SHA256.hash(data: identityMaterial)
             .map { String(format: "%02x", $0) }.joined()
         if let cached, cached.source == .bundled,
-           cached.model.configuration.computeUnits == .cpuOnly,
+           cached.requestedUnits == Self.preferredComputeUnits,
            cached.releaseIdentity == releaseIdentity {
             return (cached.model, cached.config, cached.source,
                     cached.releaseIdentity)
@@ -456,17 +483,19 @@ actor AdModelStore {
         model: MLModel, config: AdModelConfig,
         source: AdModelReleaseSource, releaseIdentity: String
     ) {
-        let configuration = MLModelConfiguration()
-        // Preparation can cross into background after loading. Keep every
-        // cached model CPU-only: a runtime grant is not GPU permission.
-        configuration.computeUnits = .cpuOnly
-        let model = try MLModel(contentsOf: url, configuration: configuration)
-        Diagnostics.emit("model.load", outcome: "succeeded", fields: ["compute_units": "\(configuration.computeUnits.rawValue)", "release": releaseIdentity])
+        // Preparation can cross into background after loading, so the default
+        // stays CPU-only: a runtime grant is not GPU permission.
+        let units = Self.preferredComputeUnits
+        let model = try Self.loadModel(at: url, units: units)
+        Diagnostics.emit("model.load", outcome: "succeeded", fields: [
+            "compute_units": "\(model.configuration.computeUnits.rawValue)",
+            "requested_units": "\(units.rawValue)", "release": releaseIdentity])
         cached = CachedModel(
             model: model,
             config: config,
             releaseIdentity: releaseIdentity,
-            source: source)
+            source: source,
+            requestedUnits: units)
         return (model, config, source, releaseIdentity)
     }
 

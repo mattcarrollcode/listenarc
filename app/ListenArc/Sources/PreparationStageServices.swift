@@ -17,31 +17,6 @@ struct DetectionStageOutput: Sendable {
     let ranOnMainThread: Bool
 }
 
-/// Captures exactly the durable inputs used by asynchronous chapter
-/// generation. A missing episode (deletion) or any replacement transcript or
-/// analysis revision rejects the delayed result.
-struct ChapterGenerationSnapshot: Sendable, Equatable {
-    let episodeID: String
-    let analysisRevision: String?
-    let transcriptRevision: String?
-
-    @MainActor
-    init(episode: Episode) {
-        episodeID = episode.episodeID
-        analysisRevision = episode.analysisRevision
-        transcriptRevision = episode.transcriptRevision
-    }
-
-    @MainActor
-    func accepts(_ episode: Episode?) -> Bool {
-        guard let episode else { return false }
-        return episode.episodeID == episodeID
-            && episode.analysisRevision == analysisRevision
-            && episode.transcriptRevision == transcriptRevision
-            && episode.artifactState.analysisIsCurrent
-    }
-}
-
 enum PreparationStageServices {
     @MainActor
     static func download(

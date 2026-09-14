@@ -70,17 +70,6 @@ final class ProcessingCoordinatorTests: XCTestCase {
         XCTAssertTrue(capacity.waitingEpisodeIDs.isEmpty)
     }
 
-    func testExpiredBackgroundTaskRejectsDelayedCompletion() {
-        var completion = BackgroundTaskCompletionGate()
-        XCTAssertTrue(completion.claim(), "expiration owns completion")
-        XCTAssertFalse(completion.claim(),
-                       "delayed work cannot complete the expired task twice")
-
-        var replacement = BackgroundTaskCompletionGate()
-        XCTAssertTrue(replacement.claim(),
-                      "a replacement task has independent completion ownership")
-    }
-
     func testSupersededPreparationRejectsDelayedCallbackAndFinish() {
         var generations = PreparationGenerationRegistry()
         let old = generations.begin("episode", generation: "old")
@@ -92,19 +81,4 @@ final class ProcessingCoordinatorTests: XCTestCase {
         XCTAssertTrue(generations.finish(replacement, for: "episode"))
     }
 
-    func testChapterSnapshotRejectsDeletionAndReplacementInputs() throws {
-        let episode = try makeEpisode()
-        let snapshot = ChapterGenerationSnapshot(episode: episode)
-        XCTAssertTrue(snapshot.accepts(episode))
-        XCTAssertFalse(snapshot.accepts(nil), "deletion rejects delayed output")
-
-        episode.analysisRevision = "analysis-2"
-        XCTAssertFalse(snapshot.accepts(episode),
-                       "redetection rejects output from the old analysis")
-        episode.analysisRevision = "analysis-1"
-        episode.transcriptRevision = "transcript-2"
-        episode.analysisTranscriptRevision = "transcript-2"
-        XCTAssertFalse(snapshot.accepts(episode),
-                       "retranscription rejects output from the old transcript")
-    }
 }

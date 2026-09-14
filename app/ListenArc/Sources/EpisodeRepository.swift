@@ -11,6 +11,21 @@ struct DetectionSegmentCommit: Sendable {
 private struct ChapterCommit {
     let start: Double
     let title: String
+    let source: ChapterSource
+
+    init(_ chapter: Chapter) {
+        start = chapter.start
+        title = chapter.title
+        source = chapter.source
+    }
+}
+
+enum ChapterCommitError: LocalizedError {
+    case exactChaptersPresent
+
+    var errorDescription: String? {
+        "Publisher or embedded chapters are never replaced by lower-precedence ones."
+    }
 }
 
 /// The durable boundary for episode identity and result commits. SwiftData
@@ -97,11 +112,13 @@ struct EpisodeRepository {
         let priorDegradation = episode.analysisDegradation
         let priorRetry = episode.analysisRetryAfter
         let priorRetryCount = episode.analysisRetryCount
+        let priorExplicit = episode.explicitPreparationAt
         episode.analysisDegradation = degradation
         episode.analysisRetryCount = degradation == "inference_failed" ? (priorRetryCount ?? 0) + 1 : 0
         episode.analysisRetryAfter = degradation == "inference_failed" ? Date(timeIntervalSinceNow: 1800 * Double(episode.analysisRetryCount ?? 1)) : nil
         episode.processing = .ready
         episode.preparationRequestedAt = degradation == "inference_failed" ? (priorRequest ?? .now) : nil
+        if degradation != "inference_failed" { episode.explicitPreparationAt = nil }
         episode.clearPreparationFailures()
         episode.analysisRevision = UUID().uuidString
         episode.analysisTranscriptRevision = episode.transcriptRevision
@@ -128,6 +145,7 @@ struct EpisodeRepository {
             episode.analysisDegradation = priorDegradation
             episode.analysisRetryAfter = priorRetry
             episode.analysisRetryCount = priorRetryCount
+            episode.explicitPreparationAt = priorExplicit
             throw error
         }
     }
@@ -192,10 +210,77 @@ struct EpisodeRepository {
         }
     }
 
+    /// Replaces the chapters of one source in a single required save. A
+    /// publisher list replaces everything, embedded chapters replace generated
+    /// ones, and generated chapters never replace either.
+    func replaceChapters(
+        _ episode: Episode,
+        with chapters: [ChapterCandidate],
+        source: ChapterSource,
+        ledger: ChapterLedger,
+        outcome: ChapterOutcome,
+        attemptRevision: String?
+    ) throws {
+        let existing = Array(episode.chapters)
+        switch source {
+        case .generated where existing.contains(where: { $0.source != .generated }),
+             .embedded where existing.contains(where: { $0.source == .publisher }):
+            throw ChapterCommitError.exactChaptersPresent
+        default:
+            break
+        }
+        let replaced = existing.filter { chapter in
+            switch source {
+            case .publisher: true
+            case .embedded: chapter.source != .publisher
+            case .generated: chapter.source == .generated
+            }
+        }
+        let prior = replaced.map(ChapterCommit.init)
+        let priorLedger = episode.chapterLedgerJSON
+        let priorOutcome = episode.chapterOutcome
+        let priorAttempt = episode.chapterAttemptRevision
+        let priorInput = episode.chapterInputRevision
+        let priorFailures = episode.chapterFailureCount
+        let priorRetry = episode.chapterRetryAfter
+
+        for chapter in replaced { context.delete(chapter) }
+        var inserted: [Chapter] = []
+        for candidate in chapters {
+            let chapter = Chapter(start: candidate.start, title: candidate.title, source: source)
+            chapter.episode = episode
+            context.insert(chapter)
+            inserted.append(chapter)
+        }
+        episode.chapterLedgerJSON = ledger.encoded()
+        episode.chapterOutcome = outcome.rawValue
+        episode.chapterAttemptRevision = attemptRevision
+        episode.chapterInputRevision = episode.analysisRevision
+        episode.chapterFailureCount = nil
+        episode.chapterRetryAfter = nil
+        do {
+            try saveRequired("Save chapters")
+        } catch {
+            for chapter in inserted { context.delete(chapter) }
+            restore(prior, to: episode)
+            episode.chapterLedgerJSON = priorLedger
+            episode.chapterOutcome = priorOutcome
+            episode.chapterAttemptRevision = priorAttempt
+            episode.chapterInputRevision = priorInput
+            episode.chapterFailureCount = priorFailures
+            episode.chapterRetryAfter = priorRetry
+            throw error
+        }
+    }
+
     /// Durably invalidates one stage before a replacement run. The previous
     /// derived rows and every readiness/provenance field are rebuilt if the
     /// required save fails, so a later autosave cannot turn an unsuccessful
     /// reprocess request into a partially reset episode.
+    ///
+    /// Generated chapters go with the transcript; embedded ones go with the
+    /// audio on a re-download. Publisher chapters describe the episode itself
+    /// and survive both.
     func resetForReprocess(
         _ episode: Episode, from stage: ReprocessStage
     ) throws -> URL? {
@@ -210,9 +295,16 @@ struct EpisodeRepository {
                 start: segment.start, end: segment.end,
                 evidence: segment.evidence, source: segment.source)
         }
-        let oldChapters = episode.chapters.map {
-            ChapterCommit(start: $0.start, title: $0.title)
+        let invalidated: (ChapterSource) -> Bool = {
+            $0 == .generated || (stage == .download && $0 == .embedded)
         }
+        let removedChapters = episode.chapters.filter { invalidated($0.source) }
+        let oldChapters = removedChapters.map(ChapterCommit.init)
+        let oldLedger = episode.chapterLedgerJSON
+        let oldChapterOutcome = episode.chapterOutcome
+        let oldChapterAttempt = episode.chapterAttemptRevision
+        let oldChapterFailures = episode.chapterFailureCount
+        let oldChapterRetry = episode.chapterRetryAfter
         let oldTranscript = episode.transcriptJSON
         let oldCheckpoint = episode.transcriptCompleteThrough
         let oldTranscriptRevision = episode.transcriptRevision
@@ -237,7 +329,14 @@ struct EpisodeRepository {
             && segment.override == .none {
             context.delete(segment)
         }
-        for chapter in Array(episode.chapters) { context.delete(chapter) }
+        for chapter in removedChapters { context.delete(chapter) }
+        if let origin = episode.chapterLedger?.origin, invalidated(origin.source) {
+            episode.chapterLedgerJSON = nil
+        }
+        episode.chapterOutcome = nil
+        episode.chapterAttemptRevision = nil
+        episode.chapterFailureCount = nil
+        episode.chapterRetryAfter = nil
         episode.transcriptJSON = nil
         episode.transcriptCompleteThrough = nil
         episode.transcriptRevision = nil
@@ -274,11 +373,12 @@ struct EpisodeRepository {
                 segment.episode = episode
                 context.insert(segment)
             }
-            for value in oldChapters {
-                let chapter = Chapter(start: value.start, title: value.title)
-                chapter.episode = episode
-                context.insert(chapter)
-            }
+            restore(oldChapters, to: episode)
+            episode.chapterLedgerJSON = oldLedger
+            episode.chapterOutcome = oldChapterOutcome
+            episode.chapterAttemptRevision = oldChapterAttempt
+            episode.chapterFailureCount = oldChapterFailures
+            episode.chapterRetryAfter = oldChapterRetry
             episode.transcriptJSON = oldTranscript
             episode.transcriptCompleteThrough = oldCheckpoint
             episode.transcriptRevision = oldTranscriptRevision
@@ -298,6 +398,83 @@ struct EpisodeRepository {
             episode.replacementEnclosureURL = oldReplacement
             episode.assetDurationMeasured = oldMeasured
             throw error
+        }
+    }
+
+    /// Frees a played episode's audio and transcript and returns the audio
+    /// file to delete once the change is saved. User-created segments and
+    /// explicit overrides are ground truth and stay, so corrections survive a
+    /// later re-preparation. Detector output and generated chapters go with
+    /// the transcript they came from; publisher and embedded chapters describe
+    /// the episode itself and stay.
+    func releaseLocalArtifacts(_ episode: Episode) -> URL? {
+        let audio = episode.localURL
+        for segment in Array(episode.adSegments)
+        where (segment.source == .detector || segment.source == .model)
+            && segment.override == .none {
+            context.delete(segment)
+        }
+        for chapter in Array(episode.chapters) where chapter.source == .generated {
+            context.delete(chapter)
+        }
+        if episode.chapterLedger?.origin == .generated { episode.chapterLedgerJSON = nil }
+        episode.localFileName = nil
+        episode.downloadedEnclosureURL = nil
+        episode.transcriptJSON = nil
+        episode.transcriptCompleteThrough = nil
+        episode.transcriptTimebaseVersion = nil
+        episode.transcriptCheckpointAsset = nil
+        episode.transcriptRevision = nil
+        episode.analysisRevision = nil
+        episode.analysisTranscriptRevision = nil
+        episode.analysisPolicyVersion = nil
+        episode.analysisModelVersion = nil
+        episode.analysisAssetIdentity = nil
+        episode.analysisBuildIdentity = nil
+        episode.analysisReleaseIdentity = nil
+        episode.analysisGeneratedAt = nil
+        episode.analysisDegradation = nil
+        episode.analysisRetryAfter = nil
+        episode.analysisRetryCount = nil
+        episode.chapterInputRevision = nil
+        episode.chapterAttemptRevision = nil
+        episode.chapterOutcome = nil
+        episode.chapterFailureCount = nil
+        episode.chapterRetryAfter = nil
+        episode.processing = .none
+        episode.addedToQueueAt = nil
+        episode.preparationRequestedAt = nil
+        episode.explicitPreparationAt = nil
+        return audio
+    }
+
+    /// Deletes a show and everything derived from it. Work for its episodes
+    /// stops first, so no delayed callback reads a deleted model, and audio is
+    /// removed only once the deletion is durable. A failed save leaves the
+    /// files for the launch-time orphan sweep rather than deleting audio for a
+    /// show that still exists.
+    func unsubscribe(_ podcast: Podcast, player: PlayerService?) throws {
+        let episodes = Array(podcast.episodes)
+        let ids = Set(episodes.map(\.episodeID))
+        let audio = episodes.compactMap(\.localURL)
+        Diagnostics.emit("library.delete_show", fields: [
+            "episodes": "\(episodes.count)", "downloaded": "\(audio.count)"])
+        if let current = player?.current, ids.contains(current.episodeID) {
+            player?.stop()
+        }
+        pipeline?.forget(ids)
+        BackgroundDownloader.shared.cancelTransfers(for: ids.union(episodes.map(\.guid)))
+        for id in ids { DiagnosticRecorder.shared.eraseTraining(episode: id) }
+        context.delete(podcast)
+        try saveRequired("Unsubscribe podcast")
+        for url in audio { try? FileManager.default.removeItem(at: url) }
+    }
+
+    private func restore(_ chapters: [ChapterCommit], to episode: Episode) {
+        for value in chapters {
+            let chapter = Chapter(start: value.start, title: value.title, source: value.source)
+            chapter.episode = episode
+            context.insert(chapter)
         }
     }
 

@@ -34,9 +34,10 @@ enum UserOverride: Int, Codable, Sendable { case none = 0, notAnAd, adjusted }
     var feedETag: String?
     var feedLastModified: String?
     var playbackRate: Double?
-    var autoDownload: Bool
     // Optional so these preferences remain lightweight migrations for
-    // libraries created before per-podcast automation existed.
+    // libraries created before per-podcast automation existed. An unused
+    // `autoDownload` column was removed; dropping an attribute is also a
+    // lightweight migration.
     var autoQueueNewEpisodes: Bool?
     var autoPrepareEpisodeCount: Int?
     /// Explicit BCP-47 transcription language. Nil means the device locale
@@ -57,7 +58,6 @@ enum UserOverride: Int, Codable, Sendable { case none = 0, notAnAd, adjusted }
         self.lastRefreshedAt = nil
         self.feedETag = nil
         self.feedLastModified = nil
-        self.autoDownload = false
         self.autoQueueNewEpisodes = nil
         self.autoPrepareEpisodeCount = nil
         self.transcriptLanguageCode = nil
@@ -128,6 +128,11 @@ enum UserOverride: Int, Codable, Sendable { case none = 0, notAnAd, adjusted }
     var analysisRetryCount: Int?
     var preparationRetryNotBefore: Date?
     var preparationRequestedAt: Date?
+    /// Set by Prepare now and reprocessing: `PreparationScheduler` tier 2,
+    /// above the queue, and durable so a background relaunch keeps the
+    /// order. Cleared when the episode is ready. Optional for lightweight
+    /// migration.
+    var explicitPreparationAt: Date?
     /// Rejects callbacks from a superseded preparation run.
     var preparationGeneration: String?
     var transcriptJSON: Data?
@@ -142,6 +147,17 @@ enum UserOverride: Int, Codable, Sendable { case none = 0, notAnAd, adjusted }
     var analysisReleaseIdentity: String?
     var analysisGeneratedAt: Date?
     var chapterInputRevision: String?
+    /// Encoded `ChapterLedger`: the model-free input to the current chapter
+    /// list, plus the per-chunk checkpoint of an unfinished generation run.
+    /// Optional, like every field added after release, so the store migrates
+    /// lightweight.
+    var chapterLedgerJSON: Data?
+    /// `podcast:chapters` JSON URL from the feed. Fetched lazily, only for
+    /// episodes someone opens or prepares.
+    var publisherChaptersURL: String?
+    /// Inline Podlove Simple Chapters from the feed, as encoded
+    /// `[ExternalChapter]`.
+    var publisherChaptersJSON: Data?
     var podcast: Podcast?
 
     @Relationship(deleteRule: .cascade, inverse: \AdSegment.episode)
@@ -368,13 +384,32 @@ struct EpisodeArtifactState: Equatable, Sendable {
     }
 }
 
+/// Where a chapter list came from, in precedence order: a publisher's list is
+/// exact, chapters muxed into the audio are next, and generated ones fill in
+/// only when neither exists.
+enum ChapterSource: Int, Codable, Sendable {
+    case generated = 0
+    case publisher = 1
+    case embedded = 2
+}
+
 @Model final class Chapter {
     var start: Double
     var title: String
+    /// Optional for lightweight migration. Every chapter written before this
+    /// field existed was generated.
+    var sourceRaw: Int?
     var episode: Episode?
-    init(start: Double, title: String) {
+
+    var source: ChapterSource {
+        get { sourceRaw.flatMap(ChapterSource.init(rawValue:)) ?? .generated }
+        set { sourceRaw = newValue.rawValue }
+    }
+
+    init(start: Double, title: String, source: ChapterSource = .generated) {
         self.start = start
         self.title = title
+        self.sourceRaw = source.rawValue
     }
 }
 

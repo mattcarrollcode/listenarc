@@ -5,43 +5,32 @@ import SwiftData
 
 @MainActor
 final class BackgroundReliabilityTests: XCTestCase {
-    func testScopedOwnersAndRefreshCannotAuthorizeUnrelatedCompute() {
+    /// A grant ending pauses the in-flight work the remaining window does
+    /// not cover, and the playback window covers only its one episode.
+    func testGrantEndPausesInFlightWorkTheRemainingWindowDoesNotCover() {
         BackgroundRuntime.resetForTesting()
         defer { BackgroundRuntime.resetForTesting() }
-        let refresh = BackgroundRuntime.beginSystemTask(compute: false)
-        XCTAssertFalse(BackgroundRuntime.permitsCompute(for: "a", foreground: false))
-        let a = BackgroundRuntime.beginSystemTask()
-        BackgroundRuntime.bind(a, episodes: ["a"])
-        let b = BackgroundRuntime.beginSystemTask()
-        BackgroundRuntime.bind(b, episodes: ["b"])
+        let refresh = BackgroundRuntime.beginWindow(.refresh)
+        BackgroundRuntime.powerOverride = true
+        let processing = BackgroundRuntime.beginWindow(.processing)
+        XCTAssertEqual(BackgroundRuntime.currentWindow(foreground: false), .processingOnPower)
         var paused = 0
-        let stage = BackgroundRuntime.registerStage(episode: "a") { paused += 1 }
-        XCTAssertTrue(BackgroundRuntime.permitsCompute(for: "a", foreground: false))
-        XCTAssertFalse(BackgroundRuntime.permitsCompute(for: "c", foreground: false))
-        BackgroundRuntime.endSystemTask(a)
-        BackgroundRuntime.pauseUnownedStages(foreground: false)
-        XCTAssertEqual(paused, 1)
-        XCTAssertTrue(BackgroundRuntime.permitsCompute(for: "b", foreground: false))
-        BackgroundRuntime.unregisterStage(stage)
-        BackgroundRuntime.endSystemTask(b)
+        let stage = BackgroundRuntime.registerStage(.transcribe, episode: "a") { paused += 1 }
+        defer { BackgroundRuntime.unregisterStage(stage) }
+
+        BackgroundRuntime.endSystemTask(processing)
+        let remaining = BackgroundRuntime.currentWindow(foreground: false)
+        XCTAssertEqual(remaining, .refresh)
+        BackgroundRuntime.pauseUnownedStages(window: remaining)
+        XCTAssertEqual(paused, 1, "a refresh does not cover a transcription")
+
+        let playback = BackgroundRuntime.beginWindow(.playback, target: "b")
+        XCTAssertTrue(BackgroundRuntime.admitsNew(.transcribe, episode: "b", window: .playback))
+        XCTAssertFalse(BackgroundRuntime.admitsNew(.transcribe, episode: "a", window: .playback))
+        BackgroundRuntime.endSystemTask(playback)
         BackgroundRuntime.endSystemTask(refresh)
         XCTAssertFalse(BackgroundRuntime.hasLiveSystemTask)
-        XCTAssertTrue(BackgroundRuntime.permitsCompute(for: "a", foreground: true))
-    }
-    func testBatchProgressIncludesWorkerOtherThanWaitedEpisode() {
-        var batch = PreparationBatchProgress(members: ["waiting", "speech"])
-        batch.update("waiting", fraction: 1.0 / 3, ready: false)
-        let before = batch.completed
-        batch.update("speech", fraction: 0.6, ready: false)
-        XCTAssertGreaterThan(batch.completed, before)
-        let advanced = batch.completed
-        batch.update("speech", fraction: 0, ready: false)
-        batch.update("new-arrival", fraction: 1, ready: true)
-        XCTAssertEqual(batch.completed, advanced)
-        XCTAssertEqual(batch.total, 20_000)
-        batch.update("waiting", fraction: 1, ready: true)
-        batch.update("speech", fraction: 1, ready: true)
-        XCTAssertEqual(batch.completed, batch.total - 1, "Only task completion may report 100%")
+        XCTAssertEqual(BackgroundRuntime.currentWindow(foreground: true), .foreground)
     }
 
     func testSpeechInputSeeksLandmarkAndKeepsAbsoluteTime() async throws {

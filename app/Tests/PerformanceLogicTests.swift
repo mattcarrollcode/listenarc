@@ -125,8 +125,8 @@ final class PerformanceLogicTests: XCTestCase {
         XCTAssertNil(failedForecast.analyze.eta)
     }
 
-    func testPipelineAdmissionQueuesPromotesAndRenumbers() {
-        var admission = PipelineAdmission()
+    func testPreparationAdmissionQueuesPromotesAndRenumbers() {
+        var admission = PreparationCoordinator()
 
         XCTAssertEqual(admission.admit("a", capacity: 2), .started)
         XCTAssertEqual(admission.admit("b", capacity: 2), .started)
@@ -145,8 +145,8 @@ final class PerformanceLogicTests: XCTestCase {
         XCTAssertTrue(admission.waiting.isEmpty)
     }
 
-    func testPipelineAdmissionCancellationRemovesWorkAndPromotes() {
-        var admission = PipelineAdmission()
+    func testPreparationAdmissionCancellationRemovesWorkAndPromotes() {
+        var admission = PreparationCoordinator()
         XCTAssertEqual(admission.admit("a", capacity: 1), .started)
         XCTAssertEqual(admission.admit("b", capacity: 1), .queued(position: 1))
         XCTAssertEqual(admission.admit("c", capacity: 1), .queued(position: 2))

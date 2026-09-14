@@ -1,43 +1,33 @@
 import Foundation
-import BackgroundTasks
-import CryptoKit
-import SwiftData
-import UIKit
-import OSLog
 
 /// Background downloads and background processing.
 ///
-/// Two distinct mechanisms, because iOS treats them differently:
+/// Two mechanisms, because iOS treats them differently:
 ///
 /// * **Downloads** use a background `URLSession`, which the system continues
 ///   after the app is suspended and even after it is terminated. Completion is
 ///   delivered by relaunching the app into the background.
-/// * **Transcription and ad detection** use `BGProcessingTask`, which the
-///   system schedules when the device is idle and (as we request) charging.
-///   It is discretionary: iOS decides when, and may decide never.
+/// * **Transcription, ad detection, and chapters** run in the foreground, in
+///   the leaving grace window, and in `BGProcessingTask`s, which the system
+///   schedules when the device is idle — typically overnight on the charger.
+///   They are discretionary: iOS decides when.
 ///
-/// Because of that second point, background processing is treated as an
-/// optimisation, never a guarantee. Everything it does is also done in the
+/// None of it shows system UI. The app no longer submits continued-processing
+/// tasks (plans/SILENT-BACKGROUND-PREPARATION.md, G4), so background work is
+/// an optimisation, never a guarantee: everything also happens in the
 /// foreground, and every stage is resumable.
 enum BackgroundIdentifiers {
     static let processing = "app.listenarc.processing"
+    /// The same work, requested only while connected to power.
+    static let processingOnPower = "app.listenarc.processing.power"
+    static let processingIdentifiers = [processing, processingOnPower]
     static let refresh = "app.listenarc.refresh"
-    static let continuedPrefix = "app.listenarc.prepare."
     static let downloadSession = "app.listenarc.downloads"
 
-    /// Concrete continued-processing identifiers. `BGTaskScheduler.register`
-    /// **rejects a wildcard identifier** —
-    /// registering `app.listenarc.prepare.*` logs "Registration rejected; …
-    /// is not advertised in the application's Info.plist" and returns false,
-    /// even though `BGTaskSchedulerPermittedIdentifiers` advertises exactly
-    /// that wildcard. The plist wildcard only permits the concrete names
-    /// below; each one still has to be registered by name at launch.
-    ///
-    /// These are deliberately unrelated to pipeline concurrency: slot 0 is
-    /// the queue drainer and slot 1 is the direct, jump-the-queue request. The
-    /// Info.plist permits exactly these names, so keeping them concrete also
-    /// prevents a permitted-but-unregistered submission from terminating us.
-    static let continuedDrainer = "\(continuedPrefix)0"
-    static let continuedDirect = "\(continuedPrefix)1"
-    static let continuedSlots = [continuedDrainer, continuedDirect]
+    /// Continued-processing slots from earlier builds. Nothing submits them
+    /// any more. They stay permitted and registered for one release, with
+    /// handlers that complete at once, because iOS terminates an app when a
+    /// permitted identifier with a pending request has no registered
+    /// handler. Remove them from Info.plist in the release after.
+    static let retiredContinuedSlots = ["app.listenarc.prepare.0", "app.listenarc.prepare.1"]
 }

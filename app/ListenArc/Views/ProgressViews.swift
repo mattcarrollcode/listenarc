@@ -22,7 +22,7 @@ struct PipelineStepsView: View {
             }
             StageRow(index: 1, name: "Download", state: progress.download, compact: compact)
             StageRow(index: 2, name: "Transcribe", state: progress.transcribe, compact: compact)
-            StageRow(index: 3, name: "Find ads", state: progress.analyze, compact: compact)
+            StageRow(index: 3, name: "Ads", state: progress.analyze, compact: compact)
         }
     }
 }
@@ -37,10 +37,10 @@ private struct StageRow: View {
 
     private var tint: Color {
         switch state.phase {
-        case .done: return .green
-        case .active: return .accentColor
-        case .failed: return .red
-        case .waiting: return .secondary
+        case .done: return Palette.ringDone
+        case .active: return Palette.ringActive
+        case .failed: return Palette.problem
+        case .waiting: return Palette.hatch
         }
     }
 
@@ -71,16 +71,16 @@ private struct StageRow: View {
         switch state.phase {
         case .done:
             Image(systemName: "checkmark.circle.fill")
-                .font(.caption).foregroundStyle(.green)
+                .font(.caption).foregroundStyle(Palette.ringDone)
         case .failed:
             Image(systemName: "exclamationmark.circle.fill")
-                .font(.caption).foregroundStyle(.red)
+                .font(.caption).foregroundStyle(Palette.problem)
         case .active:
             Image(systemName: "\(index).circle.fill")
                 .font(.caption).foregroundStyle(.tint)
         case .waiting:
             Image(systemName: "\(index).circle")
-                .font(.caption).foregroundStyle(.tertiary)
+                .font(.caption).foregroundStyle(Palette.secondary)
         }
     }
 
@@ -108,7 +108,7 @@ struct PipelineInlineStatus: View {
         HStack(spacing: 6) {
             if let failure = progress.failure {
                 Image(systemName: "exclamationmark.triangle.fill")
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(Palette.attention)
                 Text(failure).lineLimit(1)
             } else if progress.queuePosition != nil {
                 Text(progress.currentLabel)

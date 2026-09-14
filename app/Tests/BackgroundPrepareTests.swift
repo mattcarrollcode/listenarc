@@ -4,11 +4,11 @@ import SwiftData
 import XCTest
 @testable import ListenArc
 
-/// Preparing an episode and queueing one both funnel into
-/// `BackgroundWork.prepareNow`, which submits a continued-processing request.
-/// `BGTaskScheduler` raises `NSInternalInconsistencyException` — uncatchable
-/// from Swift — when a submitted identifier has no registered launch handler,
-/// so these cover the submission path end to end rather than in pieces.
+/// Prepare now, queueing, and reprocessing all reach `BGTaskScheduler`. It
+/// raises `NSInternalInconsistencyException` — uncatchable from Swift — when
+/// a submitted identifier has no registered launch handler, so these cover
+/// the submission path end to end. None of them may submit a
+/// continued-processing request: those always show a Live Activity (G4).
 @MainActor
 final class BackgroundPrepareTests: XCTestCase {
     /// Retained for the duration of a test: releasing the container resets its
@@ -41,36 +41,34 @@ final class BackgroundPrepareTests: XCTestCase {
             forInfoDictionaryKey: "BGTaskSchedulerPermittedIdentifiers") as? [String] ?? []
     }
 
-    /// A wildcard is rejected by `register` even when the Info.plist advertises
-    /// it, so an identifier built from one can never be submitted safely.
-    func testContinuedSlotsAreConcreteRegisteredIdentifiers() {
-        XCTAssertFalse(BackgroundIdentifiers.continuedSlots.isEmpty)
-        for identifier in BackgroundIdentifiers.continuedSlots {
-            XCTAssertFalse(identifier.contains("*"),
-                           "\(identifier) cannot be registered and must never be submitted")
-            XCTAssertTrue(
-                identifier.hasPrefix(BackgroundIdentifiers.continuedPrefix),
-                "\(identifier) is outside the Info.plist permitted prefix")
-        }
-        XCTAssertTrue(
-            Set(BackgroundWork.availableContinuedSlots)
-                .isSubset(of: Set(BackgroundIdentifiers.continuedSlots)),
-            "only identifiers registered at launch may be submitted")
+    private func submissions(during body: () throws -> Void) rethrows -> [BGTaskRequest] {
+        var requests: [BGTaskRequest] = []
+        BackgroundWork.submissionObserver = { requests.append($0) }
+        defer { BackgroundWork.submissionObserver = nil }
+        try body()
+        return requests
     }
 
-    /// The crash this file exists for, at its actual source.
-    ///
+    private func assertSilent(_ requests: [BGTaskRequest],
+                              file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertFalse(requests.isEmpty, "leaving mid-way must find a processing request",
+                       file: file, line: line)
+        for request in requests {
+            XCTAssertFalse(request is BGContinuedProcessingTaskRequest,
+                           "\(request.identifier) would show a Live Activity", file: file, line: line)
+            XCTAssertTrue(BackgroundIdentifiers.processingIdentifiers.contains(request.identifier),
+                          "\(request.identifier) is not a processing request", file: file, line: line)
+        }
+    }
+
     /// `BGTaskScheduler.submit` distinguishes two kinds of unknown identifier.
-    /// One the Info.plist does not permit throws `BGTaskSchedulerErrorDomain`
-    /// Code 3, which `submit` logs. One the Info.plist *does* permit but that
-    /// has no registered launch handler raises
-    /// NSInternalInconsistencyException — "No launch handler registered for
-    /// task with identifier" — which Swift cannot catch and which an
-    /// Objective-C `@try`/`@catch` does not save the process from either.
-    ///
-    /// A wildcard entry permits every suffix, so it turns every such mismatch
-    /// into the fatal kind. Listing the identifiers concretely is what keeps
-    /// them recoverable.
+    /// One the Info.plist does not permit throws, which `submit` logs. One the
+    /// Info.plist *does* permit but that has no registered launch handler
+    /// raises NSInternalInconsistencyException, which nothing can catch. A
+    /// wildcard entry turns every mismatch into the fatal kind, so the list
+    /// is concrete — and it keeps the retired continued-processing slots for
+    /// one release, so a request an earlier build left pending still finds
+    /// its no-op handler.
     func testPermittedIdentifiersAreConcreteAndComplete() {
         XCTAssertFalse(permittedIdentifiers.isEmpty,
                        "Info.plist lost its permitted identifiers")
@@ -79,36 +77,39 @@ final class BackgroundPrepareTests: XCTestCase {
                 identifier.contains("*"),
                 "\(identifier) permits unregistered suffixes; a submission of one terminates the app")
         }
-        // Everything the app can submit has to be listed, or the system
-        // refuses to register a handler for it at launch.
-        let submittable = Set([BackgroundIdentifiers.processing,
-                               BackgroundIdentifiers.refresh]
-                              + BackgroundIdentifiers.continuedSlots)
+        let registered = Set(BackgroundIdentifiers.processingIdentifiers
+                             + [BackgroundIdentifiers.refresh]
+                             + BackgroundIdentifiers.retiredContinuedSlots)
         XCTAssertTrue(
-            submittable.isSubset(of: Set(permittedIdentifiers)),
-            "identifiers the app submits are missing from BGTaskSchedulerPermittedIdentifiers")
+            registered.isSubset(of: Set(permittedIdentifiers)),
+            "identifiers the app registers are missing from BGTaskSchedulerPermittedIdentifiers")
     }
 
     /// The launch handlers really installed, so the gates in `BackgroundWork`
-    /// are permitting real submissions rather than silently disabling them.
-    func testEveryContinuedSlotRegistersAtLaunch() {
-        XCTAssertEqual(Set(BackgroundWork.availableContinuedSlots),
-                       Set(BackgroundIdentifiers.continuedSlots),
-                       "a slot failed to register; its preparation gets no progress UI")
+    /// permit real submissions rather than silently disabling them.
+    func testEveryIdentifierRegistersAtLaunch() {
+        XCTAssertEqual(BackgroundWork.registeredProcessingIdentifiers,
+                       Set(BackgroundIdentifiers.processingIdentifiers))
+        XCTAssertEqual(Set(BackgroundWork.registeredRetiredSlots),
+                       Set(BackgroundIdentifiers.retiredContinuedSlots),
+                       "a request an earlier build left pending would find no handler")
     }
 
-    func testPreparingAnEpisodeDoesNotTerminateTheApp() throws {
+    func testPreparingAnEpisodeIsSilent() throws {
         let (episode, context) = try makeEpisode(guid: "prepare-now")
         let pipeline = Pipeline(context: context)
 
-        BackgroundWork.prepareNow(episode, pipeline: pipeline)
+        let requests = submissions {
+            BackgroundWork.prepareNow(episode, pipeline: pipeline)
+        }
 
-        XCTAssertNotNil(episode.preparationRequestedAt)
+        XCTAssertNotNil(episode.explicitPreparationAt)
         XCTAssertTrue(pipeline.isRunning(episode.guid),
                       "the tap must hand the episode to the pipeline")
+        assertSilent(requests)
     }
 
-    func testQueueingAnEpisodeDoesNotTerminateTheApp() throws {
+    func testQueueingAnEpisodeIsSilent() throws {
         let (episode, context) = try makeEpisode(guid: "queue-now")
         let pipeline = Pipeline(context: context)
         let app = AppModel()
@@ -116,12 +117,27 @@ final class BackgroundPrepareTests: XCTestCase {
         defer { app.autoPrepareQueuedEpisodes = previous }
         app.autoPrepareQueuedEpisodes = true
 
-        EpisodeAutomation.queue(episode, context: context, app: app,
-                                pipeline: pipeline)
+        let requests = submissions {
+            EpisodeAutomation.queue(episode, context: context, app: app,
+                                    pipeline: pipeline)
+        }
 
         XCTAssertNotNil(episode.addedToQueueAt)
         XCTAssertNotNil(episode.preparationRequestedAt)
         XCTAssertTrue(pipeline.isRunning(episode.guid),
                       "queueing with auto-prepare on must start preparation")
+        assertSilent(requests)
+    }
+
+    func testReprocessingIsSilent() throws {
+        let (episode, context) = try makeEpisode(guid: "reprocess-now")
+        let pipeline = Pipeline(context: context)
+
+        let requests = submissions {
+            pipeline.reprocess(episode, from: .download)
+        }
+
+        XCTAssertNotNil(episode.explicitPreparationAt)
+        assertSilent(requests)
     }
 }

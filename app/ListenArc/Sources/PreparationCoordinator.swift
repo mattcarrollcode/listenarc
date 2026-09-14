@@ -12,16 +12,30 @@ struct PreparationCoordinator: Sendable, Equatable {
 
     private(set) var running: Set<String> = []
     private(set) var waiting: [String] = []
+    /// `PreparationScheduler` priorities; lower is sooner. Equal priorities
+    /// stay first come, first served.
+    private var priorities: [String: Int] = [:]
 
-    mutating func admit(_ episodeID: String, capacity: Int) -> Decision {
-        guard !running.contains(episodeID), !waiting.contains(episodeID)
-        else { return .duplicate }
+    /// A waiting episode admitted again with a better priority moves up; the
+    /// call still reports `.duplicate`.
+    mutating func admit(_ episodeID: String, capacity: Int,
+                        priority: Int = .max) -> Decision {
+        if running.contains(episodeID) { return .duplicate }
+        if let index = waiting.firstIndex(of: episodeID) {
+            if priority < (priorities[episodeID] ?? .max) {
+                waiting.remove(at: index)
+                priorities[episodeID] = priority
+                insertWaiting(episodeID)
+            }
+            return .duplicate
+        }
         if running.count < max(1, capacity) {
             running.insert(episodeID)
             return .started
         }
-        waiting.append(episodeID)
-        return .queued(position: waiting.count)
+        priorities[episodeID] = priority
+        insertWaiting(episodeID)
+        return .queued(position: (waiting.firstIndex(of: episodeID) ?? waiting.count - 1) + 1)
     }
 
     mutating func finish(_ episodeID: String, capacity: Int) -> String? {
@@ -32,10 +46,17 @@ struct PreparationCoordinator: Sendable, Equatable {
     mutating func cancel(_ episodeID: String, capacity: Int) -> String? {
         if let index = waiting.firstIndex(of: episodeID) {
             waiting.remove(at: index)
+            priorities.removeValue(forKey: episodeID)
             return nil
         }
         guard running.remove(episodeID) != nil else { return nil }
         return promoteIfPossible(capacity: capacity)
+    }
+
+    private mutating func insertWaiting(_ episodeID: String) {
+        let priority = priorities[episodeID] ?? .max
+        let index = waiting.firstIndex { (priorities[$0] ?? .max) > priority } ?? waiting.count
+        waiting.insert(episodeID, at: index)
     }
 
     func isPending(_ episodeID: String) -> Bool {
@@ -50,14 +71,11 @@ struct PreparationCoordinator: Sendable, Equatable {
     private mutating func promoteIfPossible(capacity: Int) -> String? {
         guard running.count < max(1, capacity), !waiting.isEmpty else { return nil }
         let promoted = waiting.removeFirst()
+        priorities.removeValue(forKey: promoted)
         running.insert(promoted)
         return promoted
     }
 }
-
-/// Compatibility name retained for tests and callers while ownership is made
-/// explicit in the production pipeline.
-typealias PipelineAdmission = PreparationCoordinator
 
 /// Process-local guard paired with the durable generation stored on Episode.
 /// A superseded run cannot finish, pause, or publish delayed callbacks into

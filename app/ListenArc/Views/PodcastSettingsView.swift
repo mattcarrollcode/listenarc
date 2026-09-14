@@ -36,7 +36,7 @@ struct PodcastSettingsListView: View {
                 .listStyle(.plain)
             }
         }
-        .navigationTitle("Podcast settings")
+        .navigationTitle("Show settings")
         .navigationBarTitleDisplayMode(.inline)
     }
 }
@@ -53,16 +53,16 @@ struct PodcastSettingsView: View {
     var body: some View {
         Form {
             Section {
-                Toggle("Add new episodes to queue", isOn: Binding(
+                Toggle("Add new episodes to Up Next", isOn: Binding(
                     get: { podcast.queuesNewEpisodes },
                     set: { value in
                         podcast.autoQueueNewEpisodes = value
                         save()
                     }))
             } header: {
-                Text("Queue")
+                Text("Up Next")
             } footer: {
-                Text("New episodes from this podcast will be added to the end of your queue when the feed refreshes.")
+                Text("New episodes from this show join Up Next when its feed refreshes, at the top or bottom as set in Settings.")
             }
 
             Section {
@@ -113,7 +113,9 @@ struct PodcastSettingsView: View {
                     .lineLimit(2)
             }
         }
-        .navigationTitle("Podcast settings")
+        .scrollContentBackground(.hidden)
+        .background(Palette.ground)
+        .navigationTitle("Show settings")
         .navigationBarTitleDisplayMode(.inline)
         .task { refreshEpisodeCount() }
     }

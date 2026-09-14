@@ -41,6 +41,17 @@ final class PlayerService: NSObject {
         didSet { UserDefaults.standard.set(skipAdsEnabled, forKey: "skipAds") }
     }
 
+    /// Pauses at a moment, or when the episode ends instead of advancing.
+    enum SleepTimer: Equatable, Sendable {
+        case off
+        case at(Date)
+        case endOfEpisode
+    }
+
+    var sleepTimer: SleepTimer = .off {
+        didSet { if oldValue != sleepTimer { scheduleSleepTimer() } }
+    }
+
     private let transport: PlaybackTransporting
     private var restoringPreferences = false
     private var commandsAttached = false
@@ -50,8 +61,13 @@ final class PlayerService: NSObject {
     private var eventGate = PlaybackEventGate()
     private var interruptionPolicy = PlaybackInterruptionPolicy()
     private var playbackSegments: [PlaybackSegment] = []
+    /// Sorted chapter starts of the current episode, for chapter stepping and
+    /// Now Playing. Refreshed on load and when the episode's chapters change.
+    private var chapterStarts: [Double] = []
+    private var publishedChapterIndex: Int?
     private var skipSuppressedUntil: Double = -1
     private var skipToastTask: Task<Void, Never>?
+    private var sleepTask: Task<Void, Never>?
     private var isAdvancing = false
 
     /// Feed duration is provisional. This value exists only after AVFoundation
@@ -95,6 +111,9 @@ final class PlayerService: NSObject {
         NotificationCenter.default.addObserver(
             self, selector: #selector(handleSegmentsChanged),
             name: .listenArcEpisodeSegmentsDidChange, object: nil)
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(handleChaptersChanged),
+            name: .listenArcEpisodeChaptersDidChange, object: nil)
     }
 
     private func attachCommands() {
@@ -116,6 +135,15 @@ final class PlayerService: NSObject {
         }
     }
 
+    @objc private nonisolated func handleChaptersChanged(_ note: Notification) {
+        guard let episodeID = note.object as? String else { return }
+        Task { @MainActor [weak self] in
+            guard let self, self.current?.episodeID == episodeID else { return }
+            self.refreshChapters()
+            self.publishNowPlaying()
+        }
+    }
+
     /// SwiftUI supplies its model environment after constructing the player.
     func attach(modelContext: ModelContext) {
         attachCommands()
@@ -123,6 +151,23 @@ final class PlayerService: NSObject {
         queueStore.attach(modelContext: modelContext)
         updateNextTrackCommand()
     }
+
+    #if DEBUG
+    /// Shows an episode in the player without loading audio, just after its
+    /// first ad with the skip toast up, for screenshots (`-debugScreen player`).
+    func previewForScreenshot(_ episode: Episode) {
+        current = episode
+        duration = Self.validDuration(episode.duration)
+        refreshSegments()
+        refreshChapters()
+        if let ad = episode.activeAdSegments.sorted(by: { $0.start < $1.start }).first {
+            time = ad.end
+            lastSkip = SkipEvent(from: ad.start, to: ad.end)
+        } else {
+            time = episode.duration * 0.3
+        }
+    }
+    #endif
 
     @discardableResult
     func load(_ episode: Episode, autoplay: Bool = true) -> Bool {
@@ -150,6 +195,7 @@ final class PlayerService: NSObject {
             isPlayed: episode.isPlayed)
         skipSuppressedUntil = -1
         refreshSegments()
+        refreshChapters()
 
         transport.load(url: url, initialTime: time, generation: generation)
         if autoplay { play() }
@@ -168,6 +214,8 @@ final class PlayerService: NSObject {
         current = nil
         lastSkip = nil
         playbackSegments = []
+        chapterStarts = []
+        publishedChapterIndex = nil
         assetDuration = nil
         time = 0
         duration = 0
@@ -212,11 +260,39 @@ final class PlayerService: NSObject {
 
     func skip(_ delta: Double) { seek(to: time + delta) }
 
+    /// Start of the next chapter. Nothing happens in the last one.
+    func seekToNextChapter() {
+        guard let target = ChapterNavigation.nextStart(after: time, in: chapterStarts)
+        else { return }
+        seek(to: target)
+    }
+
+    /// Restarts the current chapter, or steps back one near its start.
+    func seekToPreviousChapter() {
+        guard let target = ChapterNavigation.previousStart(before: time, in: chapterStarts)
+        else { return }
+        seek(to: target)
+    }
+
     func undoLastSkip() {
         Diagnostics.emit("playback.undo_skip", episode: current?.episodeID)
         guard let event = lastSkip else { return }
+        PlaybackStats.revert(skipped: event.to - event.from)
         seek(to: event.from, suppressSkippingUntil: event.to)
         lastSkip = nil
+    }
+
+    private func scheduleSleepTimer() {
+        sleepTask?.cancel()
+        sleepTask = nil
+        guard case .at(let date) = sleepTimer else { return }
+        sleepTask = Task { [weak self] in
+            let delay = date.timeIntervalSinceNow
+            if delay > 0 { try? await Task.sleep(for: .seconds(delay)) }
+            guard !Task.isCancelled, let self else { return }
+            self.pause()
+            self.sleepTimer = .off
+        }
     }
 
     func dismissSkipToast() { lastSkip = nil }
@@ -224,6 +300,11 @@ final class PlayerService: NSObject {
     func refreshSegments() {
         guard let episode = current else { return }
         playbackSegments = PlaybackSkipPolicy.validSegments(episode.activeAdSegments)
+    }
+
+    private func refreshChapters() {
+        chapterStarts = current?.chapters.map(\.start).sorted() ?? []
+        publishedChapterIndex = ChapterNavigation.index(at: time, starts: chapterStarts)
     }
 
     private func handle(_ event: PlaybackTransportEvent) {
@@ -235,8 +316,12 @@ final class PlayerService: NSObject {
 
         switch event {
         case let .state(_, observation):
+            let wasPlaying = isPlaying
             transportState.observe(observation)
             publishNowPlaying()
+            if isPlaying != wasPlaying {
+                NotificationCenter.default.post(name: .listenArcPlaybackStateDidChange, object: nil)
+            }
         case let .failure(_, message):
             transportState.fail(message)
             publishNowPlaying()
@@ -290,6 +375,12 @@ final class PlayerService: NSObject {
             return
         }
 
+        // Now Playing carries the chapter number; publish only on a change.
+        if !chapterStarts.isEmpty,
+           ChapterNavigation.index(at: safeTime, starts: chapterStarts) != publishedChapterIndex {
+            publishNowPlaying()
+        }
+
         guard skipAdsEnabled, current != nil,
               let target = PlaybackSkipPolicy.target(
                 at: safeTime,
@@ -297,6 +388,7 @@ final class PlayerService: NSObject {
                 suppressedUntil: skipSuppressedUntil) else { return }
 
         let event = SkipEvent(from: safeTime, to: target)
+        PlaybackStats.record(skipped: target - safeTime)
         Diagnostics.emit("playback.ad_skip", episode: current?.episodeID,
                          fields: ["from_seconds": "\(safeTime)", "to_seconds": "\(target)"])
         skipSuppressedUntil = target
@@ -319,6 +411,12 @@ final class PlayerService: NSObject {
         positionPersistence.finish(
             episode: finished, measuredDuration: assetDuration)
         time = finished.playPosition
+
+        if sleepTimer == .endOfEpisode {
+            sleepTimer = .off
+            pause()
+            return
+        }
 
         guard queueStore.isAttached else {
             stop()
@@ -374,14 +472,19 @@ final class PlayerService: NSObject {
 
     private func publishNowPlaying() {
         guard let episode = current else { return }
+        let elapsed = PlaybackPositionPolicy.validTime(
+            time, measuredDuration: assetDuration)
+        let chapter = ChapterNavigation.index(at: elapsed, starts: chapterStarts)
+        publishedChapterIndex = chapter
         publisher.publish(PlaybackNowPlayingSnapshot(
             title: episode.title,
             artist: episode.podcast?.title ?? "",
             artworkURL: episode.podcast?.artworkURL,
-            elapsed: PlaybackPositionPolicy.validTime(
-                time, measuredDuration: assetDuration),
+            elapsed: elapsed,
             duration: assetDuration,
-            rate: isPlaying ? Self.validRate(rate) : 0))
+            rate: isPlaying ? Self.validRate(rate) : 0,
+            chapterNumber: chapter,
+            chapterCount: chapterStarts.isEmpty ? nil : chapterStarts.count))
     }
 
     private static func validRate(_ value: Double) -> Double {

@@ -85,7 +85,7 @@ struct PipelineProgress: Sendable, Equatable {
         if transcribe.isActive { return "Transcribing" }
         if download.isActive { return "Downloading" }
         if isComplete { return "Ready" }
-        if isPaused { return "Paused — resumes in the background" }
+        if isPaused { return "Paused — continues while charging or when you open ListenArc" }
         if let queuePosition { return "Queued · \(Self.ordinal(queuePosition)) in line" }
         return "Queued"
     }
@@ -113,21 +113,44 @@ enum Estimates {
     /// before it starts, and as the seed for the live estimator.
     static let transcriptionRealtimeFactor: Double = 39.5
 
-    /// The ad stage stopped being "the lexical detector" when the Core ML
-    /// release joined it: it now loads the model, runs one prediction per
-    /// window, and only then fuses that with the lexical pass. Its cost tracks
-    /// episode length rather than being a constant, so predict it from the
-    /// audio duration. Device measurements: 0.862 s of Core ML per 60 minutes
-    /// of audio, and a lexical+engine pass of 639 ms for an 82-minute fixture.
-    /// The fixed term covers loading the model on the first episode after
-    /// launch, which later episodes get for free.
-    static let analysisSecondsPerAudioHour: Double = 1.5
-    static let analysisFixedSeconds: Double = 0.5
+    /// The ad stage loads the Core ML release, runs one encoder prediction per
+    /// 512-token window and a whole-episode head, then fuses that with the
+    /// lexical pass, so its cost tracks episode length.
+    ///
+    /// The v6 BERT-base release has no iPhone measurement yet. The seed scales
+    /// its Mac CPU figure (~1.7 s per audio hour: 7.34 s for a 5,240-row
+    /// fixture at roughly 1,200 rows an hour) by an assumed 3× for an iPhone
+    /// CPU. Every completed pass on this device then replaces the seed through
+    /// `recordAnalysis`, so the estimate converges on what this phone does.
+    static let defaultAnalysisSecondsPerAudioHour: Double = 5
+    /// Loading the ~209 MiB encoder on the first episode after launch.
+    static let analysisFixedSeconds: Double = 3
+    static let analysisRateKey = "analysisSecondsPerAudioHour"
+
+    static func analysisSecondsPerAudioHour(
+        defaults: UserDefaults = .standard
+    ) -> Double {
+        let learned = defaults.double(forKey: analysisRateKey)
+        return learned > 0 ? learned : defaultAnalysisSecondsPerAudioHour
+    }
 
     static func analysisSeconds(audioDuration: Double) -> Double {
         guard audioDuration > 0 else { return analysisFixedSeconds }
         return analysisFixedSeconds
-            + audioDuration / 3_600 * analysisSecondsPerAudioHour
+            + audioDuration / 3_600 * analysisSecondsPerAudioHour()
+    }
+
+    /// Folds one measured ad pass into the learned rate. Short episodes are
+    /// dominated by fixed costs and would skew a per-hour figure, so only
+    /// passes over five minutes of audio count.
+    static func recordAnalysis(seconds: Double, audioDuration: Double,
+                               defaults: UserDefaults = .standard) {
+        guard seconds.isFinite, seconds > 0, audioDuration.isFinite,
+              audioDuration >= 300 else { return }
+        let rate = seconds / (audioDuration / 3_600)
+        guard rate.isFinite, rate > 0, rate < 3_600 else { return }
+        let prior = defaults.double(forKey: analysisRateKey)
+        defaults.set(prior > 0 ? prior * 0.7 + rate * 0.3 : rate, forKey: analysisRateKey)
     }
 
     /// Podcast enclosures are typically 64–128 kbps; 96 kbps is a fair middle

@@ -66,6 +66,7 @@ func addPodcast(
             duration: item.duration,
             enclosureURL: item.enclosureURL,
             enclosureLength: item.enclosureLength)
+        applyPublisherChapters(item, to: episode)
         episode.podcast = podcast
         _ = episode.ensureIdentity(podcast: podcast)
         context.insert(episode)
@@ -100,11 +101,21 @@ enum FeedMergeError: LocalizedError {
     var errorDescription: String? { "The podcast feed has no playable episodes." }
 }
 
+/// Records the publisher's chapter inputs. They are only inputs: the chapter
+/// worker applies them when the episode is opened or prepared, so refreshing
+/// a large feed never fetches hundreds of chapter files.
+private func applyPublisherChapters(_ item: ParsedItem, to episode: Episode) {
+    episode.publisherChaptersURL = item.chaptersURL
+    episode.publisherChaptersJSON = item.inlineChapters.count >= 2
+        ? PublisherChapters.encode(item.inlineChapters) : nil
+}
+
 private func merge(_ item: ParsedItem, into episode: Episode) {
     if !item.title.isEmpty { episode.title = item.title }
     episode.subtitle = item.subtitle
     episode.pubDate = item.pubDate
     episode.enclosureLength = item.enclosureLength
+    applyPublisherChapters(item, to: episode)
     if episode.assetDurationMeasured != true, item.duration > 0 {
         episode.duration = item.duration
     }
@@ -165,6 +176,8 @@ private struct EpisodeMergeSnapshot {
     let replacementEnclosureURL: String?
     let internalID: String?
     let publisherIdentity: String?
+    let publisherChaptersURL: String?
+    let publisherChaptersJSON: Data?
 
     init(_ episode: Episode) {
         title = episode.title
@@ -176,6 +189,8 @@ private struct EpisodeMergeSnapshot {
         replacementEnclosureURL = episode.replacementEnclosureURL
         internalID = episode.internalID
         publisherIdentity = episode.publisherIdentity
+        publisherChaptersURL = episode.publisherChaptersURL
+        publisherChaptersJSON = episode.publisherChaptersJSON
     }
 
     func restore(_ episode: Episode) {
@@ -188,5 +203,7 @@ private struct EpisodeMergeSnapshot {
         episode.replacementEnclosureURL = replacementEnclosureURL
         episode.internalID = internalID
         episode.publisherIdentity = publisherIdentity
+        episode.publisherChaptersURL = publisherChaptersURL
+        episode.publisherChaptersJSON = publisherChaptersJSON
     }
 }

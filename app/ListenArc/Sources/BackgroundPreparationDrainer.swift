@@ -37,15 +37,18 @@ struct BackgroundPreparationDrainResult: Equatable {
     var failed: Int = 0
 }
 
-/// Shared queue-draining loop for the continued task and Simulator logic
+/// Shared queue-draining loop for processing tasks and Simulator logic
 /// tests. It re-fetches after every episode so work requested during a live
 /// pass joins that same grant, while the attempted set prevents a retryable
 /// failure from spinning forever inside one grant.
 @MainActor
 enum BackgroundPreparationDrainer {
+    /// `isRetired` names episodes deleted while the drain was running; they
+    /// are not read after `process` returns.
     static func run(
         fetchPending: () -> [Episode],
         isExpired: () -> Bool,
+        isRetired: (String) -> Bool = { _ in false },
         willProcess: (Episode, Int, Int) -> Void = { _, _, _ in },
         process: (Episode) async -> Void
     ) async -> BackgroundPreparationDrainResult {
@@ -62,11 +65,13 @@ enum BackgroundPreparationDrainer {
                 !attemptedGUIDs.contains($0.episodeID)
             }) else { break }
 
+            let id = episode.episodeID
             willProcess(episode, attempted, max(1, seenGUIDs.count))
-            attemptedGUIDs.insert(episode.episodeID)
+            attemptedGUIDs.insert(id)
             let before = episode.processing
             await process(episode)
             attempted += 1
+            guard !isRetired(id) else { continue }
             if episode.processing != before { advanced += 1 }
             if episode.processing != .ready || episode.analysisDegradation != nil { failed += 1 }
         }
@@ -77,12 +82,4 @@ enum BackgroundPreparationDrainer {
             expired: isExpired(),
             remaining: fetchPending().count, failed: failed)
     }
-}
-
-@MainActor
-final class ContinuedDrainerProgress {
-    var episode: Episode?
-    var completed = 0
-    var advanced = 0
-    var total = 1
 }
