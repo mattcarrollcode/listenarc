@@ -143,7 +143,7 @@ func shippingChapters(chunk: Chunk, prompt: String,
             instructions: PromptRender.appStructuredInstructions)
         let response = try await session.respond(
             to: prompt, generating: AppChaptersResult.self,
-            options: GenerationOptions(sampling: .greedy))
+            options: GenerationOptions(samplingMode: .greedy))
         return (response.content.chapters.filter { inBody($0.startLine) }
             .map { chapter($0.startLine, $0.title) }, false)
     } catch let error as LanguageModelSession.GenerationError {
@@ -154,7 +154,7 @@ func shippingChapters(chunk: Chunk, prompt: String,
                 instructions: PromptRender.chaptersTextInstructions)
             let text = try await session.respond(
                 to: prompt,
-                options: GenerationOptions(sampling: .greedy, maximumResponseTokens: 200)).content
+                options: GenerationOptions(samplingMode: .greedy, maximumResponseTokens: 200)).content
             guard let kept = TextChapterParser.restrained(
                 TextChapterParser.parse(text).filter { inBody($0.line) }) else { return ([], false) }
             return (kept.map { chapter($0.line, $0.title) }, true)

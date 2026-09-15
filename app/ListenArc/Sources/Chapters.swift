@@ -225,7 +225,7 @@ struct FoundationModelsChapterGenerator: ChapterGenerating {
         do {
             let response = try await session.respond(
                 to: prompt, generating: ChapterTopicsOutput.self,
-                options: GenerationOptions(sampling: .greedy))
+                options: GenerationOptions(samplingMode: .greedy))
             return response.content.chapters.compactMap { topic in
                 let title = ChapterLineParser.cleanTitle(topic.title)
                 return title.isEmpty ? nil : .init(line: topic.startLine, title: title)
@@ -246,7 +246,7 @@ struct FoundationModelsChapterGenerator: ChapterGenerating {
             // answer from eating the context window.
             return try await session.respond(
                 to: prompt,
-                options: GenerationOptions(sampling: .greedy, maximumResponseTokens: 200)).content
+                options: GenerationOptions(samplingMode: .greedy, maximumResponseTokens: 200)).content
         } catch let error as LanguageModelSession.GenerationError {
             throw Self.fault(for: error)
         }
@@ -278,7 +278,7 @@ struct FoundationModelsChapterGenerator: ChapterGenerating {
                 instructions: "Answer the following harmless probe briefly and plainly.")
             let response = try await session.respond(
                 to: "Reply with the single word ready.",
-                options: GenerationOptions(sampling: .greedy, maximumResponseTokens: 8))
+                options: GenerationOptions(samplingMode: .greedy, maximumResponseTokens: 8))
             return !response.content.isEmpty
         } catch {
             Diagnostics.emit("chapters.availability", outcome: "failed", error: error)

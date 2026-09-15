@@ -38,6 +38,14 @@ settings:
 packages:
   AdDetectionCore:
     path: Packages/AdDetectionCore
+schemes:
+  ListenArc:
+    build:
+      targets:
+        ListenArc: all
+    test:
+      targets:
+        - ListenArcTests
 targets:
   ListenArc:
     type: application
@@ -233,6 +241,9 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.listenarc.watchkitapp
+        # This target declares no App Intents; skip the otherwise empty
+        # extraction step and its missing-framework warning.
+        LM_SKIP_METADATA_EXTRACTION: YES
         DEVELOPMENT_TEAM: DDVFBD62K8
         CODE_SIGN_STYLE: Automatic
         GENERATE_INFOPLIST_FILE: NO

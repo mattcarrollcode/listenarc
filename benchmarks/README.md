@@ -30,7 +30,7 @@ entirely on device, using Apple's `SpeechAnalyzer` (Speech framework) and
 
 ## Requirements
 
-- macOS 26+ on Apple Silicon, Xcode 26+ / Swift 6.2+
+- macOS 26+ on Apple Silicon, Xcode 27+ / Swift 6.4+
 - `ffmpeg`, `python3` on `PATH`
 - For step 3: **Apple Intelligence enabled** (System Settings → Apple Intelligence & Siri)
 - For the device benchmark: a paired iPhone (15 Pro or newer) with Developer Mode on

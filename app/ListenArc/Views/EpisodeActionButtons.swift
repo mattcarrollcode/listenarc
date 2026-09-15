@@ -1,4 +1,5 @@
 import SwiftUI
+import SwiftData
 
 /// The single preparation affordance used across episode surfaces. Keeping
 /// eligibility here prevents one screen from starting duplicate work while

@@ -260,8 +260,9 @@ func chapterList(from r: ChaptersResult, chunk: Chunk) -> [Chapter] {
     return out
 }
 
-let options = GenerationOptions(sampling: .greedy)
+let options = GenerationOptions(samplingMode: .greedy)
 
+@MainActor
 func runPass(_ pass: String) async {
     for chunk in chunks {
         if stopFlag.isSet { return }

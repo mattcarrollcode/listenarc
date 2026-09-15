@@ -10,7 +10,7 @@ L3: That is the highest reading since 2021.
 func run<T: Generable>(_ n: String, _ ty: T.Type, _ instr: String) async {
     let s = LanguageModelSession(model: m, instructions: instr)
     let t0 = Date()
-    do { let r = try await s.respond(to: body, generating: ty, options: GenerationOptions(sampling: .greedy))
+    do { let r = try await s.respond(to: body, generating: ty, options: GenerationOptions(samplingMode: .greedy))
          print("  \(n) OK in \(String(format:"%.2f",Date().timeIntervalSince(t0)))s -> \(r.content)") }
     catch { print("  \(n) FAIL \(("\(error)").prefix(60))") }
 }

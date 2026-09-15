@@ -44,15 +44,27 @@ final class BackgroundReliabilityTests: XCTestCase {
             for i in 0..<32_000 { buffer.floatChannelData![0][i] = i < 16_000 ? 0.1 : 0.7 }
             try file.write(from: buffer)
         }
-        let input = try SpeechFileInput(url: url, offset: 1, format: format)
+        // Speech on iOS 27 requires signed 16-bit input. Keep the source
+        // floating point so this also exercises the production conversion.
+        let speechFormat = try XCTUnwrap(AVAudioFormat(commonFormat: .pcmFormatInt16,
+            sampleRate: 16_000, channels: 1, interleaved: true))
+        let input = try SpeechFileInput(url: url, offset: 1, format: speechFormat)
         let first = try await input.next()
         let value = try XCTUnwrap(first)
         XCTAssertEqual(try XCTUnwrap(value.bufferStartTime).seconds, 1, accuracy: 0.0001)
-        XCTAssertEqual(value.buffer.floatChannelData![0][0], 0.7, accuracy: 0.001)
-        var sourceCount = Int(value.buffer.frameLength)
+        // AnalyzerInput can materialize a temporary buffer. Its channel
+        // pointer is valid only while that buffer remains alive.
+        let firstBuffer = value.buffer
+        let firstSample = try withExtendedLifetime(firstBuffer) {
+            let channels = try XCTUnwrap(firstBuffer.int16ChannelData)
+            return Double(channels[0][0]) / 32_768
+        }
+        XCTAssertEqual(firstSample, 0.7, accuracy: 0.001)
+        var sourceCount = Int(firstBuffer.frameLength)
         while let tail = try await input.next() { sourceCount += Int(tail.buffer.frameLength) }
         XCTAssertEqual(sourceCount, 16_000)
-        let convertedFormat = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 24_000, channels: 1))
+        let convertedFormat = try XCTUnwrap(AVAudioFormat(commonFormat: .pcmFormatInt16,
+            sampleRate: 24_000, channels: 1, interleaved: true))
         let converted = try SpeechFileInput(url: url, offset: 1, format: convertedFormat)
         var previous = 1.0
         var count = 0
@@ -64,7 +76,7 @@ final class BackgroundReliabilityTests: XCTestCase {
         }
         XCTAssertGreaterThan(count, 23_000)
         XCTAssertLessThan(count, 25_000)
-        let atEnd = try SpeechFileInput(url: url, offset: 2, format: format)
+        let atEnd = try SpeechFileInput(url: url, offset: 2, format: speechFormat)
         let empty = try await atEnd.next()
         XCTAssertNil(empty)
         let canceled = Task { try await input.next() }
@@ -96,7 +108,8 @@ final class BackgroundReliabilityTests: XCTestCase {
         }
         for rate in [16_000.0, 24_000, 44_100, 48_000] {
             for offset in [0.0, 0.137] {
-                let format = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: rate, channels: 1))
+                let format = try XCTUnwrap(AVAudioFormat(commonFormat: .pcmFormatInt16,
+                    sampleRate: rate, channels: 1, interleaved: true))
                 let input = try SpeechFileInput(url: url, offset: offset, format: format)
                 var buffers = 0
                 var end = CMTime.zero

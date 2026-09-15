@@ -4,7 +4,7 @@ ListenArc is an iPhone podcast player that transcribes episodes on device and co
 
 ## Prerequisites
 
-- macOS with Xcode and at least one available iPhone simulator runtime for app tests.
+- macOS with Xcode 27 or later and at least one available iPhone simulator runtime for app tests. The app still supports iOS 26.
 - The watchOS platform (Xcode → Settings → Components). The `ListenArc` scheme embeds the Apple Watch app, and Xcode refuses to build it without watchOS installed.
 - Swift 6 and [XcodeGen](https://github.com/yonaskolb/XcodeGen).
 - Python 3.12 and [uv](https://docs.astral.sh/uv/).

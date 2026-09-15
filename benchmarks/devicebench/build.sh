@@ -46,6 +46,8 @@ cat > "$APP/Info.plist" <<PLIST
   <key>MinimumOSVersion</key><string>26.0</string>
   <key>UIDeviceFamily</key><array><integer>1</integer></array>
   <key>UILaunchScreen</key><dict/>
+  <key>UIApplicationSceneManifest</key>
+  <dict><key>UIApplicationSupportsMultipleScenes</key><false/></dict>
   <key>UISupportedInterfaceOrientations</key>
   <array><string>UIInterfaceOrientationPortrait</string></array>
   <key>NSSpeechRecognitionUsageDescription</key>

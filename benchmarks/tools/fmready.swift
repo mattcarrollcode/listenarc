@@ -26,7 +26,7 @@ do {
     let r = try await s.respond(
         to: "Passage: \"This message comes from Mint Mobile. Shop plans at mintmobile.com slash switch.\"",
         generating: Probe.self,
-        options: GenerationOptions(sampling: .greedy))
+        options: GenerationOptions(samplingMode: .greedy))
     print("READY generation ok in \(String(format: "%.2f", Date().timeIntervalSince(t0)))s -> isAd=\(r.content.isAdvertisement) brand=\(r.content.brand) contextSize=\(m.contextSize)")
     exit(0)
 } catch {

@@ -137,6 +137,7 @@ func sysctlString(_ n: String) -> String {
 }
 
 // ---------------------------------------------------------------- benchmark
+@MainActor
 func runBenchmark() async {
     UIDevice.current.isBatteryMonitoringEnabled = true
     let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
@@ -305,7 +306,7 @@ func runBenchmark() async {
         do {
             let s = LanguageModelSession(model: m, instructions: PromptRender.adsInstructions)
             _ = try await s.respond(to: "L0: This message comes from Mint Mobile. Shop at mintmobile.com slash switch.",
-                                    generating: AdsResult.self, options: GenerationOptions(sampling: .greedy))
+                                    generating: AdsResult.self, options: GenerationOptions(samplingMode: .greedy))
             r.llmProbeOK = true
             log("LLM probe OK")
         } catch {
@@ -326,7 +327,7 @@ func runBenchmark() async {
                 var lastRaw: GeneratedContent? = nil
                 do {
                     for try await snap in sess.streamResponse(to: body, generating: AdsResult.self,
-                                                              options: GenerationOptions(sampling: .greedy)) {
+                                                              options: GenerationOptions(samplingMode: .greedy)) {
                         if ttft == nil { ttft = Date().timeIntervalSince(t) }
                         snaps += 1; lastRaw = snap.rawContent
                     }
@@ -364,11 +365,28 @@ func runBenchmark() async {
 }
 
 final class AppDelegate: UIResponder, UIApplicationDelegate {
-    var window: UIWindow?
     func application(_ application: UIApplication,
                      didFinishLaunchingWithOptions o: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         application.isIdleTimerDisabled = true
-        let w = UIWindow(frame: UIScreen.main.bounds)
+        return true
+    }
+
+    func application(_ application: UIApplication,
+                     configurationForConnecting session: UISceneSession,
+                     options: UIScene.ConnectionOptions) -> UISceneConfiguration {
+        let configuration = UISceneConfiguration(name: "Benchmark", sessionRole: session.role)
+        configuration.delegateClass = SceneDelegate.self
+        return configuration
+    }
+}
+
+final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
+    var window: UIWindow?
+
+    func scene(_ scene: UIScene, willConnectTo session: UISceneSession,
+               options connectionOptions: UIScene.ConnectionOptions) {
+        guard let windowScene = scene as? UIWindowScene else { return }
+        let w = UIWindow(windowScene: windowScene)
         let vc = UIViewController(); vc.view.backgroundColor = .black
         let label = UILabel(frame: w.bounds.insetBy(dx: 20, dy: 20))
         label.numberOfLines = 0; label.textColor = .green; label.font = .monospacedSystemFont(ofSize: 14, weight: .regular)
@@ -379,7 +397,6 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
             await runBenchmark()
             label.text = "benchmark complete — see results.json"
         }
-        return true
     }
 }
 

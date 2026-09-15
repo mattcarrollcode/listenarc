@@ -483,7 +483,7 @@ final class Pipeline {
                 // this call identical to the redetect path so a first pass
                 // cannot disagree with a later re-run.
                 let analysisEstimator = RateBox()
-                try await withBackgroundStage("detect") {
+                try await withBackgroundStage("detect") { [self] in
                     try self.requireCurrentGeneration(generation, episodeID: guid)
                     try await self.detectAndPersist(
                         episode: episode, episodeID: guid, transcript: segments,
@@ -622,7 +622,7 @@ final class Pipeline {
             }
             do {
                 try Task.checkCancellation()
-                try await withBackgroundStage("detect", episodeID: guid) {
+                try await withBackgroundStage("detect", episodeID: guid) { [self] in
                     try await self.detectAndPersist(
                         episode: episode, episodeID: guid, transcript: segments
                     ) { [weak self] fraction in
