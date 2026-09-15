@@ -37,6 +37,7 @@ var audioPath: String?
 var slug: String?
 var outDir = "data/transcripts"
 var forceRestart = false
+var keepPCM = false
 var localeID = "en-US"
 
 var it = CommandLine.arguments.dropFirst().makeIterator()
@@ -47,11 +48,12 @@ while let a = it.next() {
     case "--out": outDir = it.next() ?? outDir
     case "--locale": localeID = it.next() ?? localeID
     case "--force": forceRestart = true
+    case "--keep-pcm": keepPCM = true
     default: log("unknown arg \(a)")
     }
 }
 guard let audioPath, let slug else {
-    log("usage: transcribe --audio <file> --slug <name> [--out <dir>] [--locale en-US] [--force]")
+    log("usage: transcribe --audio <file> --slug <name> [--out <dir>] [--locale en-US] [--force] [--keep-pcm]")
     exit(2)
 }
 
@@ -81,6 +83,14 @@ if let d = try? Data(contentsOf: stateURL), let s = try? dec.decode(RunState.sel
 }
 
 if state.complete {
+    // Older versions marked completion before writing the final transcript.
+    // Never silently skip an episode with a missing or inconsistent final file.
+    do {
+        try validateTranscript(at: jsonURL, slug: slug, segmentCount: state.segmentsWritten)
+    } catch {
+        log("ERROR: completed checkpoint has no valid final transcript: \(error). Restore the transcript or rerun with --force.")
+        exit(1)
+    }
     log("SKIP \(slug): already complete (checkpoint says done through \(state.doneThroughSec)s)")
     exit(0)
 }
@@ -160,11 +170,16 @@ final class Checkpointer: @unchecked Sendable {
         if let d = try? e.encode(state) { try? d.write(to: stateURL) }
     }
 
-    func markComplete(processingSec: Double) {
+    func markComplete(processingSec: Double) throws {
         lock.lock(); defer { lock.unlock() }
-        state.complete = true
-        state.accumulatedProcessingSec = processingSec
-        flushLocked()
+        var completed = state
+        completed.complete = true
+        completed.accumulatedProcessingSec = processingSec
+        completed.doneThroughSec = maxEnd
+        completed.segmentsWritten = segments.count
+        try handle.synchronize()
+        try JSONEncoder().encode(completed).write(to: stateURL, options: .atomic)
+        state = completed
     }
 }
 
@@ -381,25 +396,20 @@ let segs = checkpointer.segments.sorted { $0.start < $1.start }
 let interrupted = stopFlag.isSet
 
 if !interrupted {
-    checkpointer.markComplete(processingSec: totalProcessing)
-
     let full = ["slug": slug,
                 "audio": audioURL.lastPathComponent,
                 "locale": resolvedLocale.identifier] as [String: String]
-    struct Out: Codable {
-        let slug: String; let audio: String; let locale: String
-        let audioDurationSec: Double; let segmentCount: Int; let segments: [Segment]
-    }
-    let out = Out(slug: full["slug"]!, audio: full["audio"]!, locale: full["locale"]!,
+    let out = TranscriptOutput(slug: full["slug"]!, audio: full["audio"]!, locale: full["locale"]!,
                   audioDurationSec: audioDuration, segmentCount: segs.count, segments: segs)
-    try enc.encode(out).write(to: jsonURL)
+    try enc.encode(out).write(to: jsonURL, options: .atomic)
+    try validateTranscript(at: jsonURL, slug: slug, segmentCount: segs.count)
 
     var txt = ""
     for s in segs {
         let m = Int(s.start) / 60, sec = Int(s.start) % 60
         txt += String(format: "[%02d:%02d] %@\n", m, sec, s.text)
     }
-    try Data(txt.utf8).write(to: txtURL)
+    try Data(txt.utf8).write(to: txtURL, options: .atomic)
 }
 
 let sum = sampler.summary
@@ -436,8 +446,21 @@ let metrics = Metrics(
     daemonPeakResidentBytes: daemons.active.map(\.peakResidentBytes).max() ?? 0,
     daemonCPUSeconds: daemons.active.reduce(0) { $0 + $1.cpuDeltaSeconds }
 )
-try enc.encode(metrics).write(to: metURL)
-try enc.encode(sampler.allSamples).write(to: samplesURL)
+try enc.encode(metrics).write(to: metURL, options: .atomic)
+try enc.encode(sampler.allSamples).write(to: samplesURL, options: .atomic)
+
+if !interrupted {
+    // Commit completion only after every output has been persisted successfully.
+    try checkpointer.markComplete(processingSec: totalProcessing)
+    if !keepPCM {
+        do {
+            try FileManager.default.removeItem(at: pcmURL)
+            log("removed regenerated PCM cache: \(pcmURL.lastPathComponent)")
+        } catch {
+            log("WARNING: could not remove PCM cache: \(error)")
+        }
+    }
+}
 
 // Release the reservation so repeated runs don't exhaust the 5-locale budget.
 _ = await AssetInventory.release(reservedLocale: resolvedLocale)

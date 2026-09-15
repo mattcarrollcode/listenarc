@@ -1,5 +1,24 @@
 import Foundation
 
+struct TranscriptOutput: Codable {
+    let slug: String
+    let audio: String
+    let locale: String
+    let audioDurationSec: Double
+    let segmentCount: Int
+    let segments: [Segment]
+}
+
+func validateTranscript(at url: URL, slug: String, segmentCount: Int) throws {
+    let output = try JSONDecoder().decode(TranscriptOutput.self, from: Data(contentsOf: url))
+    guard output.slug == slug, output.segmentCount == segmentCount,
+          output.segments.count == segmentCount,
+          output.audioDurationSec.isFinite, output.audioDurationSec >= 0 else {
+        throw NSError(domain: "TranscriptOutput", code: 1,
+                      userInfo: [NSLocalizedDescriptionKey: "Transcript does not match its completion checkpoint"])
+    }
+}
+
 struct Word: Codable {
     let s: Double          // start seconds (absolute, from start of episode)
     let e: Double          // end seconds

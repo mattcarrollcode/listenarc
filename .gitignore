@@ -1,4 +1,5 @@
 .DS_Store
+benchmarks/backups/
 # User-exported diagnostics may contain private notes and training excerpts.
 /diagnostics/
 __pycache__/

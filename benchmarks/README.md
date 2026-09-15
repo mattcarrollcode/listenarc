@@ -184,6 +184,7 @@ Every step is safe to re-run. Completed work is skipped via checkpoint files
 | `--out <dir>` | default `data/transcripts` |
 | `--locale en-US` | any `SpeechTranscriber.supportedLocales` entry |
 | `--force` | discard checkpoint and start over |
+| `--keep-pcm` | keep decoded WAV intermediates after successful transcription; interrupted runs always retain them |
 
 `analyze`:
 
@@ -199,6 +200,42 @@ Every step is safe to re-run. Completed work is skipped via checkpoint files
 | `--force` | discard checkpoint |
 
 ## Outputs per episode
+
+Successful transcription atomically writes and validates the final transcript,
+writes metrics, then commits completion before removing its regenerated PCM WAV.
+Final JSON, text, timing/confidence data and resume records remain available.
+An inconsistent completed checkpoint now fails instead of silently skipping an
+episode. Restore its final transcript or explicitly rerun with `--force`.
+
+### Corpus storage and recovery
+
+Keep final transcript JSON (including word timing and confidence), metadata/feed
+snapshots, ground truth, provenance, and existing train/validation/test splits.
+The top-100 corpus has no verified ad labels: detector predictions must not become
+ground truth, and existing evaluation holdouts must not enter training.
+
+With transcription and training writers stopped, make a new recovery archive:
+
+```sh
+# From the repository root; prefer an external backup destination when available.
+python3 benchmarks/scripts/cleanup_pcm.py \
+  --archive benchmarks/backups/text-corpus-YYYYMMDD.tar.gz --remove-pcm
+python3 -m unittest discover -s benchmarks/scripts -p 'test_cleanup_pcm.py'
+```
+
+Without `--remove-pcm`, this only creates and verifies the archive. The utility
+restores every archived file into a temporary directory and checks SHA-256 hashes,
+then verifies live text and original MP3s before removing any top-100 PCM caches.
+The adjacent `.manifest.json` records source hashes, archive hash, PCM inventory,
+and deletions. Original MP3s and all text remain untouched. Archives under
+`benchmarks/backups/` are gitignored; a same-disk archive is a local recovery copy,
+not protection against loss of the Mac. Copy it and its manifest to external
+storage, verifying the archive hash after transfer.
+
+Retain the original MP3s externally before considering any local audio removal:
+publisher URLs may change, and audio is needed for retranscription and listening
+to verify labels. Keep the four small regression episodes locally for device and
+transcription benchmarks. Audio movement is deliberately outside this utility.
 
 | File | Contents |
 |---|---|
