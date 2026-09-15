@@ -1,0 +1,388 @@
+import Foundation
+import Observation
+import SwiftData
+import WatchConnectivity
+
+/// Sends prepared episodes to Apple Watch, the audio and its ads together,
+/// and takes playback back from the watch.
+///
+/// The watch gets the exact file this iPhone analyzed, through
+/// `WCSession.transferFile`, rather than downloading its own: with dynamic ad
+/// insertion, another download can carry different ads at different times.
+@MainActor
+@Observable
+final class WatchSync: NSObject {
+    static let shared = WatchSync()
+
+    enum State: Equatable {
+        case unavailable
+        case notSent
+        /// Asked for; sends once it is prepared.
+        case waiting
+        case sending(Double)
+        case onWatch
+    }
+
+    nonisolated static let keepsUpNextKey = "watchKeepsUpNext"
+    nonisolated static let upNextCountKey = "watchUpNextCount"
+    private static let onWatchKey = "watchEpisodeIDs"
+    private static let managedKey = "watchManagedEpisodeIDs"
+    private static let declinedKey = "watchDeclinedEpisodeIDs"
+    private static let sentKey = "watchSentCopies"
+
+    /// A watch is paired and has the app.
+    private(set) var isAvailable = false
+    /// What the watch last reported having.
+    private(set) var onWatch: Set<String>
+    @ObservationIgnored private var managed: Set<String>
+    /// Up Next episodes removed from the watch by hand, on either device.
+    /// Up Next sync leaves them off until they leave Up Next.
+    @ObservationIgnored private var declined: Set<String>
+
+    private struct SentCopy: Codable {
+        var bytes: Int
+        var ads: [Double]
+    }
+
+    /// The file and ads each episode went to the watch with, so an ad
+    /// corrected here reaches the watch copy.
+    @ObservationIgnored private var sent: [String: SentCopy]
+    @ObservationIgnored private var contextProvider: () -> ModelContext? = { nil }
+    @ObservationIgnored private var pipelineProvider: () -> Pipeline? = { nil }
+    @ObservationIgnored private var isPlayingOnPhone: (String) -> Bool = { _ in false }
+
+    override init() {
+        let defaults = UserDefaults.standard
+        onWatch = Set(defaults.stringArray(forKey: Self.onWatchKey) ?? [])
+        managed = Set(defaults.stringArray(forKey: Self.managedKey) ?? [])
+        declined = Set(defaults.stringArray(forKey: Self.declinedKey) ?? [])
+        sent = defaults.data(forKey: Self.sentKey)
+            .flatMap { try? JSONDecoder().decode([String: SentCopy].self, from: $0) } ?? [:]
+        super.init()
+    }
+
+    var keepsUpNext: Bool {
+        UserDefaults.standard.object(forKey: Self.keepsUpNextKey) as? Bool ?? true
+    }
+
+    var upNextCount: Int {
+        let count = UserDefaults.standard.integer(forKey: Self.upNextCountKey)
+        return count > 0 ? count : 3
+    }
+
+    func configure(context: @escaping () -> ModelContext?,
+                   pipeline: @escaping () -> Pipeline?,
+                   isPlaying: @escaping (String) -> Bool) {
+        contextProvider = context
+        pipelineProvider = pipeline
+        isPlayingOnPhone = isPlaying
+        guard WCSession.isSupported() else { return }
+        WCSession.default.delegate = self
+        WCSession.default.activate()
+    }
+
+    private var session: WCSession? {
+        guard WCSession.isSupported(), WCSession.default.activationState == .activated else {
+            return nil
+        }
+        return WCSession.default
+    }
+
+    private func outstanding(_ id: String) -> WCSessionFileTransfer? {
+        session?.outstandingFileTransfers.first {
+            WatchEpisode(metadata: $0.file.metadata)?.id == id
+        }
+    }
+
+    private var sendingIDs: Set<String> {
+        Set(session?.outstandingFileTransfers.compactMap {
+            WatchEpisode(metadata: $0.file.metadata)?.id
+        } ?? [])
+    }
+
+    func state(for episode: Episode) -> State {
+        guard isAvailable else { return .unavailable }
+        let id = episode.episodeID
+        if let transfer = outstanding(id) { return .sending(transfer.progress.fractionCompleted) }
+        if onWatch.contains(id) { return .onWatch }
+        if episode.watchRequestedAt != nil { return .waiting }
+        return .notSent
+    }
+
+    /// Sends now if the episode is prepared; otherwise prepares it and sends
+    /// it as soon as it is.
+    func request(_ episode: Episode) {
+        guard isAvailable else { return }
+        Diagnostics.emit("watch.request", episode: episode.episodeID,
+                         fields: ["ready": "\(canSend(episode))"])
+        declined.remove(episode.episodeID)
+        persist()
+        if canSend(episode) {
+            send(episode, managed: false)
+            return
+        }
+        episode.watchRequestedAt = .now
+        if let context = contextProvider() {
+            Persistence.save(context, operation: "Request Apple Watch copy",
+                             pipeline: pipelineProvider())
+        }
+        if let pipeline = pipelineProvider() {
+            BackgroundWork.prepareNow(episode, pipeline: pipeline)
+        }
+    }
+
+    func remove(_ episode: Episode) {
+        let id = episode.episodeID
+        episode.watchRequestedAt = nil
+        session?.transferUserInfo([WatchMessage.removeKey: [id]])
+        onWatch.remove(id)
+        managed.remove(id)
+        declined.insert(id)
+        persist()
+    }
+
+    /// Sends requested episodes that are now prepared, and keeps the first
+    /// ready episodes of Up Next on the watch.
+    func sync() {
+        guard isAvailable, let context = contextProvider() else { return }
+        let sending = sendingIDs
+        let requested = FetchDescriptor<Episode>(predicate: #Predicate { $0.watchRequestedAt != nil })
+        var cleared = false
+        for episode in (try? context.fetch(requested)) ?? [] where canSend(episode) {
+            if !onWatch.contains(episode.episodeID), !sending.contains(episode.episodeID) {
+                send(episode, managed: false)
+            }
+            episode.watchRequestedAt = nil
+            cleared = true
+        }
+        if cleared {
+            Persistence.save(context, operation: "Send requested episodes to Apple Watch",
+                             pipeline: pipelineProvider())
+        }
+
+        var descriptor = FetchDescriptor<Episode>(
+            predicate: #Predicate { $0.addedToQueueAt != nil },
+            sortBy: [SortDescriptor(\Episode.addedToQueueAt)])
+        descriptor.fetchLimit = 50
+        let queued = (try? context.fetch(descriptor)) ?? []
+        declined.formIntersection(queued.map(\.episodeID))
+        let plan = WatchSyncPlan.make(
+            queue: queued.filter { !declined.contains($0.episodeID) }
+                .map { (id: $0.episodeID, ready: canSend($0)) },
+            onWatch: onWatch, managed: managed, sending: sending,
+            limit: keepsUpNext ? upNextCount : 0)
+        for id in plan.send {
+            if let episode = queued.first(where: { $0.episodeID == id }) {
+                send(episode, managed: true)
+            }
+        }
+        if !plan.remove.isEmpty {
+            session?.transferUserInfo([WatchMessage.removeKey: plan.remove])
+            onWatch.subtract(plan.remove)
+            managed.subtract(plan.remove)
+        }
+        sendAdCorrections(in: context)
+        persist()
+    }
+
+    /// Ads marked, unmarked, or found again here since an episode went to
+    /// the watch. Only while this iPhone still has the same file: after
+    /// Download again, the new ads belong to a different recording.
+    private func sendAdCorrections(in context: ModelContext) {
+        var corrected: [String: [Double]] = [:]
+        for id in onWatch {
+            guard var copy = sent[id], let episode = storedEpisode(id, in: context),
+                  let url = episode.verifiedLocalURL, fileSize(url) == copy.bytes else { continue }
+            let ads = WatchEpisode.flatten(watchAds(episode))
+            guard ads != copy.ads else { continue }
+            corrected[id] = ads
+            copy.ads = ads
+            sent[id] = copy
+        }
+        let sending = sendingIDs
+        sent = sent.filter { onWatch.contains($0.key) || sending.contains($0.key) }
+        guard !corrected.isEmpty else { return }
+        session?.transferUserInfo([WatchMessage.adsKey: corrected])
+        Diagnostics.emit("watch.ads_corrected", fields: ["episodes": "\(corrected.count)"])
+    }
+
+    private func watchAds(_ episode: Episode) -> [WatchEpisode.Ad] {
+        episode.activeAdSegments
+            .map { WatchEpisode.Ad(start: $0.start, end: $0.end) }
+            .sorted { $0.start < $1.start }
+    }
+
+    private func fileSize(_ url: URL) -> Int? {
+        (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize
+    }
+
+    private func canSend(_ episode: Episode) -> Bool {
+        episode.processing == .ready && !episode.isCompleted && episode.verifiedLocalURL != nil
+    }
+
+    private func send(_ episode: Episode, managed: Bool) {
+        guard let session, let url = episode.verifiedLocalURL else { return }
+        let payload = WatchEpisode(
+            id: episode.episodeID,
+            title: episode.title,
+            show: episode.podcast?.title ?? "",
+            duration: episode.duration,
+            published: episode.pubDate,
+            ads: watchAds(episode),
+            chapters: episode.chapters
+                .sorted { $0.start < $1.start }
+                .map { WatchEpisode.Chapter(start: $0.start, title: $0.title) },
+            position: episode.playPosition,
+            played: episode.isPlayed,
+            managed: managed,
+            fileName: WatchEpisode.fileName(for: episode.episodeID, extension: url.pathExtension))
+        session.transferFile(url, metadata: payload.metadata())
+        if managed { self.managed.insert(episode.episodeID) }
+        if let bytes = fileSize(url) {
+            sent[episode.episodeID] = SentCopy(bytes: bytes, ads: WatchEpisode.flatten(payload.ads))
+        }
+        persist()
+        Diagnostics.emit("watch.send", outcome: "started", episode: episode.episodeID,
+                         fields: ["ads": "\(payload.ads.count)", "managed": "\(managed)"])
+    }
+
+    /// What the watch has. A copy missing from it without being deleted
+    /// there, such as after reinstalling the watch app, is sent again.
+    fileprivate func receiveLibrary(_ ids: Set<String>, managed watchManaged: Set<String>) {
+        onWatch = ids
+        managed = watchManaged.union(managed.intersection(sendingIDs))
+        persist()
+        sync()
+    }
+
+    /// Up Next episodes deleted on the watch stay off it until they leave
+    /// Up Next, rather than coming straight back with the next sync.
+    fileprivate func deletedOnWatch(_ ids: Set<String>) {
+        declined.formUnion(ids)
+        onWatch.subtract(ids)
+        managed.subtract(ids)
+        persist()
+        Diagnostics.emit("watch.deleted_on_watch", fields: ["episodes": "\(ids.count)"])
+    }
+
+    fileprivate func transferFinished(_ id: String, error: String?) {
+        if let error {
+            managed.remove(id)
+            persist()
+            Diagnostics.emit("watch.send", outcome: "failed", episode: id, fields: ["error": error])
+        } else {
+            onWatch.insert(id)
+            persist()
+            Diagnostics.emit("watch.send", outcome: "succeeded", episode: id)
+        }
+    }
+
+    /// Position and played state from the watch. An episode playing on this
+    /// iPhone right now keeps its own position.
+    fileprivate func applyPlayback(_ updates: [(id: String, position: Double, played: Bool)]) {
+        guard let context = contextProvider() else { return }
+        var changed = 0
+        for update in updates where !isPlayingOnPhone(update.id) {
+            guard let episode = storedEpisode(update.id, in: context) else { continue }
+            if update.played {
+                if !episode.isPlayed {
+                    episode.isPlayed = true
+                    episode.playedAt = .now
+                    changed += 1
+                }
+            } else if update.position.isFinite, update.position >= 0,
+                      abs(update.position - episode.playPosition) > 1 {
+                episode.playPosition = update.position
+                changed += 1
+            }
+        }
+        guard changed > 0 else { return }
+        Persistence.save(context, operation: "Apply Apple Watch playback",
+                         pipeline: pipelineProvider())
+        Diagnostics.emit("watch.playback", fields: ["episodes": "\(changed)"])
+    }
+
+    /// A watch counts once it is paired and has the app. The event says which
+    /// is missing when Send to Apple Watch doesn't appear.
+    fileprivate func refreshAvailability(activated: Bool, paired: Bool, installed: Bool) {
+        Diagnostics.emit("watch.availability", fields: [
+            "activated": "\(activated)", "paired": "\(paired)", "installed": "\(installed)"])
+        isAvailable = activated && paired && installed
+        if isAvailable { sync() }
+    }
+
+    private func persist() {
+        let defaults = UserDefaults.standard
+        defaults.set(onWatch.sorted(), forKey: Self.onWatchKey)
+        defaults.set(managed.sorted(), forKey: Self.managedKey)
+        defaults.set(declined.sorted(), forKey: Self.declinedKey)
+        defaults.set(try? JSONEncoder().encode(sent), forKey: Self.sentKey)
+    }
+
+    private func storedEpisode(_ id: String, in context: ModelContext) -> Episode? {
+        var descriptor = FetchDescriptor<Episode>(predicate: #Predicate { $0.internalID == id })
+        descriptor.fetchLimit = 1
+        if let found = (try? context.fetch(descriptor))?.first { return found }
+        var legacy = FetchDescriptor<Episode>(
+            predicate: #Predicate { $0.internalID == nil && $0.guid == id })
+        legacy.fetchLimit = 2
+        let matches = (try? context.fetch(legacy)) ?? []
+        return matches.count == 1 ? matches[0] : nil
+    }
+}
+
+extension WatchSync: WCSessionDelegate {
+    nonisolated func session(_ session: WCSession,
+                             activationDidCompleteWith activationState: WCSessionActivationState,
+                             error: Error?) {
+        let activated = activationState == .activated
+        let paired = session.isPaired, installed = session.isWatchAppInstalled
+        Task { @MainActor in
+            self.refreshAvailability(activated: activated, paired: paired, installed: installed)
+        }
+    }
+
+    nonisolated func sessionWatchStateDidChange(_ session: WCSession) {
+        let activated = session.activationState == .activated
+        let paired = session.isPaired, installed = session.isWatchAppInstalled
+        Task { @MainActor in
+            self.refreshAvailability(activated: activated, paired: paired, installed: installed)
+        }
+    }
+
+    nonisolated func sessionDidBecomeInactive(_ session: WCSession) {}
+
+    /// Switching to another watch: activate again for the new one.
+    nonisolated func sessionDidDeactivate(_ session: WCSession) {
+        session.activate()
+    }
+
+    nonisolated func session(_ session: WCSession,
+                             didReceiveApplicationContext applicationContext: [String: Any]) {
+        let ids = Set(applicationContext[WatchMessage.libraryKey] as? [String] ?? [])
+        let managed = Set(applicationContext[WatchMessage.managedKey] as? [String] ?? [])
+        Task { @MainActor in self.receiveLibrary(ids, managed: managed) }
+    }
+
+    nonisolated func session(_ session: WCSession,
+                             didReceiveUserInfo userInfo: [String: Any] = [:]) {
+        if let deleted = userInfo[WatchMessage.deletedKey] as? [String] {
+            Task { @MainActor in self.deletedOnWatch(Set(deleted)) }
+        }
+        guard let values = userInfo[WatchMessage.playbackKey] as? [String: [String: Any]] else {
+            return
+        }
+        let updates = values.map { id, value in
+            (id: id, position: value["position"] as? Double ?? 0,
+             played: value["played"] as? Bool ?? false)
+        }
+        Task { @MainActor in self.applyPlayback(updates) }
+    }
+
+    nonisolated func session(_ session: WCSession, didFinish fileTransfer: WCSessionFileTransfer,
+                             error: Error?) {
+        guard let id = WatchEpisode(metadata: fileTransfer.file.metadata)?.id else { return }
+        let message = error?.localizedDescription
+        Task { @MainActor in self.transferFinished(id, error: message) }
+    }
+}

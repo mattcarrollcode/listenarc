@@ -97,21 +97,21 @@ The following table is generated from production `Diagnostics.emit`/`sampled`, `
 | `annotation.commit` | `Sources/Diagnostics/DiagnosticTraining.swift:52` |
 | `annotation.context` | `Sources/Diagnostics/DiagnosticTraining.swift:47` |
 | `annotation.episode_deleted` | `Sources/Diagnostics/DiagnosticRecorder.swift:328` |
-| `artwork.cache` | `Sources/ListenArcApp.swift:180` |
-| `artwork.decode` | `Sources/ListenArcApp.swift:206` |
-| `artwork.load` | `Sources/ListenArcApp.swift:174` |
-| `artwork.load` | `Sources/ListenArcApp.swift:196` |
-| `artwork.network` | `Sources/ListenArcApp.swift:191` |
-| `artwork.response` | `Sources/ListenArcApp.swift:188` |
+| `artwork.cache` | `Sources/ListenArcApp.swift:184` |
+| `artwork.decode` | `Sources/ListenArcApp.swift:210` |
+| `artwork.load` | `Sources/ListenArcApp.swift:178` |
+| `artwork.load` | `Sources/ListenArcApp.swift:200` |
+| `artwork.network` | `Sources/ListenArcApp.swift:195` |
+| `artwork.response` | `Sources/ListenArcApp.swift:192` |
 | `Automation.applyPodcastRules` | `Sources/Automation.swift:235` |
 | `Automation.cleanupPlayed` | `Sources/Automation.swift:80` |
-| `automation.no_episodes` | `Views/RootView.swift:388` |
+| `automation.no_episodes` | `Views/RootView.swift:390` |
 | `Automation.placeInQueue` | `Sources/Automation.swift:143` |
-| `automation.process` | `Views/RootView.swift:391` |
+| `automation.process` | `Views/RootView.swift:393` |
 | `Automation.queue` | `Sources/Automation.swift:186` |
 | `Automation.removeFromQueue` | `Sources/Automation.swift:211` |
-| `automation.sample_loaded` | `Views/RootView.swift:380` |
-| `automation.speech_unavailable` | `Views/RootView.swift:376` |
+| `automation.sample_loaded` | `Views/RootView.swift:382` |
+| `automation.speech_unavailable` | `Views/RootView.swift:378` |
 | `chapters.availability` | `Sources/Chapters.swift:284` |
 | `Chapters.availabilityCache` | `Sources/Chapters.swift:303` |
 | `chapters.chunk` | `Sources/ChapterWorker.swift:429` |
@@ -250,15 +250,15 @@ The following table is generated from production `Diagnostics.emit`/`sampled`, `
 | `runtime.assertion.expired` | `Sources/BackgroundRuntime.swift:272` |
 | `runtime.grant.begin` | `Sources/BackgroundRuntime.swift:222` |
 | `runtime.grant.end` | `Sources/BackgroundRuntime.swift:232` |
-| `scheduler.drain_result` | `Sources/BackgroundScheduling.swift:325` |
+| `scheduler.drain_result` | `Sources/BackgroundScheduling.swift:328` |
 | `scheduler.expired` | `Sources/BackgroundScheduling.swift:311` |
-| `scheduler.expired` | `Sources/BackgroundScheduling.swift:378` |
+| `scheduler.expired` | `Sources/BackgroundScheduling.swift:381` |
 | `scheduler.launch` | `Sources/BackgroundScheduling.swift:277` |
-| `scheduler.launch` | `Sources/BackgroundScheduling.swift:336` |
+| `scheduler.launch` | `Sources/BackgroundScheduling.swift:339` |
 | `scheduler.launch` | `Sources/BackgroundScheduling.swift:85` |
-| `scheduler.pending` | `Sources/BackgroundScheduling.swift:413` |
+| `scheduler.pending` | `Sources/BackgroundScheduling.swift:416` |
 | `scheduler.reconcile` | `Sources/PreparationScheduler.swift:233` |
-| `scheduler.refresh_result` | `Sources/BackgroundScheduling.swift:392` |
+| `scheduler.refresh_result` | `Sources/BackgroundScheduling.swift:395` |
 | `scheduler.register` | `Sources/BackgroundScheduling.swift:100` |
 | `scheduler.register` | `Sources/BackgroundScheduling.swift:104` |
 | `scheduler.submit` | `Sources/BackgroundScheduling.swift:125` |
@@ -297,7 +297,7 @@ The following table is generated from production `Diagnostics.emit`/`sampled`, `
 | `stage.\(name)` | `Sources/BackgroundRuntime.swift:337` |
 | `stage.admission` | `Sources/BackgroundRuntime.swift:330` |
 | `store.open` | `Sources/ListenArcApp.swift:42` |
-| `store.open` | `Sources/ListenArcApp.swift:65` |
+| `store.open` | `Sources/ListenArcApp.swift:69` |
 | `transcript.checkpoint_commit` | `Sources/EpisodeRepository.swift:78` |
 | `transcript.complete` | `Sources/Pipeline.swift:451` |
 | `transcript.recovery` | `Sources/Pipeline.swift:345` |
@@ -309,6 +309,14 @@ The following table is generated from production `Diagnostics.emit`/`sampled`, `
 | `user.prepare` | `Sources/BackgroundScheduling.swift:263` |
 | `user.problem_marker` | `Views/DiagnosticSettingsSection.swift:70` |
 | `user.reprocess` | `Sources/Pipeline.swift:676` |
+| `watch.ads_corrected` | `Sources/WatchSync.swift:206` |
+| `watch.availability` | `Sources/WatchSync.swift:308` |
+| `watch.deleted_on_watch` | `Sources/WatchSync.swift:265` |
+| `watch.playback` | `Sources/WatchSync.swift:302` |
+| `watch.request` | `Sources/WatchSync.swift:116` |
+| `watch.send` | `Sources/WatchSync.swift:245` |
+| `watch.send` | `Sources/WatchSync.swift:272` |
+| `watch.send` | `Sources/WatchSync.swift:276` |
 | `window.end` | `Sources/BackgroundRunHistory.swift:66` |
 # Background reliability additions (September 6, 2026)
 
@@ -316,4 +324,8 @@ The reader also accepts an extracted export directory: `python3 scripts/diagnost
 
 New events include `scheduler.progress` (actual completed/total units and active workers), `scheduler.origin`, `scheduler.expired` (reason may be `not_provided`), `transcript.recovery`, `speech.input`, `speech.input_progress`, `speech.input_end`, and `speech.collector` failures. Grant identifiers now exist independently of capture; `context.snapshot.prior_launch` describes an observation gap, not a crash. Protected-data impending loss is named `protected_data_will_become_unavailable`.
 
-Training context carries optional `timebaseVersion` and `contextMissingReason`; `timebase_unverified` is quarantined. Export manifests include `capturedActionCount`, `legacySnapshotCount`, and `missingContextCount`. These do not make legacy annotations training-ready. All additions retain default-off local capture and explicit export only.
+Training context carries optional `timebaseVersion` and `contextMissingReason`; `timebase_unverified` is quarantined. Export manifests include `capturedActionCount`, `legacySnapshotCount`, and `missingContextCount`.
+
+# Apple Watch additions (September 14, 2026)
+
+The iPhone records its side of Apple Watch sync: `watch.availability` (whether the session is activated, a watch is paired, and the watch app is installed; all three show Send to Apple Watch), `watch.request` (Send to Apple Watch; `ready` says whether it sends now or prepares first), `watch.send` (`started` with the ad count and whether Up Next sync sent it, then `succeeded` or `failed` with the error), `watch.playback` (positions and finished episodes applied from the watch), `watch.ads_corrected` (ad corrections sent to watch copies), and `watch.deleted_on_watch` (Up Next episodes removed on the watch, which sync then leaves off). The watch app records nothing; what it reports back is what these events show. These do not make legacy annotations training-ready. All additions retain default-off local capture and explicit export only.

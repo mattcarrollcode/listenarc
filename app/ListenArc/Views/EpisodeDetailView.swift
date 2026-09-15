@@ -28,6 +28,7 @@ struct EpisodeDetailView: View {
                 actions
                 readinessCard
                 transcriptLink
+                WatchSendRow(episode: episode)
                 if !episode.subtitle.isEmpty { notes }
             }
             .padding(.horizontal, 20)

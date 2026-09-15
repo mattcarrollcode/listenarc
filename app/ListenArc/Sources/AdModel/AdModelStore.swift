@@ -298,7 +298,10 @@ actor AdModelStore {
 
     func availability() -> AdModelAvailability {
         do {
-            let config = try load().config
+            let loaded = try load()
+            // A two-stage release is usable only when both models load.
+            _ = try makeAdapter(from: loaded)
+            let config = loaded.config
             return .ready(version: config.modelVersion, experimental: config.experimental)
         } catch AdModelStoreError.absent {
             return .absent

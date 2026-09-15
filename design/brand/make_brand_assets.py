@@ -58,6 +58,9 @@ def colorset(values):
             {"appearances": [high], "color": component(light_high), "idiom": "universal"},
             {"appearances": [dark_appearance, high], "color": component(dark_high),
              "idiom": "universal"},
+            # watchOS ignores luminosity appearances and is always on black,
+            # so the watch takes the dark values.
+            {"color": component(dark), "idiom": "watch"},
         ],
         "info": {"author": "xcode", "version": 1},
     }

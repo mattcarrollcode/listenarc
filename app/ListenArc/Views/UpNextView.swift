@@ -256,6 +256,13 @@ struct EpisodeContextMenu: View {
                 Label("Remove from Up Next", systemImage: "minus.circle")
             }
         }
+        if WatchSync.shared.state(for: episode) == .notSent {
+            Button {
+                WatchSync.shared.request(episode)
+            } label: {
+                Label("Send to Apple Watch", systemImage: "applewatch")
+            }
+        }
         if episode.processing != .ready {
             PrepareEpisodeButton(episode: episode) {
                 Label("Prepare now", systemImage: "arrow.down.circle")

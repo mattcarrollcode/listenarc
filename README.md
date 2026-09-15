@@ -5,6 +5,7 @@ ListenArc is an iPhone podcast player that transcribes episodes on device and co
 ## Prerequisites
 
 - macOS with Xcode and at least one available iPhone simulator runtime for app tests.
+- The watchOS platform (Xcode → Settings → Components). The `ListenArc` scheme embeds the Apple Watch app, and Xcode refuses to build it without watchOS installed.
 - Swift 6 and [XcodeGen](https://github.com/yonaskolb/XcodeGen).
 - Python 3.12 and [uv](https://docs.astral.sh/uv/).
 - Git LFS for the bundled model weights. After cloning, run `git lfs install`
@@ -27,6 +28,8 @@ uv sync --locked
 |---|---|
 | `app/project.yml` | Authoritative XcodeGen specification. `app/ListenArc.xcodeproj` is generated. |
 | `app/ListenArc` | iOS application, bundled model/tokenizer/policy, persistence, playback, feeds, and UI. |
+| `app/Watch` | Apple Watch app, embedded in the iOS app: offline library, playback, and ad skipping. |
+| `app/Shared` | Code and assets the app, widgets, and watch app share: brand, formatting, skip rule, watch transfer format. |
 | `app/Packages/AdDetectionCore` | Pure detection library plus the shared `ad-engine-replay` executable. |
 | `app/Tests` | Hosted app, persistence, integration, migration, and behavior tests. |
 | `ad-detection-model` | Fresh, resumable top-100 YouTube podcast / SponsorBlock corpus collector. |
@@ -96,6 +99,15 @@ The identity is "the arc over the ad": a playhead lifted over a hatched ad block
 - **Widgets:** `app/Widgets` (Up Next on the Home Screen and Lock Screen) share `app/Shared` with the app and read a snapshot the app writes to the `group.app.listenarc` app group.
 - **Screenshots without taps:** Debug builds accept `-selectedTab upNext|latest|library|search` and `-debugScreen player|transcript|episode|settings|welcome`.
 
+## Apple Watch
+
+The watch app (`app/Watch`) plays episodes offline and skips their ads by the same rule as the iPhone, `PlaybackSkipPolicy` in `app/Shared/SkipPolicy.swift`. The iPhone sends the exact file it prepared, with its ads, chapters, and position as the transfer's metadata (`WatchEpisode` in `app/Shared/WatchTransfer.swift`). The watch never downloads its own copy: with dynamic ad insertion, another download of the same episode can carry different ads at different times.
+
+- **Getting episodes there:** **Send to Apple Watch** on an episode, which prepares it first if needed, or **Keep Up Next on Apple Watch** in Settings, which keeps the first ready Up Next episodes (three by default) on the watch and takes them off when they leave Up Next. An Up Next episode removed from the watch by hand, on either device, stays off until it leaves Up Next; a copy that is only missing, such as after reinstalling the watch app, is sent again. Syncs run when ListenArc opens or leaves the foreground and after background preparation, so episodes prepared overnight are on the watch by morning.
+- **Back to the iPhone:** the watch reports its position on pause and every five minutes, and finished episodes. An episode playing on the iPhone at the time keeps the iPhone's position. Ad corrections made on the iPhone reach the watch copy at the next sync.
+- **On the watch:** the library shows each episode's ads ("52 min · 3 ads"), the player draws them hatched on its timeline, and a skip taps the wrist with a click and offers Undo. Listening needs Bluetooth headphones; watchOS offers its picker when none is connected. Skip ads can be turned off in the watch's settings.
+- **Code:** `WatchSync` on the iPhone; `WatchSession`, `WatchLibrary`, and `WatchPlayer` on the watch. Diagnostic events are `watch.*`.
+
 ## Schema and export compatibility
 
 Annotation exports retain the existing episode/prediction/annotation/transcript fields and add versioned run provenance. Consumers must tolerate additive fields. An untouched prediction and an explicit user confirmation are distinct states; do not infer confirmation from a missing field. Export writes are atomic and failures must be surfaced rather than returning a stale file.
@@ -104,7 +116,7 @@ Episode identity is feed-scoped. Code importing older stores or exports must pre
 
 ## What automation cannot prove
 
-Simulator tests do not validate real audio routes, lock-screen controls, background expiration/delivery, SpeechAnalyzer assets, thermal behavior, Apple Intelligence availability, device Core ML latency, signing, installation, or TestFlight upload. The device tier runs hosted tests on a selected phone but playback/transcription/background scenarios still require the checklist in the implementation record.
+Simulator tests do not validate real audio routes, lock-screen controls, background expiration/delivery, SpeechAnalyzer assets, thermal behavior, Apple Intelligence availability, device Core ML latency, signing, installation, or TestFlight upload. Nor do they cover Apple Watch file transfers, which don't complete between a paired iPhone and watch simulator (the iPhone reports success; the watch never receives the file), or watch playback over Bluetooth. Both need a real iPhone and watch. On simulators, writing an episode into the watch app's `Documents/Episodes` (the audio plus `Library.json`) and launching it with `-debugPlay <seconds>` exercises the watch library, player, and skipping. The device tier runs hosted tests on a selected phone but playback/transcription/background scenarios still require the checklist in the implementation record.
 
 The static website has automated no-JavaScript/accessibility checks, but browser interaction and visual inspection were not available in this implementation environment. Treat those checks as necessary, not as evidence of cross-browser visual approval.
 

@@ -1,0 +1,38 @@
+import XCTest
+@testable import ListenArc
+
+/// The Apple Watch transfer format and which episodes Up Next sync moves.
+final class WatchSyncTests: XCTestCase {
+    func testEpisodeMetadataRoundTripsAsAPropertyList() throws {
+        let episode = WatchEpisode(
+            id: "feed/episode 1", title: "74. Fonts", show: "The Economics of Everyday Things",
+            duration: 1_320, published: Date(timeIntervalSince1970: 1_700_000_000),
+            ads: [.init(start: 10, end: 70), .init(start: 600, end: 648)],
+            chapters: [.init(start: 0, title: "Intro")],
+            position: 42, played: false, managed: true,
+            fileName: WatchEpisode.fileName(for: "feed/episode 1", extension: "MP3"))
+
+        XCTAssertTrue(PropertyListSerialization.propertyList(episode.metadata(), isValidFor: .binary),
+                      "WCSession rejects metadata that is not a property list")
+        XCTAssertEqual(WatchEpisode(metadata: episode.metadata()), episode)
+        XCTAssertEqual(episode.fileName, "feed-episode-1.mp3")
+        XCTAssertEqual(episode.adSeconds, 108, accuracy: 0.001)
+        XCTAssertEqual(WatchEpisode.ads(flattened: WatchEpisode.flatten(episode.ads)), episode.ads)
+        XCTAssertNil(WatchEpisode(metadata: ["something": "else"]))
+    }
+
+    func testUpNextSyncSendsTheFirstReadyEpisodesAndRemovesWhatLeft() {
+        let plan = WatchSyncPlan.make(
+            queue: [("a", true), ("b", false), ("c", true), ("d", true), ("e", true)],
+            onWatch: ["c", "x", "y"], managed: ["c", "x"], sending: ["d"], limit: 3)
+        // a, c, d are the first three ready: c is there, d is on its way.
+        XCTAssertEqual(plan.send, ["a"])
+        // x was put there by the sync and left Up Next; y was sent by hand.
+        XCTAssertEqual(plan.remove, ["x"])
+
+        let off = WatchSyncPlan.make(queue: [("a", true)], onWatch: ["a", "m"],
+                                     managed: ["a"], sending: [], limit: 0)
+        XCTAssertEqual(off, WatchSyncPlan(send: [], remove: ["a"]),
+                       "turning the setting off takes only synced episodes off the watch")
+    }
+}

@@ -21,15 +21,25 @@ verify_resources() {
         "$APP_ROOT/ListenArc/Info.plist"
         "$APP_ROOT/ListenArc/Resources/vocab.txt"
         "$APP_ROOT/ListenArc/Resources/AdModel/engine-policy.json"
+        "$APP_ROOT/ListenArc/Resources/AdModel/admodel-config.json"
+        "$APP_ROOT/ListenArc/Resources/AdModel/AdEpisode.mlpackage/Data/com.apple.CoreML/model.mlmodel"
+        "$APP_ROOT/ListenArc/Resources/AdModel/AdEpisode.mlpackage/Data/com.apple.CoreML/weights/weight.bin"
+        "$APP_ROOT/ListenArc/Resources/AdModel/AdClassifier.mlpackage/Data/com.apple.CoreML/weights/weight.bin"
         "$APP_ROOT/ListenArc/Resources/AdModel/AdClassifier.mlpackage/Data/com.apple.CoreML/model.mlmodel"
         "$APP_ROOT/Packages/AdDetectionCore/Package.swift"
         "$APP_ROOT/Packages/AdDetectionCore/Sources/AdDetectionCore/AdEngine.swift"
         "$APP_ROOT/Packages/AdDetectionCore/Sources/AdEngineReplay/main.swift"
     )
-    local path
-    for path in "${required[@]}"; do
-        if [[ ! -f "$path" ]]; then
-            print -u2 "Missing required app/package resource: $path"
+    local resource_path
+    for resource_path in "${required[@]}"; do
+        if [[ ! -f "$resource_path" ]]; then
+            print -u2 "Missing required app/package resource: $resource_path"
+            return 1
+        fi
+    done
+    for resource_path in "${required[@]}"; do
+        if head -c 80 "$resource_path" | grep -q 'version https://git-lfs.github.com/spec/v1'; then
+            print -u2 "Unresolved Git LFS resource: $resource_path (run git lfs pull)"
             return 1
         fi
     done
@@ -113,11 +123,33 @@ generate_project() {
     xcodegen generate --spec "$APP_ROOT/project.yml" --project "$APP_ROOT" --quiet
 }
 
+# The ListenArc scheme embeds the Apple Watch app, and Xcode refuses to build
+# it without watchOS installed. Without it, test the iPhone app alone.
+watch_platform_installed() {
+    xcrun simctl list runtimes 2>/dev/null | grep -q "^watchOS"
+}
+
+generate_project_without_watch() {
+    require_command xcodegen
+    local spec="$APP_ROOT/project.nowatch.yml"
+    sed '/- target: ListenArcWatch$/d' "$APP_ROOT/project.yml" > "$spec"
+    xcodegen generate --spec "$spec" --project "$APP_ROOT" --quiet
+    rm -f "$spec"
+}
+
 verify_simulator() {
     require_command xcodebuild
     require_command python3
     discover_simulator_destination
-    generate_project
+    local embeds_watch=1
+    if watch_platform_installed; then
+        generate_project
+    else
+        embeds_watch=0
+        print -u2 "watchOS is not installed (Xcode → Settings → Components): testing the iPhone app without building the Apple Watch app."
+        generate_project_without_watch
+    fi
+    local test_status=0
     xcodebuild \
         -project "$APP_ROOT/ListenArc.xcodeproj" \
         -scheme ListenArc \
@@ -125,7 +157,10 @@ verify_simulator() {
         -destination "$SIMULATOR_DESTINATION" \
         -derivedDataPath "$DERIVED_DATA" \
         CODE_SIGNING_ALLOWED=NO \
-        test
+        test || test_status=$?
+    # Leave the project as project.yml describes it, watch app included.
+    (( embeds_watch )) || generate_project
+    return $test_status
 }
 
 verify_device() {

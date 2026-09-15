@@ -81,7 +81,7 @@ if [[ $UPLOAD -eq 1 ]]; then
   # This exact path set is also what build-number.sh hashes. Porcelain reports
   # staged, unstaged, deleted, and untracked build inputs while allowing an
   # unrelated documentation or plan edit.
-  if [[ -n "$(git -C "$REPO_ROOT" status --porcelain=v1 --untracked-files=all -- app/ListenArc app/Packages/AdDetectionCore/Package.swift app/Packages/AdDetectionCore/Sources/AdDetectionCore app/project.yml)" ]]; then
+  if [[ -n "$(git -C "$REPO_ROOT" status --porcelain=v1 --untracked-files=all -- app/ListenArc app/Shared app/Widgets app/Watch app/Packages/AdDetectionCore/Package.swift app/Packages/AdDetectionCore/Sources/AdDetectionCore app/project.yml)" ]]; then
     fail "uncommitted app inputs — commit them, or use --no-upload"
   fi
 fi

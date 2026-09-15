@@ -53,6 +53,10 @@ struct ListenArcApp: App {
                 context: { [weak context] in context },
                 pipeline: { [weak builtPipeline] in builtPipeline },
                 player: { [weak player] in player })
+            WatchSync.shared.configure(
+                context: { [weak context] in context },
+                pipeline: { [weak builtPipeline] in builtPipeline },
+                isPlaying: { [weak player] id in player?.current?.episodeID == id })
         } catch {
             // Never replace a user's persistent library with an empty
             // in-memory store. Keep the original store and its audio files in

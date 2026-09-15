@@ -103,7 +103,7 @@ def test_success_needs_no_filtered_console_lines(release_repo: tuple[Path, dict[
     assert "ListenArc.ipa" not in result.stderr
 
 
-@pytest.mark.parametrize("change", ["new", "modified", "deleted", "package"])
+@pytest.mark.parametrize("change", ["new", "modified", "deleted", "package", "Shared", "Widgets", "Watch"])
 def test_upload_rejects_every_dirty_app_input(
     release_repo: tuple[Path, dict[str, str]], change: str
 ) -> None:
@@ -115,6 +115,10 @@ def test_upload_rejects_every_dirty_app_input(
         source.write_text("// modified\n", encoding="utf-8")
     elif change == "deleted":
         source.unlink()
+    elif change in {"Shared", "Widgets", "Watch"}:
+        package = repo / "app" / change
+        package.mkdir(parents=True)
+        (package / "New.swift").write_text("// new\n", encoding="utf-8")
     else:
         package = repo / "app/Packages/AdDetectionCore/Sources/AdDetectionCore"
         package.mkdir(parents=True)
@@ -134,3 +138,21 @@ def test_upload_allows_unrelated_plan_edit(
     result = run_release(repo, env)
     assert "uncommitted app inputs" not in result.stderr
     assert "ASC_KEY_ID" in result.stderr
+
+
+@pytest.mark.parametrize("target", ["Shared", "Widgets", "Watch"])
+def test_companion_and_shared_sources_change_build_identity(release_repo, target):
+    repo, env = release_repo
+    def identity():
+        return subprocess.check_output(["bash", "scripts/build-number.sh"], cwd=repo, env=env)
+    before = identity()
+    folder = repo / "app" / target
+    folder.mkdir()
+    source = folder / "New.swift"
+    source.write_text("// first\n")
+    added = identity()
+    assert added != before
+    source.write_text("// edited\n")
+    assert identity() != added
+    source.unlink()
+    assert identity() == before

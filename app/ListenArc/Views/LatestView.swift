@@ -58,8 +58,7 @@ struct LatestView: View {
                                              pipeline: pipeline)
             }
             .task { rebuild() }
-            // Two Ints, not a string per episode: this is read on every body
-            // pass, so the change key has to be cheaper than the work it guards.
+            // Track membership and grouping inputs, including same-count swaps.
             .onChange(of: revision) { _, _ in rebuild() }
             .onChange(of: app.playedRetention) { _, _ in rebuild() }
         }
@@ -112,8 +111,20 @@ struct LatestView: View {
         .contextMenu { EpisodeContextMenu(episode: episode) }
     }
 
-    private var revision: [Int] {
-        [episodes.count, episodes.reduce(into: 0) { if $1.isCompleted { $0 += 1 } }]
+    struct Revision: Equatable {
+        let id: PersistentIdentifier
+        let date: Date
+        let completed: Bool
+        let playedAt: Date?
+        let podcast: PersistentIdentifier?
+    }
+
+    private var revision: [Revision] {
+        episodes.map {
+            Revision(id: $0.persistentModelID, date: $0.pubDate,
+                     completed: $0.isCompleted, playedAt: $0.playedAt,
+                     podcast: $0.podcast?.persistentModelID)
+        }
     }
 
     private func rebuild() {
@@ -136,8 +147,9 @@ struct LatestView: View {
     }
 
     static func title(for day: Date, now: Date, calendar: Calendar) -> String {
-        if calendar.isDateInToday(day) { return "Today" }
-        if calendar.isDateInYesterday(day) { return "Yesterday" }
+        if calendar.isDate(day, inSameDayAs: now) { return "Today" }
+        if let yesterday = calendar.date(byAdding: .day, value: -1, to: now),
+           calendar.isDate(day, inSameDayAs: yesterday) { return "Yesterday" }
         if let days = calendar.dateComponents([.day], from: day,
                                               to: calendar.startOfDay(for: now)).day,
            days < 7 {

@@ -133,6 +133,9 @@ enum UserOverride: Int, Codable, Sendable { case none = 0, notAnAd, adjusted }
     /// order. Cleared when the episode is ready. Optional for lightweight
     /// migration.
     var explicitPreparationAt: Date?
+    /// Send to Apple Watch was asked for before the episode was prepared;
+    /// `WatchSync` sends it once it is. Optional for lightweight migration.
+    var watchRequestedAt: Date?
     /// Rejects callbacks from a superseded preparation run.
     var preparationGeneration: String?
     var transcriptJSON: Data?

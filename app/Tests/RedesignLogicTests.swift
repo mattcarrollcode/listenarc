@@ -51,6 +51,14 @@ final class RedesignLogicTests: XCTestCase {
         XCTAssertEqual(PlaybackStats.savedThisWeek(now: now, defaults: defaults), 48, accuracy: 0.001)
     }
 
+    func testLatestDayLabelsUseTheSuppliedDate() {
+        let calendar = Calendar(identifier: .gregorian)
+        let now = calendar.date(from: DateComponents(year: 2020, month: 2, day: 10))!
+        XCTAssertEqual(LatestView.title(for: now, now: now, calendar: calendar), "Today")
+        let yesterday = calendar.date(byAdding: .day, value: -1, to: now)!
+        XCTAssertEqual(LatestView.title(for: yesterday, now: now, calendar: calendar), "Yesterday")
+    }
+
     func testTheStoredTabMigratesToTheTabThatReplacedIt() throws {
         let cases: [(Int, AppTab)] = [(0, .library), (1, .latest), (2, .upNext),
                                       (3, .library), (4, .library)]

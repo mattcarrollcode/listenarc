@@ -87,68 +87,13 @@ struct PlaybackInterruptionPolicy: Equatable, Sendable {
     mutating func reset() { shouldResume = false }
 }
 
-enum PlaybackSkipPolicy {
-    struct Segment: Equatable, Sendable {
-        let start: Double
-        let end: Double
-
-        var duration: Double { end - start }
-    }
-
-    struct Event: Identifiable, Equatable, Sendable {
-        let id: UUID
-        let from: Double
-        let to: Double
-
-        init(id: UUID = UUID(), from: Double, to: Double) {
-            self.id = id
-            self.from = from
-            self.to = to
-        }
-
-        var duration: Double { to - from }
-    }
-
+/// The skip rule itself is shared with Apple Watch (Shared/SkipPolicy.swift);
+/// only reading the store's segments is iPhone-specific.
+extension PlaybackSkipPolicy {
     static func validSegments(_ segments: [AdSegment]) -> [Segment] {
-        let sorted: [Segment] = segments.compactMap { segment in
-            guard segment.start.isFinite, segment.end.isFinite,
-                  segment.start >= 0, segment.end > segment.start else { return nil }
-            guard segment.override != .notAnAd else { return nil }
-            return Segment(start: segment.start, end: segment.end)
-        }
-        .sorted { $0.start < $1.start }
-
-        var merged: [Segment] = []
-        for segment in sorted {
-            guard var previous = merged.last else {
-                merged.append(segment)
-                continue
-            }
-            // Manual annotations are transcript-line aligned. Merge a tiny
-            // seam so a short annotated tail is not stranded below minSkip.
-            if segment.start - previous.end <= 1 {
-                previous = Segment(
-                    start: min(previous.start, segment.start),
-                    end: max(previous.end, segment.end))
-                merged[merged.count - 1] = previous
-            } else {
-                merged.append(segment)
-            }
-        }
-        return merged
-    }
-
-    static func target(
-        at time: Double,
-        segments: [Segment],
-        suppressedUntil: Double,
-        minimumDuration: Double = 5
-    ) -> Double? {
-        guard time.isFinite, time > suppressedUntil else { return nil }
-        return segments.first { segment in
-            segment.duration >= minimumDuration &&
-                time >= segment.start && time < segment.end - 0.3
-        }?.end
+        merged(segments.compactMap { segment in
+            segment.override == .notAnAd ? nil : Segment(start: segment.start, end: segment.end)
+        })
     }
 }
 

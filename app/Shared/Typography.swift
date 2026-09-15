@@ -1,5 +1,7 @@
 import SwiftUI
+#if os(iOS)
 import UIKit
+#endif
 
 /// The four type roles. Literata is bundled as three static instances
 /// (display, title, and text optical sizes), subset to Latin, and every custom
@@ -51,6 +53,7 @@ extension Text {
     }
 }
 
+#if os(iOS)
 @MainActor
 enum BrandAppearance {
     /// Large navigation titles in Literata Display. UIKit's appearance proxy
@@ -66,3 +69,4 @@ enum BrandAppearance {
         bar.largeTitleTextAttributes = attributes
     }
 }
+#endif

@@ -84,6 +84,7 @@ struct RootView: View {
                 // in the leaving grace window, and no new one starts there.
                 returningFromBackground = true
                 UpNextSnapshot.publish(from: context)
+                WatchSync.shared.sync()
             }
             if phase == .active {
                 if returningFromBackground {
@@ -236,6 +237,7 @@ struct RootView: View {
         // leaving paused, in priority order — including chapters for episodes
         // prepared earlier. A few bounded fetches.
         PreparationScheduler.reconcile(context: context, pipeline: pipeline, reason: "foreground")
+        WatchSync.shared.sync()
 
         // The rest is housekeeping over the whole library, and nothing it
         // reads changes second to second, so a quick app switch should not

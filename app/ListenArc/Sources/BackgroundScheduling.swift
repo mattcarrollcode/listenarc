@@ -321,6 +321,9 @@ enum BackgroundWork {
             chainRemainingPreparation(remaining: remaining) {
                 submitProcessingRequests(for: plan)
             }
+            // Episodes prepared overnight reach the watch by morning; file
+            // transfers continue after this task ends.
+            WatchSync.shared.sync()
             let success = !expired && remaining == 0 && result.failed == 0
             Diagnostics.emit("scheduler.drain_result", fields: [
                 "attempted": "\(result.attempted)", "advanced": "\(result.advanced)",

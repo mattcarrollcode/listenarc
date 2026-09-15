@@ -47,7 +47,7 @@ cd "$REPO_ROOT"
 # because an untracked new source file is very much part of the build.
 source_paths() {
   git ls-files -z --cached --others --exclude-standard \
-    -- app/ListenArc \
+    -- app/ListenArc app/Shared app/Widgets app/Watch \
        app/Packages/AdDetectionCore/Package.swift \
        app/Packages/AdDetectionCore/Sources/AdDetectionCore \
        app/project.yml
@@ -58,11 +58,18 @@ source_paths() {
 # digest even when every byte is the same. Sorted so the order is the
 # repository's rather than the filesystem's.
 source_hash() {
-  source_paths \
-    | LC_ALL=C sort -z \
-    | xargs -0 shasum -a 256 2>/dev/null \
-    | shasum -a 256 \
-    | cut -d' ' -f1
+  source_paths | python3 -c '
+import hashlib, os, sys
+paths = sorted(set(sys.stdin.buffer.read().split(b"\0")) - {b""})
+digest = hashlib.sha256()
+for path in paths:
+    if not os.path.exists(path):
+        continue  # A tracked deletion is a change in the source, too.
+    with open(path, "rb") as source:
+        content = hashlib.file_digest(source, "sha256").hexdigest()
+    digest.update(content.encode() + b"  " + path + b"\n")
+print(digest.hexdigest())
+'
 }
 
 HASH="$(source_hash)"
