@@ -158,6 +158,10 @@ verify_simulator() {
         -derivedDataPath "$DERIVED_DATA" \
         CODE_SIGNING_ALLOWED=NO \
         test || test_status=$?
+    if (( test_status == 0 && embeds_watch )); then
+        python3 "$REPOSITORY_ROOT/scripts/validate_watch_bundle.py" \
+            "$DERIVED_DATA/Build/Products/Debug-iphonesimulator/ListenArc.app" || test_status=$?
+    fi
     # Leave the project as project.yml describes it, watch app included.
     (( embeds_watch )) || generate_project
     return $test_status

@@ -937,6 +937,8 @@ final class Pipeline {
             seconds: ProcessInfo.processInfo.systemUptime - started,
             audioDuration: duration)
         completeDetectionPresentation(episode)
+        // A foreground Send request must not wait for the app to background.
+        WatchSync.shared.sync()
         Diagnostics.emit("detection.persist", outcome: "succeeded", episode: episodeID,
             fields: ["revision": episode.analysisRevision ?? "unknown", "transcript_revision": episode.analysisTranscriptRevision ?? "unknown", "state": "\(episode.processing)", "blocks": "\(committedSegments.count)"])
     }

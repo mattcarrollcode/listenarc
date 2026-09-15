@@ -197,7 +197,9 @@ enum EpisodeAutomation {
         if app.autoPrepareQueuedEpisodes {
             episode.preparationRequestedAt = .now
         }
-        Persistence.save(context, operation: "Queue episode", pipeline: pipeline)
+        if Persistence.save(context, operation: "Queue episode", pipeline: pipeline) {
+            WatchSync.shared.sync()
+        }
         // Silent (G4): the scheduler starts what the window admits and leaves
         // processing requests for the rest. Queueing never shows a Live
         // Activity.
@@ -213,7 +215,9 @@ enum EpisodeAutomation {
         Diagnostics.emit("queue.remove_request", episode: episode.episodeID)
         episode.addedToQueueAt = nil
         episode.preparationRequestedAt = nil
-        Persistence.save(context, operation: "Remove episode from queue", pipeline: pipeline)
+        if Persistence.save(context, operation: "Remove episode from queue", pipeline: pipeline) {
+            WatchSync.shared.sync()
+        }
         // Prepare now outranks the queue and survives leaving it.
         if episode.explicitPreparationAt == nil {
             pipeline?.withdrawQueuedPreparation(episode.episodeID)

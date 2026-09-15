@@ -28,8 +28,8 @@ struct WatchSendRow: View {
                     }
                     Spacer(minLength: 0)
                     switch state {
-                    case .notSent:
-                        Button("Send") { sync.request(episode) }
+                    case .notSent, .failed:
+                        Button(state == .failed ? "Retry" : "Send") { sync.request(episode) }
                             .buttonStyle(.brandFilledSmall)
                             .accessibilityLabel("Send to Apple Watch")
                     case .onWatch:
@@ -37,7 +37,10 @@ struct WatchSendRow: View {
                             .font(.footnote.weight(.semibold))
                             .buttonStyle(.borderless)
                             .accessibilityLabel("Remove from Apple Watch")
-                    case .waiting, .sending, .unavailable:
+                    case .waiting, .sending:
+                        Button("Cancel") { sync.remove(episode) }
+                            .buttonStyle(.borderless)
+                    case .unavailable:
                         EmptyView()
                     }
                 }
@@ -57,6 +60,7 @@ struct WatchSendRow: View {
         case .waiting: "Sends to Apple Watch when ready"
         case .sending(let fraction): "Sending to Apple Watch · \(Int((fraction * 100).rounded()))%"
         case .onWatch: "On Apple Watch"
+        case .failed: "Couldn’t send to Apple Watch"
         }
     }
 
@@ -68,6 +72,8 @@ struct WatchSendRow: View {
             return episode.processing == .ready
                 ? "Plays offline with \(adText) skipped"
                 : "Prepares first, then sends"
+        case .failed:
+            return "Keep your watch nearby, then try again"
         case .waiting:
             return "Preparing on iPhone"
         case .sending:

@@ -1,10 +1,21 @@
 import Foundation
+import os
 import WatchConnectivity
 
 /// The watch side of WatchConnectivity: takes delivered episodes and removals,
 /// and reports the library and playback back to the iPhone.
 final class WatchSession: NSObject, WCSessionDelegate, @unchecked Sendable {
     static let shared = WatchSession()
+    private let pendingDeliveries = OSAllocatedUnfairLock(initialState: 0)
+    var hasPendingDeliveries: Bool { pendingDeliveries.withLock { $0 > 0 } }
+
+    private func deliver(_ operation: @escaping @MainActor @Sendable () -> Void) {
+        pendingDeliveries.withLock { $0 += 1 }
+        Task { @MainActor in
+            defer { pendingDeliveries.withLock { $0 -= 1 } }
+            operation()
+        }
+    }
 
     func activate() {
         guard WCSession.isSupported() else { return }
@@ -25,15 +36,15 @@ final class WatchSession: NSObject, WCSessionDelegate, @unchecked Sendable {
         try? FileManager.default.createDirectory(at: incoming, withIntermediateDirectories: true)
         let staged = incoming.appending(path: "\(UUID().uuidString)-\(episode.fileName)")
         guard (try? FileManager.default.moveItem(at: file.fileURL, to: staged)) != nil else { return }
-        Task { @MainActor in WatchLibrary.shared.add(episode, from: staged) }
+        deliver { WatchLibrary.shared.add(episode, from: staged) }
     }
 
     func session(_ session: WCSession, didReceiveUserInfo userInfo: [String: Any] = [:]) {
         if let ids = userInfo[WatchMessage.removeKey] as? [String] {
-            Task { @MainActor in WatchLibrary.shared.remove(Set(ids)) }
+            deliver { WatchLibrary.shared.remove(Set(ids)) }
         }
         if let corrections = userInfo[WatchMessage.adsKey] as? [String: [Double]] {
-            Task { @MainActor in WatchLibrary.shared.updateAds(corrections) }
+            deliver { WatchLibrary.shared.updateAds(corrections) }
         }
     }
 

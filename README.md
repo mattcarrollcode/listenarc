@@ -108,6 +108,14 @@ The watch app (`app/Watch`) plays episodes offline and skips their ads by the sa
 - **On the watch:** the library shows each episode's ads ("52 min · 3 ads"), the player draws them hatched on its timeline, and a skip taps the wrist with a click and offers Undo. Listening needs Bluetooth headphones; watchOS offers its picker when none is connected. Skip ads can be turned off in the watch's settings.
 - **Code:** `WatchSync` on the iPhone; `WatchSession`, `WatchLibrary`, and `WatchPlayer` on the watch. Diagnostic events are `watch.*`.
 
+### Installing a development build on Apple Watch
+
+Use `scripts/install_listenarc.sh <iphone-id> <watch-udid>` (or set `LISTENARC_DEVICE_ID` and `LISTENARC_WATCH_DEVICE_ID`). With one available Watch destination the script can select it automatically. The iPhone and Watch must be paired, enabled for development, and prepared in Xcode. The script builds for the Watch destination with automatic device registration before embedding it in the iPhone build, then verifies that its provisioning profile includes that Watch.
+
+A Watch install that fills the circle and returns to **Install** can be a provisioning failure. The cached development build inspected on September 14 had valid signatures, but its Watch profile authorized only the iPhone and Mac. Installing the phone app successfully does not establish that the Watch is eligible. [Apple's installation troubleshooting](https://developer.apple.com/library/archive/technotes/tn2319/_index.html) explains the requirement for a device's UDID to appear in the embedded development profile. This build requires watchOS 26.0 or later.
+
+Validate an existing build with `python3 scripts/validate_watch_bundle.py /path/to/ListenArc.app --device --watch-udid <watch-udid>`. Omit the last three arguments for simulator/archive metadata validation only. TestFlight distribution uses distribution provisioning instead of this development-device install workflow.
+
 ## Schema and export compatibility
 
 Annotation exports retain the existing episode/prediction/annotation/transcript fields and add versioned run provenance. Consumers must tolerate additive fields. An untouched prediction and an explicit user confirmation are distinct states; do not infer confirmation from a missing field. Export writes are atomic and failures must be surfaced rather than returning a stale file.

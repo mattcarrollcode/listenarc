@@ -28,11 +28,25 @@ final class WatchLibrary {
     /// Adopts a delivered file. A copy the watch already has keeps its own
     /// progress, since this watch is where it was listened to.
     func add(_ episode: WatchEpisode, from staged: URL) {
+        guard episode.isValid else { return }
         let manager = FileManager.default
         try? manager.createDirectory(at: directory, withIntermediateDirectories: true)
         let destination = fileURL(for: episode)
-        try? manager.removeItem(at: destination)
-        guard (try? manager.moveItem(at: staged, to: destination)) != nil else { return }
+        let existing = self.episode(episode.id)
+        if WatchPlayer.shared.current?.id == episode.id { WatchPlayer.shared.stop() }
+        do {
+            if manager.fileExists(atPath: destination.path) {
+                _ = try manager.replaceItemAt(destination, withItemAt: staged)
+            } else {
+                try manager.moveItem(at: staged, to: destination)
+            }
+        } catch {
+            try? manager.removeItem(at: staged)
+            return
+        }
+        if let existing, existing.fileName != episode.fileName {
+            try? manager.removeItem(at: fileURL(for: existing))
+        }
         var incoming = episode
         if let existing = self.episode(episode.id) {
             incoming.position = existing.position
@@ -100,7 +114,7 @@ final class WatchLibrary {
               let decoded = try? JSONDecoder().decode([WatchEpisode].self, from: data) else {
             return
         }
-        episodes = decoded.filter { FileManager.default.fileExists(atPath: fileURL(for: $0).path) }
+        episodes = decoded.filter { $0.isValid && FileManager.default.fileExists(atPath: fileURL(for: $0).path) }
     }
 
     private func save() {

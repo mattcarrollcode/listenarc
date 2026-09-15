@@ -126,7 +126,9 @@ struct UpNextView: View {
         for (index, episode) in reordered.enumerated() {
             episode.addedToQueueAt = base.addingTimeInterval(Double(index - reordered.count))
         }
-        Persistence.save(context, operation: "Reorder queue", pipeline: pipeline)
+        if Persistence.save(context, operation: "Reorder queue", pipeline: pipeline) {
+            WatchSync.shared.sync()
+        }
     }
 
     private func retryFailed() {

@@ -1,7 +1,9 @@
 import SwiftUI
+import WatchKit
 
 @main
 struct ListenArcWatchApp: App {
+    @WKApplicationDelegateAdaptor(WatchAppDelegate.self) private var appDelegate
     init() {
         WatchSession.shared.activate()
     }

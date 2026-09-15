@@ -21,6 +21,7 @@ final class WatchSync: NSObject {
         case waiting
         case sending(Double)
         case onWatch
+        case failed
     }
 
     nonisolated static let keepsUpNextKey = "watchKeepsUpNext"
@@ -29,11 +30,13 @@ final class WatchSync: NSObject {
     private static let managedKey = "watchManagedEpisodeIDs"
     private static let declinedKey = "watchDeclinedEpisodeIDs"
     private static let sentKey = "watchSentCopies"
+    private static let failedKey = "watchFailedTransfers"
 
     /// A watch is paired and has the app.
     private(set) var isAvailable = false
     /// What the watch last reported having.
     private(set) var onWatch: Set<String>
+    private var failed: Set<String>
     @ObservationIgnored private var managed: Set<String>
     /// Up Next episodes removed from the watch by hand, on either device.
     /// Up Next sync leaves them off until they leave Up Next.
@@ -42,6 +45,8 @@ final class WatchSync: NSObject {
     private struct SentCopy: Codable {
         var bytes: Int
         var ads: [Double]
+        var assetIdentity: String?
+        var modifiedAt: Date?
     }
 
     /// The file and ads each episode went to the watch with, so an ad
@@ -54,6 +59,7 @@ final class WatchSync: NSObject {
     override init() {
         let defaults = UserDefaults.standard
         onWatch = Set(defaults.stringArray(forKey: Self.onWatchKey) ?? [])
+        failed = Set(defaults.stringArray(forKey: Self.failedKey) ?? [])
         managed = Set(defaults.stringArray(forKey: Self.managedKey) ?? [])
         declined = Set(defaults.stringArray(forKey: Self.declinedKey) ?? [])
         sent = defaults.data(forKey: Self.sentKey)
@@ -105,6 +111,7 @@ final class WatchSync: NSObject {
         let id = episode.episodeID
         if let transfer = outstanding(id) { return .sending(transfer.progress.fractionCompleted) }
         if onWatch.contains(id) { return .onWatch }
+        if failed.contains(id) { return .failed }
         if episode.watchRequestedAt != nil { return .waiting }
         return .notSent
     }
@@ -116,7 +123,9 @@ final class WatchSync: NSObject {
         Diagnostics.emit("watch.request", episode: episode.episodeID,
                          fields: ["ready": "\(canSend(episode))"])
         declined.remove(episode.episodeID)
+        failed.remove(episode.episodeID)
         persist()
+        guard outstanding(episode.episodeID) == nil else { return }
         if canSend(episode) {
             send(episode, managed: false)
             return
@@ -133,7 +142,12 @@ final class WatchSync: NSObject {
 
     func remove(_ episode: Episode) {
         let id = episode.episodeID
+        outstanding(id)?.cancel()
+        failed.remove(id)
         episode.watchRequestedAt = nil
+        if let context = contextProvider() {
+            Persistence.save(context, operation: "Cancel Apple Watch copy", pipeline: pipelineProvider())
+        }
         session?.transferUserInfo([WatchMessage.removeKey: [id]])
         onWatch.remove(id)
         managed.remove(id)
@@ -192,7 +206,11 @@ final class WatchSync: NSObject {
         var corrected: [String: [Double]] = [:]
         for id in onWatch {
             guard var copy = sent[id], let episode = storedEpisode(id, in: context),
-                  let url = episode.verifiedLocalURL, fileSize(url) == copy.bytes else { continue }
+                  let url = episode.verifiedLocalURL, fileSize(url) == copy.bytes,
+                  copy.assetIdentity == episode.currentAssetIdentity,
+                  let modifiedAt = copy.modifiedAt,
+                  (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate == modifiedAt
+            else { continue }
             let ads = WatchEpisode.flatten(watchAds(episode))
             guard ads != copy.ads else { continue }
             corrected[id] = ads
@@ -236,10 +254,13 @@ final class WatchSync: NSObject {
             played: episode.isPlayed,
             managed: managed,
             fileName: WatchEpisode.fileName(for: episode.episodeID, extension: url.pathExtension))
+        failed.remove(episode.episodeID)
         session.transferFile(url, metadata: payload.metadata())
         if managed { self.managed.insert(episode.episodeID) }
         if let bytes = fileSize(url) {
-            sent[episode.episodeID] = SentCopy(bytes: bytes, ads: WatchEpisode.flatten(payload.ads))
+            sent[episode.episodeID] = SentCopy(bytes: bytes, ads: WatchEpisode.flatten(payload.ads),
+                assetIdentity: episode.currentAssetIdentity,
+                modifiedAt: (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate)
         }
         persist()
         Diagnostics.emit("watch.send", outcome: "started", episode: episode.episodeID,
@@ -250,6 +271,7 @@ final class WatchSync: NSObject {
     /// there, such as after reinstalling the watch app, is sent again.
     fileprivate func receiveLibrary(_ ids: Set<String>, managed watchManaged: Set<String>) {
         onWatch = ids
+        failed.subtract(ids)
         managed = watchManaged.union(managed.intersection(sendingIDs))
         persist()
         sync()
@@ -267,13 +289,20 @@ final class WatchSync: NSObject {
 
     fileprivate func transferFinished(_ id: String, error: String?) {
         if let error {
+            if !declined.contains(id) { failed.insert(id) }
             managed.remove(id)
             persist()
             Diagnostics.emit("watch.send", outcome: "failed", episode: id, fields: ["error": error])
         } else {
+            // A removal may race the transport completion callback.
+            if declined.contains(id) {
+                session?.transferUserInfo([WatchMessage.removeKey: [id]])
+                return
+            }
             onWatch.insert(id)
             persist()
             Diagnostics.emit("watch.send", outcome: "succeeded", episode: id)
+            sync()
         }
     }
 
@@ -314,6 +343,7 @@ final class WatchSync: NSObject {
     private func persist() {
         let defaults = UserDefaults.standard
         defaults.set(onWatch.sorted(), forKey: Self.onWatchKey)
+        defaults.set(failed.sorted(), forKey: Self.failedKey)
         defaults.set(managed.sorted(), forKey: Self.managedKey)
         defaults.set(declined.sorted(), forKey: Self.declinedKey)
         defaults.set(try? JSONEncoder().encode(sent), forKey: Self.sentKey)

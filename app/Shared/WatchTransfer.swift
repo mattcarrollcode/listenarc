@@ -1,4 +1,5 @@
 import Foundation
+import CryptoKit
 
 /// An episode on Apple Watch. It travels as the metadata of its audio file's
 /// transfer, and the watch keeps it in its library.
@@ -39,8 +40,10 @@ struct WatchEpisode: Codable, Equatable, Identifiable, Sendable {
     }
 
     static func ads(flattened values: [Double]) -> [Ad] {
-        stride(from: 0, to: values.count - 1, by: 2).map {
-            Ad(start: values[$0], end: values[$0 + 1])
+        stride(from: 0, to: values.count - values.count % 2, by: 2).compactMap {
+            let start = values[$0], end = values[$0 + 1]
+            guard start.isFinite, end.isFinite, start >= 0, end > start else { return nil }
+            return Ad(start: start, end: end)
         }
     }
 
@@ -52,19 +55,31 @@ struct WatchEpisode: Codable, Equatable, Identifiable, Sendable {
         return [Self.metadataKey: data]
     }
 
-    /// Letters and digits from the episode ID, and the audio's extension.
+    /// Publisher GUIDs can share a long prefix or differ only in punctuation.
+    /// Hash the entire identity so separate episodes never overwrite each other.
     static func fileName(for id: String, extension pathExtension: String) -> String {
-        let safe = String(id.unicodeScalars.map {
-            CharacterSet.alphanumerics.contains($0) ? Character($0) : "-"
-        }).prefix(80)
-        return "\(safe).\(pathExtension.isEmpty ? "mp3" : pathExtension.lowercased())"
+        let digest = SHA256.hash(data: Data(id.utf8)).map { String(format: "%02x", $0) }.joined()
+        let suffix = pathExtension.lowercased()
+        let safe = !suffix.isEmpty && suffix.count <= 10 && suffix.utf8.allSatisfy {
+            (97...122).contains($0) || (48...57).contains($0)
+        }
+        return "\(digest).\(safe ? suffix : "mp3")"
+    }
+
+    var isValid: Bool {
+        !id.isEmpty && duration.isFinite && duration >= 0 && position.isFinite && position >= 0
+        && published.timeIntervalSince1970.isFinite
+        && !fileName.isEmpty && fileName != "." && fileName != ".."
+        && !fileName.contains("/") && !fileName.contains("\\")
+        && ads.allSatisfy { $0.start.isFinite && $0.end.isFinite && $0.start >= 0 && $0.end > $0.start }
+        && chapters.allSatisfy { $0.start.isFinite && $0.start >= 0 }
     }
 }
 
 extension WatchEpisode {
     init?(metadata: [String: Any]?) {
         guard let data = metadata?[Self.metadataKey] as? Data,
-              let episode = try? PropertyListDecoder().decode(WatchEpisode.self, from: data)
+              let episode = try? PropertyListDecoder().decode(WatchEpisode.self, from: data), episode.isValid
         else { return nil }
         self = episode
     }

@@ -31,6 +31,7 @@ final class WatchPlayer {
     @ObservationIgnored private var lastReported = Date.distantPast
     @ObservationIgnored private var toastTask: Task<Void, Never>?
     @ObservationIgnored private var commandsInstalled = false
+    @ObservationIgnored private var playRequest: UUID?
 
     init() {
         skipsAds = UserDefaults.standard.object(forKey: Self.skipsAdsKey) as? Bool ?? true
@@ -79,22 +80,30 @@ final class WatchPlayer {
             notice = "Audio isn’t available right now."
             return
         }
-        session.activate(options: []) { activated, _ in
+        let request = UUID()
+        playRequest = request
+        session.activate(options: []) { [weak self] activated, _ in
             Task { @MainActor in
-                let player = WatchPlayer.shared
+                guard let self, self.playRequest == request, let audio = self.player else { return }
+                self.playRequest = nil
                 guard activated else {
-                    player.notice = "Connect headphones to listen."
+                    self.notice = "Connect headphones to listen."
                     return
                 }
-                player.notice = nil
-                player.player?.play()
-                player.isPlaying = true
-                player.publishNowPlaying()
+                self.notice = nil
+                if self.current?.played == true {
+                    self.current?.played = false
+                    self.seek(to: 0)
+                }
+                audio.play()
+                self.isPlaying = true
+                self.publishNowPlaying()
             }
         }
     }
 
     func pause() {
+        playRequest = nil
         player?.pause()
         isPlaying = false
         savePosition(force: true)
@@ -112,7 +121,9 @@ final class WatchPlayer {
     func seek(to seconds: Double, suppressingSkipsUntil boundary: Double = -1) {
         guard let player else { return }
         let upper = duration > 0 ? duration : seconds
+        guard seconds.isFinite else { return }
         let target = min(max(0, seconds), upper)
+        if target < duration { current?.played = false }
         suppressedUntil = boundary
         time = target
         player.seek(to: CMTime(seconds: target, preferredTimescale: 600),
@@ -136,6 +147,8 @@ final class WatchPlayer {
     }
 
     func stop() {
+        playRequest = nil
+        toastTask?.cancel()
         savePosition(force: true)
         if let timeObserver { player?.removeTimeObserver(timeObserver) }
         timeObserver = nil
@@ -181,6 +194,8 @@ final class WatchPlayer {
     private func finish() {
         guard let current else { return }
         isPlaying = false
+        playRequest = nil
+        self.current?.played = true
         WatchLibrary.shared.updatePlayback(current.id, position: 0, played: true)
         WatchSession.shared.reportPlayback(id: current.id, position: 0, played: true)
         publishNowPlaying()
@@ -189,7 +204,7 @@ final class WatchPlayer {
     /// Locally every 15 seconds; to the iPhone on pause and every 5 minutes,
     /// since each report is a queued transfer.
     private func savePosition(force: Bool) {
-        guard let current else { return }
+        guard let current, !current.played else { return }
         let now = Date.now
         if force || now.timeIntervalSince(lastSaved) > 15 {
             lastSaved = now
