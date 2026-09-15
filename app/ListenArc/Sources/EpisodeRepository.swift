@@ -493,9 +493,9 @@ struct EpisodeRepository {
             predicate: #Predicate {
                 $0.internalID == nil || $0.publisherIdentity == nil
             }))
+        let ready = ProcessingState.ready.rawValue
         let provenanceEpisodes = try context.fetch(FetchDescriptor<Episode>(
-            predicate: #Predicate { $0.analysisRevision == nil }))
-            .filter { $0.processing == ProcessingState.ready }
+            predicate: #Predicate { $0.analysisRevision == nil && $0.processingRaw == ready }))
         var seen = Set<PersistentIdentifier>()
         let missingEpisodes = (identityEpisodes + provenanceEpisodes).filter {
             seen.insert($0.persistentModelID).inserted

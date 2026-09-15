@@ -66,7 +66,6 @@ struct LibraryView: View {
                 }
             }
             .task(id: podcasts.count) { refreshCounts() }
-            .onAppear { refreshCounts() }
         }
     }
 

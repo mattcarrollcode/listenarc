@@ -194,6 +194,10 @@ enum UserOverride: Int, Codable, Sendable { case none = 0, notAnAd, adjusted }
     /// already been admitted or rejected by the engine at detection time;
     /// keeping the live filter to the durable user override means playback,
     /// transcript snapshots, and exports all agree on the same result.
+    var activeAdCount: Int {
+        adSegments.reduce(into: 0) { if $1.override != .notAnAd { $0 += 1 } }
+    }
+
     var activeAdSegments: [AdSegment] {
         adSegments
             .filter { $0.override != .notAnAd }

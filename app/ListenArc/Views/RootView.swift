@@ -38,20 +38,15 @@ struct RootView: View {
     }
 
     var body: some View {
-        // Branching the whole TabView, rather than making the accessory's
-        // content conditional, keeps an empty accessory from docking when
-        // nothing is playing.
+        // Keep the tab hierarchy (and its scroll/navigation state) alive as
+        // playback starts. The explicit visibility API is available from 26.1.
         Group {
-            if player.current != nil {
-                tabs.tabViewBottomAccessory {
-                    MiniPlayer()
-                        // Accessory content resolves outside the chain the
-                        // `.environment` calls below establish, like a sheet.
-                        .environment(player)
-                        .environment(app)
-                        .environment(pipeline)
-                        .modelContext(context)
+            if #available(iOS 26.1, *) {
+                tabs.tabViewBottomAccessory(isEnabled: player.current != nil) {
+                    miniPlayer
                 }
+            } else if player.current != nil {
+                tabs.tabViewBottomAccessory { miniPlayer }
             } else {
                 tabs
             }
@@ -168,6 +163,14 @@ struct RootView: View {
         } message: {
             Text(openedImportMessage ?? "")
         }
+    }
+
+    private var miniPlayer: some View {
+        MiniPlayer()
+            .environment(player)
+            .environment(app)
+            .environment(pipeline)
+            .modelContext(context)
     }
 
     /// Background problems arrive as a notice, never a modal alert.

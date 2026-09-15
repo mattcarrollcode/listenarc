@@ -45,15 +45,9 @@ struct UpNextView: View {
 
     private var queueList: some View {
         let requested = app.autoPrepareQueuedEpisodes
-        let states = queued.map {
-            Readiness.of($0, progress: pipeline.progress(for: $0.episodeID)?.value,
-                         requested: requested)
-        }
-        let summary = ReadinessSummary(states)
         return List {
             Section {
-                SummaryHeader(summary: summary, episodes: queued, states: states,
-                              retry: retryFailed)
+                SummaryHeader(episodes: queued, requested: requested, retry: retryFailed)
                     .listRowBackground(Color.clear)
                     .listRowSeparator(.hidden)
                     .listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: 8, trailing: 20))
@@ -62,7 +56,7 @@ struct UpNextView: View {
                     Group {
                         if index == 0 {
                             NavigationLink(value: episode) {
-                                NextUpCard(episode: episode, readiness: states[0])
+                                NextUpCard(episode: episode, requested: requested)
                             }
                             .navigationLinkIndicatorVisibility(.hidden)
                             .listRowBackground(Color.clear)
@@ -144,9 +138,15 @@ struct UpNextView: View {
 
 /// "2 of 4 ready · 1 preparing · 1 needs a retry", then the time and ads ahead.
 private struct SummaryHeader: View {
-    let summary: ReadinessSummary
     let episodes: [Episode]
-    let states: [Readiness]
+    let requested: Bool
+    @Environment(Pipeline.self) private var pipeline
+
+    private var states: [Readiness] {
+        episodes.map { Readiness.of($0, progress: pipeline.progress(for: $0.episodeID)?.value,
+                                    requested: requested) }
+    }
+    private var summary: ReadinessSummary { ReadinessSummary(states) }
     let retry: () -> Void
 
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -183,7 +183,7 @@ private struct SummaryHeader: View {
             $0 + max(0, $1.duration - ($1.isCompleted ? $1.duration : $1.playPosition))
         }
         let ads = zip(episodes, states).reduce(0) {
-            $0 + ($1.1 == .ready ? $1.0.activeAdSegments.count : 0)
+            $0 + ($1.1 == .ready ? $1.0.activeAdCount : 0)
         }
         var parts: [String] = []
         if let time = Estimates.format(seconds) { parts.append(time) }
@@ -195,7 +195,12 @@ private struct SummaryHeader: View {
 /// The next episode, larger, with a play button.
 private struct NextUpCard: View {
     let episode: Episode
-    let readiness: Readiness
+    let requested: Bool
+
+    private var readiness: Readiness {
+        Readiness.of(episode, progress: pipeline.progress(for: episode.episodeID)?.value,
+                     requested: requested)
+    }
 
     @Environment(Pipeline.self) private var pipeline
     @Environment(\.dynamicTypeSize) private var typeSize

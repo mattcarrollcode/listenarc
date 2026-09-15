@@ -173,43 +173,91 @@ enum ArtworkCache {
 /// Decode artwork away from the main actor. ImageIO creates a thumbnail at the
 /// requested size instead of decoding a 1400px feed image into every grid cell.
 @MainActor
-enum ArtworkLoader {
+final class ArtworkLoader {
+    // A disappearing cell cancels its waiter, never the shared work. A second
+    // cell (or the next appearance) can use the result, even during fast scrolls.
+    private var pending: [String: Task<UIImage?, Never>] = [:]
+    private var downloads: [URL: Task<Data?, Never>] = [:]
+    private static let shared = ArtworkLoader(session: {
+        let configuration = URLSessionConfiguration.default
+        configuration.httpMaximumConnectionsPerHost = 4
+        configuration.timeoutIntervalForRequest = 20
+        return URLSession(configuration: configuration)
+    }())
+    private let session: URLSession
+
+    init(session: URLSession) { self.session = session }
+
     static func image(from url: URL, pixelSize: Int) async -> UIImage? {
-        let diagnosticSpan = DiagnosticSpan.begin("artwork.load")
-        defer { diagnosticSpan?.end() }
-        let cacheKey = "\(url.absoluteString)#\(pixelSize)"
-        if let cached = await Task.detached(priority: .utility, operation: {
-            ArtworkDiskCache.image(for: cacheKey, pixelSize: pixelSize)
-        }).value {
-            Diagnostics.emit("artwork.cache", outcome: "succeeded", fields: ["image_ref": DiagnosticRecorder.shared.reference(cacheKey)])
+        await shared.loadImage(from: url, pixelSize: pixelSize)
+    }
+
+    func loadImage(from url: URL, pixelSize: Int) async -> UIImage? {
+        guard pixelSize > 0 else { return nil }
+        if let cached = ArtworkCache.image(for: url.absoluteString, pixelSize: pixelSize) {
             return cached
         }
-
-        let data: Data
-        do {
-            let response: URLResponse
-            (data, response) = try await URLSession.shared.data(from: url)
-            Diagnostics.emit("artwork.response", fields: ["image_ref": DiagnosticRecorder.shared.reference(cacheKey),
-                "status": "\((response as? HTTPURLResponse)?.statusCode ?? 0)", "bytes": "\(data.count)"])
-        } catch {
-            Diagnostics.emit("artwork.network", outcome: error is CancellationError || (error as? URLError)?.code == .cancelled ? "canceled" : "failed",
-                             fields: ["image_ref": DiagnosticRecorder.shared.reference(cacheKey)], error: error)
-            return nil
+        let key = "\(url.absoluteString)#\(pixelSize)"
+        if let work = pending[key] { return await work.value }
+        let work = Task { @MainActor [self] in
+            defer { pending[key] = nil }
+            let image = await load(from: url, key: key, pixelSize: pixelSize)
+            if let image {
+                ArtworkCache.insert(image, for: url.absoluteString, pixelSize: pixelSize)
+            }
+            return image
         }
-        guard !Task.isCancelled else {
-            Diagnostics.emit("artwork.load", outcome: "canceled")
-            return nil
-        }
+        pending[key] = work
+        return await work.value
+    }
 
-        let image: UIImage? = await Task.detached(priority: .utility) {
-            guard let image = ArtworkDecoder.downsample(
-                data: data, maxPixelSize: pixelSize) else { return nil }
-            ArtworkDiskCache.insert(image, for: cacheKey)
+    private func load(from url: URL, key: String, pixelSize: Int) async -> UIImage? {
+        let span = DiagnosticSpan.begin("artwork.load")
+        defer { span?.end() }
+        if let cached = await Task.detached(priority: .utility, operation: {
+            ArtworkDiskCache.image(for: key, pixelSize: pixelSize)
+        }).value {
+            Diagnostics.emit("artwork.cache", outcome: "succeeded")
+            return cached
+        }
+        guard let data = await data(from: url) else { return nil }
+        return await Task.detached(priority: .utility) {
+            guard let image = ArtworkDecoder.downsample(data: data, maxPixelSize: pixelSize) else {
+                return nil as UIImage?
+            }
+            ArtworkDiskCache.insert(image, for: key)
             return image
         }.value
-        Diagnostics.emit("artwork.decode", outcome: image == nil ? "failed" : "succeeded",
-                         fields: ["image_ref": DiagnosticRecorder.shared.reference(cacheKey), "pixel_size": "\(pixelSize)"])
-        return image
+    }
+
+    // Different display sizes share the original download as well. URLSession's
+    // cache retains publisher-cacheable originals between these short jobs.
+    private func data(from url: URL) async -> Data? {
+        if let work = downloads[url] { return await work.value }
+        let work = Task { @MainActor [self] () -> Data? in
+            defer { downloads[url] = nil }
+            for attempt in 0..<3 {
+                do {
+                    let (data, response) = try await session.data(from: url)
+                    Diagnostics.emit("artwork.response", fields: [
+                        "image_ref": DiagnosticRecorder.shared.reference(url.absoluteString),
+                        "status": "\((response as? HTTPURLResponse)?.statusCode ?? 0)",
+                        "bytes": "\(data.count)"])
+                    if let http = response as? HTTPURLResponse,
+                       !(200..<300).contains(http.statusCode) {
+                        if http.statusCode != 429 && http.statusCode < 500 { return nil }
+                        throw URLError(.badServerResponse)
+                    }
+                    return data
+                } catch {
+                    Diagnostics.emit("artwork.network", outcome: "failed", error: error)
+                    if attempt < 2 { try? await Task.sleep(for: .seconds(attempt + 1)) }
+                }
+            }
+            return nil
+        }
+        downloads[url] = work
+        return await work.value
     }
 }
 
@@ -225,12 +273,15 @@ private enum ArtworkDiskCache {
         try? FileManager.default.createDirectory(
             at: destinationURL.deletingLastPathComponent(),
             withIntermediateDirectories: true)
-        guard let destination = CGImageDestinationCreateWithURL(
-            destinationURL as CFURL, "public.jpeg" as CFString, 1, nil) else { return }
+        // Readers must never observe a partially encoded JPEG at startup.
+        let data = NSMutableData()
+        guard let destination = CGImageDestinationCreateWithData(
+            data, "public.jpeg" as CFString, 1, nil) else { return }
         CGImageDestinationAddImage(
             destination, cgImage,
             [kCGImageDestinationLossyCompressionQuality: 0.86] as CFDictionary)
-        _ = CGImageDestinationFinalize(destination)
+        guard CGImageDestinationFinalize(destination) else { return }
+        try? (data as Data).write(to: destinationURL, options: .atomic)
     }
 
     nonisolated private static func fileURL(for key: String) -> URL {
@@ -266,6 +317,7 @@ struct Artwork: View {
     var size: CGFloat = 56
     var corner: CGFloat = 10
 
+    @Environment(\.scenePhase) private var scenePhase
     @State private var loadedImage: UIImage?
     @State private var loadedURL: String?
 
@@ -302,7 +354,11 @@ struct Artwork: View {
         .frame(width: size, height: size)
         .clipShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
         .accessibilityHidden(true)
-        .task(id: loadKey) { await loadImage() }
+        .task(id: "\(loadKey)#\(scenePhase == .active)") {
+            // Retry placeholders when connectivity may have changed while away.
+            guard scenePhase == .active else { return }
+            await loadImage()
+        }
     }
 
     private func loadImage() async {

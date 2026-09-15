@@ -392,6 +392,12 @@ actor AdModelStore {
     ) {
         let diagnosticSpan = DiagnosticSpan.begin("AdModel.AdModelStore.loadBundled")
         defer { diagnosticSpan?.end() }
+        // The signed bundle cannot change during this process. Rehashing its
+        // model weights for each availability check/episode defeats the cache.
+        if let cached, cached.source == .bundled,
+           cached.requestedUnits == Self.preferredComputeUnits {
+            return (cached.model, cached.config, cached.source, cached.releaseIdentity)
+        }
         guard let bundledConfigURL else {
             throw AdModelStoreError.absent
         }

@@ -61,7 +61,7 @@ struct WatchSendRow: View {
     }
 
     private func detail(_ state: WatchSync.State) -> String {
-        let ads = episode.activeAdSegments.count
+        let ads = episode.activeAdCount
         let adText = ads == 0 ? "no ads" : "its \(ads) ad\(ads == 1 ? "" : "s")"
         switch state {
         case .notSent, .unavailable:

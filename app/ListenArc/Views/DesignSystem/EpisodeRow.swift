@@ -68,7 +68,7 @@ struct EpisodeMetaLine: View {
         switch readiness {
         case .ready:
             parts.append(timeText(episode))
-            let ads = episode.activeAdSegments.count
+            let ads = episode.activeAdCount
             parts.append(ads == 0 ? "no ads" : "\(ads) ad\(ads == 1 ? "" : "s")")
             if !episode.chapters.isEmpty { parts.append("\(episode.chapters.count) ch") }
         case .preparing(let stages, let paused):
@@ -92,7 +92,7 @@ struct EpisodeMetaLine: View {
     static func spoken(episode: Episode, readiness: Readiness) -> String {
         switch readiness {
         case .ready:
-            let ads = episode.activeAdSegments.count
+            let ads = episode.activeAdCount
             let chapters = episode.chapters.count
             return "Ready: \(ads) ad\(ads == 1 ? "" : "s"), \(chapters) chapter\(chapters == 1 ? "" : "s")"
         default:
