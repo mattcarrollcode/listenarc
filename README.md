@@ -73,7 +73,7 @@ LISTENARC_DEVICE_ID=<uuid> scripts/verify.sh device
 scripts/verify.sh all
 ```
 
-The collector's fast Python tests use `python -m unittest -v`; the corpus tier audits locally acquired pairs without network access. The simulator tier discovers an available installed iPhone runtime, or accepts an explicit `LISTENARC_SIMULATOR_DESTINATION`. Signing, TestFlight upload, expensive inference, corpus downloads, training, and Core ML export are outside ordinary CI.
+The collector's fast Python tests use `python -m unittest -v`; the corpus tier audits locally acquired pairs without network access. The simulator tier discovers an available installed iPhone runtime, or accepts an explicit `LISTENARC_SIMULATOR_DESTINATION`. Run verification locally; this repository has no GitHub Actions CI workflows. Signing, TestFlight upload, expensive inference, corpus downloads, training, and Core ML export are separate operations.
 
 ## Data and model workflow
 
