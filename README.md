@@ -91,21 +91,22 @@ ListenArc prepares only what was asked for: the episode playing, **Prepare now**
 
 ## Design system
 
-The identity is "the arc over the ad": a playhead lifted over a hatched ad block. It is the app icon, the readiness ring (three arcs closing as an episode downloads, is transcribed, and has its ads found), and the one animation that matters, the hop on the player's timeline when a skip lands. The proposal and mockups are in [plans/UI-OVERHAUL-AND-BRAND.md](plans/UI-OVERHAUL-AND-BRAND.md).
+The identity is "the arc over the ad": a playhead lifted over a hatched ad block. It is the app icon, the readiness ring (four arcs closing as an episode downloads, is transcribed, has its ads found, and gets chapters), and the one animation that matters, the hop on the player's timeline when a skip lands. The proposal and mockups are in [plans/UI-OVERHAUL-AND-BRAND.md](plans/UI-OVERHAUL-AND-BRAND.md).
 
 - **Colors** are roles, not literals: `Palette` in `app/Shared/Palette.swift`, backed by color sets in `app/Shared/Brand.xcassets` with light, dark, and high-contrast appearances. `design/brand/make_brand_assets.py` generates them and the icon SVG masters; `design/brand/render_icons.sh` renders the app icons (default, dark, tinted) and the alternate icons (Paper, Highlighter, Classic). Highlighter yellow is a wash behind text on light grounds and a stroke only on ink.
 - **Type:** Literata (SIL Open Font License, `app/ListenArc/Resources/Fonts`) as three static instances subset to Latin: display for large titles, title for headings, text for transcripts and show notes. SF Pro handles everything you tap and SF Mono every number. Custom styles go through `relativeTo:` so they follow Dynamic Type.
 - **Components** in `app/ListenArc/Views/DesignSystem`: `EpisodeRow`, `ReadyRing`, `ArcTimeline`, `Notice`, `EmptyState`, `SkipToast`, and the filled button style. `Readiness` is the one mapping from an episode's state to what every surface shows.
 - **Widgets:** `app/Widgets` (Up Next on the Home Screen and Lock Screen) share `app/Shared` with the app and read a snapshot the app writes to the `group.app.listenarc` app group.
-- **Screenshots without taps:** Debug builds accept `-selectedTab upNext|latest|library|search` and `-debugScreen player|transcript|episode|settings|welcome`.
+- **Screenshots without taps:** Debug builds accept `-selectedTab upNext|latest|library|settings` and `-debugScreen player|transcript|episode|settings|welcome`.
 
 ## Apple Watch
 
 The watch app (`app/Watch`) plays episodes offline and skips their ads by the same rule as the iPhone, `PlaybackSkipPolicy` in `app/Shared/SkipPolicy.swift`. The iPhone sends the exact file it prepared, with its ads, chapters, and position as the transfer's metadata (`WatchEpisode` in `app/Shared/WatchTransfer.swift`). The watch never downloads its own copy: with dynamic ad insertion, another download of the same episode can carry different ads at different times.
 
-- **Getting episodes there:** **Send to Apple Watch** on an episode, which prepares it first if needed, or **Keep Up Next on Apple Watch** in Settings, which keeps the first ready Up Next episodes (three by default) on the watch and takes them off when they leave Up Next. An Up Next episode removed from the watch by hand, on either device, stays off until it leaves Up Next; a copy that is only missing, such as after reinstalling the watch app, is sent again. Syncs run when ListenArc opens or leaves the foreground and after background preparation, so episodes prepared overnight are on the watch by morning.
+- **Getting episodes there:** Open **Up Next → Apple Watch** and explicitly select episodes. A Watch copy is a subset of Up Next; queueing an episode alone does not send it. Preparation finishes download, transcription, ads, and chapters (or records why chapters are unavailable) before transfer. Removing an episode from Up Next cancels its transfer and removes its Watch copy. “On Apple Watch” means the Watch has reported the saved file, not just that the phone finished sending it. Copies selected in earlier versions remain available while queued.
 - **Back to the iPhone:** the watch reports its position on pause and every five minutes, and finished episodes. An episode playing on the iPhone at the time keeps the iPhone's position. Ad corrections made on the iPhone reach the watch copy at the next sync.
-- **On the watch:** the library shows each episode's ads ("52 min · 3 ads"), the player draws them hatched on its timeline, and a skip taps the wrist with a click and offers Undo. Listening needs Bluetooth headphones; watchOS offers its picker when none is connected. Skip ads can be turned off in the watch's settings.
+- **On the watch:** a scrollable list of downloaded episode cards opens a full-screen, nonscrolling player with offline artwork, a scrolling title, time remaining, and 15-second back / 30-second forward controls. The top-right library button reopens the current or last episode without resuming paused audio. The player’s ⋯ sheet has AirPlay and quarter-step playback speed (0.5–3×), with no Playing Next row. The crown controls system volume; its indicator briefly appears beside the cover. Ad skipping and Undo remain active. Artwork is attached to new audio transfers and backfilled separately for older downloads.
+- **Audio output:** the AirPlay row opens an in-app output sheet, never a second system player. Connecting requests the public watchOS audio-session route prompt without starting playback. Apple does not expose its always-presentable Podcasts route picker to third-party Watch apps; switching an existing output uses **side button → Control Center → AirPlay**.
 - **Code:** `WatchSync` on the iPhone; `WatchSession`, `WatchLibrary`, and `WatchPlayer` on the watch. Diagnostic events are `watch.*`.
 
 ### Installing a development build on Apple Watch
@@ -116,6 +117,12 @@ A Watch install that fills the circle and returns to **Install** can be a provis
 
 Validate an existing build with `python3 scripts/validate_watch_bundle.py /path/to/ListenArc.app --device --watch-udid <watch-udid>`. Omit the last three arguments for simulator/archive metadata validation only. TestFlight distribution uses distribution provisioning instead of this development-device install workflow.
 
+## Browsing and preparation
+
+The tabs are Up Next, Latest, Library, and Settings. Library’s search button opens podcast discovery. Open any search result to browse its episodes without following; add one episode to Up Next to prepare it under the queue preparation preference. Only followed shows appear in Library and Latest or receive automatic feed refreshes. Following a browsed show later preserves its queued episodes and their prepared artifacts.
+
+Preparation has four visible stages: Download, Transcribe, Ads, and Chapters. Chapter progress and retry controls live inside the same preparation card, and the queue, player, widgets, and Watch transfer eligibility use the fourth stage. If Apple Intelligence is unavailable, that stage says “Unavailable” rather than preventing listening indefinitely.
+
 ## Schema and export compatibility
 
 Annotation exports retain the existing episode/prediction/annotation/transcript fields and add versioned run provenance. Consumers must tolerate additive fields. An untouched prediction and an explicit user confirmation are distinct states; do not infer confirmation from a missing field. Export writes are atomic and failures must be surfaced rather than returning a stale file.
@@ -124,7 +131,7 @@ Episode identity is feed-scoped. Code importing older stores or exports must pre
 
 ## What automation cannot prove
 
-Simulator tests do not validate real audio routes, lock-screen controls, background expiration/delivery, SpeechAnalyzer assets, thermal behavior, Apple Intelligence availability, device Core ML latency, signing, installation, or TestFlight upload. Nor do they cover Apple Watch file transfers, which don't complete between a paired iPhone and watch simulator (the iPhone reports success; the watch never receives the file), or watch playback over Bluetooth. Both need a real iPhone and watch. On simulators, writing an episode into the watch app's `Documents/Episodes` (the audio plus `Library.json`) and launching it with `-debugPlay <seconds>` exercises the watch library, player, and skipping. The device tier runs hosted tests on a selected phone but playback/transcription/background scenarios still require the checklist in the implementation record.
+Simulator tests do not validate real audio routes, lock-screen controls, background expiration/delivery, SpeechAnalyzer assets, thermal behavior, Apple Intelligence availability, device Core ML latency, signing, installation, or TestFlight upload. Nor do they cover Apple Watch file transfers, which don't complete between a paired iPhone and watch simulator (the iPhone reports success; the watch never receives the file), or watch playback over Bluetooth. Both need a real iPhone and watch. On simulators, writing an episode into the watch app's `Documents/Episodes` (the audio plus `Library.json`) and launching it with `-watchPreview library|player|options` previews the rewritten screens without playing audio. The device tier runs hosted tests on a selected phone but playback/transcription/background scenarios still require the checklist in the implementation record.
 
 The static website has automated no-JavaScript/accessibility checks, but browser interaction and visual inspection were not available in this implementation environment. Treat those checks as necessary, not as evidence of cross-browser visual approval.
 

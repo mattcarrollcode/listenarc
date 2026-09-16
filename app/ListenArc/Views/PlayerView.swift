@@ -350,14 +350,14 @@ private struct PlayerReadiness: View {
     @Environment(Pipeline.self) private var pipeline
 
     var body: some View {
-        let progress = pipeline.progress(for: episode.episodeID)?.value
+        let progress = pipeline.preparationProgress(for: episode)
         let readiness = Readiness.of(episode, progress: progress)
         if readiness != .ready {
             HStack(spacing: 12) {
                 ReadyRing(readiness: readiness, size: 30)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(readiness == .needsRetry ? "Couldn’t prepare this episode"
-                                                  : "Ads aren’t found yet")
+                                                  : progress.analyze.isDone ? "Finishing chapters" : "Ads aren’t found yet")
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(.white)
                     Text(EpisodeMetaLine.text(episode: episode, readiness: readiness,

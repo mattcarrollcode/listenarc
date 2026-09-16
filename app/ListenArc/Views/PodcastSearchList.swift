@@ -1,19 +1,15 @@
 import SwiftUI
 import SwiftData
 
-/// The podcast-search results list, hosted by `LibraryView`'s search field.
-///
-/// It owns finding and subscribing; the search *field* belongs to the screen
-/// above, which is what lets one field switch between subscriptions and search
-/// results. `query` therefore arrives as a value rather than a binding — this
-/// view never writes it.
+/// Discovery results hosted by the search screen opened from Library.
+/// Rows let listeners browse episodes independently of following a show.
 struct PodcastSearchList: View {
     let query: String
 
     @Environment(\.modelContext) private var context
     @Environment(AppModel.self) private var app
     @Environment(Pipeline.self) private var pipeline
-    @Query private var podcasts: [Podcast]
+    @Query(filter: #Predicate<Podcast> { $0.isFollowed }) private var podcasts: [Podcast]
     @State private var results: [SearchResult] = []
     @State private var top: [SearchResult] = []
     @State private var busy = false
@@ -78,16 +74,20 @@ struct PodcastSearchList: View {
     private var rows: some View {
         ForEach(shown) { result in
             HStack(spacing: 12) {
-                Artwork(url: result.artworkURL, size: 56, corner: 12)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(result.title)
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(Palette.text)
-                        .lineLimit(2)
-                    Text(result.author)
-                        .font(.caption)
-                        .foregroundStyle(Palette.secondary)
-                        .lineLimit(1)
+                NavigationLink { PodcastBrowseView(result: result) } label: {
+                    HStack(spacing: 12) {
+                        Artwork(url: result.artworkURL, size: 56, corner: 12)
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(result.title)
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(Palette.text)
+                                .lineLimit(2)
+                            Text(result.author)
+                                .font(.caption)
+                                .foregroundStyle(Palette.secondary)
+                                .lineLimit(1)
+                        }
+                    }
                 }
                 Spacer(minLength: 8)
                 if subscribed.contains(result.feedURL) {

@@ -88,6 +88,15 @@ final class WatchLibrary {
         save()
     }
 
+    func updateArtwork(_ artwork: [String: Data]) {
+        for (id, data) in artwork where data.count <= 64_000 {
+            guard let index = episodes.firstIndex(where: { $0.id == id }) else { continue }
+            episodes[index].artworkData = data
+            WatchPlayer.shared.updateArtwork(data, for: id)
+        }
+        save()
+    }
+
     func updatePlayback(_ id: String, position: Double, played: Bool) {
         guard let index = episodes.firstIndex(where: { $0.id == id }) else { return }
         episodes[index].position = position

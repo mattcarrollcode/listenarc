@@ -1,12 +1,12 @@
 import SwiftUI
 
-/// Three arcs that close into a ring as an episode downloads, is transcribed,
-/// and has its ads found. Filled when ready; amber when it needs a retry.
+/// Four arcs that close into a ring as an episode downloads, is transcribed,
+/// has its ads found, and gets chapters. Filled when ready; amber when it needs a retry.
 struct ReadyRing: View {
     let readiness: Readiness
     var size: CGFloat = 24
 
-    /// The gap between thirds, as a fraction of the circle.
+    /// The gap between quarters, as a fraction of the circle.
     private let gap = 0.05
 
     var body: some View {
@@ -20,13 +20,13 @@ struct ReadyRing: View {
                             style: StrokeStyle(lineWidth: line, lineCap: .round,
                                                dash: [0.1, line * 1.6]))
             case .queued:
-                thirds(line: line, color: Palette.hatch)
+                quarters(line: line, color: Palette.hatch)
             case .preparing(let stages, let paused):
-                thirds(line: line, color: Palette.hatch)
-                ForEach(Array([stages.download, stages.transcribe, stages.ads].enumerated()),
+                quarters(line: line, color: Palette.hatch)
+                ForEach(Array([stages.download, stages.transcribe, stages.ads, stages.chapters].enumerated()),
                         id: \.offset) { index, fraction in
                     if fraction > 0 {
-                        third(index, fraction: fraction)
+                        quarter(index, fraction: fraction)
                             .stroke(fraction >= 1 ? Palette.ringDone : Palette.ringActive,
                                     style: StrokeStyle(lineWidth: line, lineCap: .round))
                             .padding(line / 2)
@@ -54,19 +54,19 @@ struct ReadyRing: View {
         .accessibilityLabel(readiness.accessibilityLabel)
     }
 
-    private func thirds(line: CGFloat, color: Color) -> some View {
+    private func quarters(line: CGFloat, color: Color) -> some View {
         ZStack {
-            ForEach(0..<3, id: \.self) { index in
-                third(index, fraction: 1)
+            ForEach(0..<4, id: \.self) { index in
+                quarter(index, fraction: 1)
                     .stroke(color, style: StrokeStyle(lineWidth: line, lineCap: .round))
             }
         }
         .padding(line / 2)
     }
 
-    private func third(_ index: Int, fraction: Double) -> some Shape {
-        let start = Double(index) / 3 + gap / 2
-        let end = Double(index + 1) / 3 - gap / 2
+    private func quarter(_ index: Int, fraction: Double) -> some Shape {
+        let start = Double(index) / 4 + gap / 2
+        let end = Double(index + 1) / 4 - gap / 2
         return Circle()
             .trim(from: start, to: start + (end - start) * min(1, fraction))
             .rotation(.degrees(-90))

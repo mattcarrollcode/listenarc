@@ -9,7 +9,8 @@ func addPodcast(
     context: ModelContext,
     artworkFallback: String? = nil,
     app: AppModel? = nil,
-    pipeline: Pipeline? = nil
+    pipeline: Pipeline? = nil,
+    follow: Bool = true
 ) throws -> Podcast {
     Diagnostics.emit("feed.merge", outcome: "started", fields: ["feed_ref": DiagnosticRecorder.shared.reference(feed), "items": "\(parsed.items.count)"])
     // A feed with no playable items is almost always an error page that
@@ -33,6 +34,8 @@ func addPodcast(
         insertedPodcast = true
     }
     let podcastSnapshot = PodcastMergeSnapshot(podcast)
+    if insertedPodcast { podcast.isFollowed = follow }
+    else if follow { podcast.isFollowed = true }
     _ = podcast.ensureStableID()
     if !parsed.title.isEmpty { podcast.title = parsed.title }
     if !parsed.author.isEmpty { podcast.author = parsed.author }
@@ -146,6 +149,7 @@ private struct PodcastMergeSnapshot {
     let summary: String
     let lastRefreshedAt: Date?
     let stableID: String?
+    let isFollowed: Bool
 
     init(_ podcast: Podcast) {
         title = podcast.title
@@ -154,6 +158,7 @@ private struct PodcastMergeSnapshot {
         summary = podcast.summary
         lastRefreshedAt = podcast.lastRefreshedAt
         stableID = podcast.stableID
+        isFollowed = podcast.isFollowed
     }
 
     func restore(_ podcast: Podcast) {
@@ -163,6 +168,7 @@ private struct PodcastMergeSnapshot {
         podcast.summary = summary
         podcast.lastRefreshedAt = lastRefreshedAt
         podcast.stableID = stableID
+        podcast.isFollowed = isFollowed
     }
 }
 

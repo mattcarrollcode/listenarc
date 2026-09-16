@@ -22,7 +22,8 @@ struct PrepareEpisodeButton<Label: View>: View {
         let movable = episode.processing != .queued || episode.explicitPreparationAt == nil
         if movable && !(live?.value.isWorking ?? false) {
             Button {
-                BackgroundWork.prepareNow(episode, pipeline: pipeline)
+                if episode.processing == .ready { pipeline.requestChapters(episode, retry: true) }
+                else { BackgroundWork.prepareNow(episode, pipeline: pipeline) }
             } label: {
                 label()
             }

@@ -4,7 +4,7 @@ import SwiftUI
 struct RootView: View {
     @Environment(\.modelContext) private var context
     @Environment(\.scenePhase) private var scenePhase
-    @Query(sort: \Podcast.addedAt, order: .reverse) private var podcasts: [Podcast]
+    @Query(filter: #Predicate<Podcast> { $0.isFollowed }, sort: \Podcast.addedAt, order: .reverse) private var podcasts: [Podcast]
 
     @Environment(PlayerService.self) private var player
     @State private var app = AppModel()
@@ -30,8 +30,8 @@ struct RootView: View {
             Tab("Library", systemImage: "square.grid.2x2", value: AppTab.library) {
                 LibraryView()
             }
-            Tab(value: AppTab.search, role: .search) {
-                SearchView()
+            Tab("Settings", systemImage: "gearshape", value: AppTab.settings) {
+                NavigationStack { SettingsView() }
             }
         }
         .tabBarMinimizeBehavior(.onScrollDown)

@@ -8,9 +8,8 @@ struct EpisodeDetailView: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var confirmingTranscription = false
     @State private var confirmingDownload = false
-    @State private var showingSteps = false
+    @State private var showingSteps = true
 
-    private var live: EpisodeProgress? { pipeline.progress(for: episode.episodeID) }
     private var isReprocessing: Bool { pipeline.isRunning(episode.episodeID) }
     private var isCurrent: Bool { player.current?.episodeID == episode.episodeID }
     private var transcriptionEstimate: String {
@@ -145,8 +144,8 @@ struct EpisodeDetailView: View {
     }
 
     private var readinessCard: some View {
-        let progress = live?.value ?? Pipeline.forecast(for: episode)
-        let readiness = Readiness.of(episode, progress: live?.value)
+        let progress = pipeline.preparationProgress(for: episode)
+        let readiness = Readiness.of(episode, progress: progress)
         return VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 12) {
                 ReadyRing(readiness: readiness, size: 34)
@@ -155,7 +154,7 @@ struct EpisodeDetailView: View {
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(Palette.text)
                     Text(EpisodeMetaLine.text(episode: episode, readiness: readiness,
-                                              progress: live?.value))
+                                              progress: progress))
                         .font(.meta(.caption))
                         .foregroundStyle(readiness == .needsRetry ? Palette.attention
                                                                   : Palette.secondary)
@@ -183,15 +182,17 @@ struct EpisodeDetailView: View {
                     .font(.footnote)
                     .foregroundStyle(Palette.attention)
             }
-            if case .preparing = readiness {
+            if readiness != .notPrepared {
                 DisclosureGroup("Steps", isExpanded: $showingSteps) {
                     PipelineStepsView(progress: progress)
                         .padding(.top, 8)
+                    if progress.chapters.phase == .failed || progress.chapters.phase == .skipped {
+                        ChapterStatusRow(episode: episode)
+                    }
                 }
                 .font(.footnote.weight(.semibold))
                 .tint(Palette.secondary)
             }
-            ChapterStatusRow(episode: episode)
         }
         .padding(16)
         .background(Palette.surface,

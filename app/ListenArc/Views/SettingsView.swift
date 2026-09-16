@@ -11,8 +11,6 @@ struct SettingsView: View {
     @Environment(Pipeline.self) private var pipeline
     @State private var episodeCount = 0
     @State private var downloadedCount = 0
-    @AppStorage(WatchSync.keepsUpNextKey) private var watchKeepsUpNext = true
-    @AppStorage(WatchSync.upNextCountKey) private var watchUpNextCount = 3
 
     var body: some View {
         Form {
@@ -66,32 +64,6 @@ struct SettingsView: View {
                 Text("Episodes in Up Next are downloaded, transcribed, and given chapters with their ads found — while ListenArc is open, and in the background when iOS allows, usually while charging. Nothing is shown while it works.")
             }
 
-            if WatchSync.shared.isAvailable {
-                Section {
-                    Toggle("Keep Up Next on Apple Watch", isOn: Binding(
-                        get: { watchKeepsUpNext },
-                        set: {
-                            watchKeepsUpNext = $0
-                            WatchSync.shared.sync()
-                        }))
-                    if watchKeepsUpNext {
-                        Picker("Episodes", selection: Binding(
-                            get: { watchUpNextCount },
-                            set: {
-                                watchUpNextCount = $0
-                                WatchSync.shared.sync()
-                            })) {
-                            ForEach([1, 3, 5, 10], id: \.self) { Text("\($0)").tag($0) }
-                        }
-                    }
-                    LabeledContent("On your watch",
-                                   value: "\(WatchSync.shared.onWatch.count) episode\(WatchSync.shared.onWatch.count == 1 ? "" : "s")")
-                } header: {
-                    Text("Apple Watch")
-                } footer: {
-                    Text("The first ready episodes in Up Next are copied to your watch with their ads, so they play offline and skip the same ads. They leave the watch when they leave Up Next.")
-                }
-            }
 
             Section {
                 Picker("Remove played episodes", selection: Binding(

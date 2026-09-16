@@ -110,7 +110,11 @@ final class PerformanceLogicTests: XCTestCase {
         XCTAssertTrue(readyForecast.download.isDone)
         XCTAssertTrue(readyForecast.transcribe.isDone)
         XCTAssertTrue(readyForecast.analyze.isDone)
-        XCTAssertTrue(readyForecast.isComplete)
+        XCTAssertFalse(readyForecast.isComplete, "Ads alone do not finish preparation")
+        XCTAssertEqual(readyForecast.chapters.phase, .waiting)
+        ready.chapterAttemptRevision = ChapterService.attemptKey(transcriptRevision: nil)
+        ready.chapterOutcome = ChapterOutcome.empty.rawValue
+        XCTAssertTrue(Pipeline.forecast(for: ready).isComplete)
         XCTAssertNil(readyForecast.totalETA)
 
         let failed = makeEpisode()

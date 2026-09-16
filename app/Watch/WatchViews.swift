@@ -1,350 +1,395 @@
 import SwiftUI
+import WatchKit
 
+/// The Watch has one library and one modal player. Returning to the library
+/// leaves playback running; reopening the player never starts paused audio.
 struct WatchLibraryView: View {
     @Environment(WatchLibrary.self) private var library
     @Environment(WatchPlayer.self) private var player
-    @State private var path: [String] = []
+    @State private var showingPlayer = false
 
     var body: some View {
-        NavigationStack(path: $path) {
+        NavigationStack {
             Group {
                 if library.episodes.isEmpty {
                     WatchEmptyView()
                 } else {
-                    list
+                    List(library.episodes) { episode in
+                        WatchEpisodeCard(episode: episode) {
+                            player.open(episode)
+                            showingPlayer = true
+                            player.play()
+                        }
+                        .listRowBackground(RoundedRectangle(cornerRadius: 22).fill(Palette.surface))
+                    }
+                    .listStyle(.carousel)
                 }
             }
             .navigationTitle("ListenArc")
-            #if DEBUG
-            .task { playIfRequested() }
-            #endif
-            .navigationDestination(for: String.self) { id in
-                WatchNowPlayingView(episodeID: id)
-            }
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    NavigationLink {
-                        WatchSettingsView()
-                    } label: {
-                        Image(systemName: "gearshape")
-                            .foregroundStyle(Palette.onTint)
+                    Button { showingPlayer = true } label: {
+                        Image(systemName: player.isPlaying ? "waveform" : "play.circle")
                     }
-                    .accessibilityLabel("Settings")
+                    .tint(.white.opacity(0.14)).foregroundStyle(.white)
+                    .disabled(player.current == nil)
+                    .accessibilityLabel("Now Playing")
                 }
             }
         }
-    }
-
-    private var list: some View {
-        List {
-            if let current = player.current {
-                Section {
-                    NavigationLink(value: current.id) {
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text("NOW PLAYING")
-                                .font(.system(size: 11, weight: .semibold))
-                                .foregroundStyle(Palette.highlighter)
-                            Text(current.title)
-                                .font(.custom(BrandFont.title, size: 15, relativeTo: .headline))
-                                .foregroundStyle(Palette.text)
-                                .lineLimit(2)
-                        }
-                    }
-                }
+        .fullScreenCover(isPresented: $showingPlayer) { WatchNowPlayingView() }
+        .task {
+            player.restoreLastEpisode()
+            #if DEBUG
+            if let preview = UserDefaults.standard.string(forKey: "watchPreview"),
+               preview != "library", let episode = library.episodes.first {
+                player.open(episode)
+                showingPlayer = true
             }
-            Section {
-                ForEach(library.episodes) { episode in
-                    NavigationLink(value: episode.id) {
-                        WatchEpisodeRow(episode: episode)
-                    }
-                }
-                .onDelete { offsets in
-                    library.delete(Set(offsets.map { library.episodes[$0].id }))
-                }
-            } header: {
-                Text("On this watch")
-            }
+            #endif
         }
     }
 }
 
-#if DEBUG
-extension WatchLibraryView {
-    /// Debug hook: `-debugPlay <seconds>` plays the first episode from there,
-    /// so a skip can be watched without tapping.
-    private func playIfRequested() {
-        guard let value = UserDefaults.standard.string(forKey: "debugPlay"),
-              let seconds = Double(value), let episode = library.episodes.first else { return }
-        player.open(episode)
-        player.seek(to: seconds)
-        player.play()
-        path = [episode.id]
-    }
-}
-#endif
-
-private struct WatchEpisodeRow: View {
+private struct WatchEpisodeCard: View {
     let episode: WatchEpisode
+    let open: () -> Void
+    @Environment(WatchLibrary.self) private var library
+    @State private var showingActions = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text(episode.show.uppercased())
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(Palette.secondary)
-                .lineLimit(1)
-            Text(episode.title)
-                .font(.custom(BrandFont.title, size: 15, relativeTo: .headline))
-                .foregroundStyle(Palette.text)
-                .lineLimit(3)
-            Text(meta)
-                .font(.system(.caption2, design: .monospaced))
-                .foregroundStyle(Palette.secondary)
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .top, spacing: 8) {
+                Button(action: open) {
+                    HStack(spacing: 8) {
+                        WatchArtwork(episode: episode).frame(width: 34, height: 34)
+                        Text(episode.show)
+                            .font(.system(size: 12, weight: .medium))
+                            .lineLimit(2)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
+                Button { showingActions = true } label: {
+                    Image(systemName: "ellipsis")
+                        .font(.system(size: 13, weight: .bold))
+                        .frame(width: 30, height: 30)
+                        .background(.white.opacity(0.10), in: Circle())
+                }
+                .accessibilityLabel("Actions for \(episode.title)")
+            }
+            Button(action: open) {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(episode.title)
+                        .font(.custom(BrandFont.title, size: 18, relativeTo: .headline))
+                        .lineLimit(3)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    HStack(spacing: 5) {
+                        Image(systemName: episode.played ? "checkmark" : "play.fill")
+                        Text(episode.played ? "Played" : remaining)
+                        Spacer(minLength: 0)
+                        Image(systemName: "arrow.down.circle.fill")
+                            .accessibilityLabel("Downloaded on this Watch")
+                    }
+                    .font(.system(size: 12))
+                    .foregroundStyle(Palette.secondary)
+                }
+                .contentShape(Rectangle())
+            }
         }
-        .padding(.vertical, 2)
-        .accessibilityElement(children: .combine)
+        .buttonStyle(.plain)
+        .foregroundStyle(Palette.text)
+        .padding(.vertical, 8)
+        .confirmationDialog(episode.title, isPresented: $showingActions) {
+            Button("Play", action: open)
+            Button("Remove from Watch", role: .destructive) { library.delete([episode.id]) }
+        }
     }
 
-    /// "52 min · 3 ads", "18 min left · no ads", or "played".
-    private var meta: String {
-        let time: String
-        if episode.played {
-            time = "played"
-        } else if episode.position > 30, episode.duration - episode.position > 60 {
-            time = "\(formatDurationShort(episode.duration - episode.position)) left"
-        } else {
-            time = formatDurationShort(episode.duration)
-        }
-        let ads = episode.ads.isEmpty
-            ? "no ads" : "\(episode.ads.count) ad\(episode.ads.count == 1 ? "" : "s")"
-        return [time, ads].filter { !$0.isEmpty }.joined(separator: " · ")
+    private var remaining: String {
+        episode.position > 30
+            ? "\(formatDurationShort(max(0, episode.duration - episode.position))) left"
+            : formatDurationShort(episode.duration)
     }
 }
 
 struct WatchNowPlayingView: View {
-    let episodeID: String
-
-    @Environment(WatchLibrary.self) private var library
     @Environment(WatchPlayer.self) private var player
+    @Environment(\.dismiss) private var dismiss
+    @State private var showingOptions = false
+    @State private var showingVolume = false
+    @State private var volumeDismissal: Task<Void, Never>?
 
     var body: some View {
-        Group {
-            if let episode = player.current, episode.id == episodeID {
-                playing(episode)
-            } else {
-                ProgressView()
+        NavigationStack {
+            Group {
+                if let episode = player.current {
+                    playing(episode)
+                } else {
+                    ContentUnavailableView("Nothing playing", systemImage: "play.circle")
+                }
+            }
+            .background {
+                LinearGradient(colors: [Palette.tint.opacity(0.22), Palette.ink, .black],
+                               startPoint: .topLeading, endPoint: .bottomTrailing)
+                    .ignoresSafeArea()
+            }
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button { dismiss() } label: { Image(systemName: "xmark") }
+                        .tint(.white.opacity(0.14)).foregroundStyle(.white)
+                        .accessibilityLabel("Close player")
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { showingOptions = true } label: { Image(systemName: "ellipsis") }
+                        .tint(.white.opacity(0.14)).foregroundStyle(.white)
+                        .accessibilityLabel("Playback options")
+                }
             }
         }
-        .onAppear {
-            guard player.current?.id != episodeID,
-                  let episode = library.episode(episodeID) else { return }
-            player.open(episode)
-            player.play()
+        .sheet(isPresented: $showingOptions) { WatchPlaybackOptionsView() }
+        .onChange(of: player.current?.id) { _, id in if id == nil { dismiss() } }
+        .onChange(of: player.outputVolume) { _, _ in
+            guard !showingOptions else { return }
+            showingVolume = true
+            volumeDismissal?.cancel()
+            volumeDismissal = Task { @MainActor in
+                do { try await Task.sleep(for: .seconds(2)) } catch { return }
+                showingVolume = false
+            }
         }
+        .onDisappear { volumeDismissal?.cancel() }
+        #if DEBUG
+        .task {
+            showingOptions = UserDefaults.standard.string(forKey: "watchPreview") == "options"
+        }
+        #endif
     }
 
+    /// Reserve space for every row. The artwork absorbs size differences;
+    /// the title and transport controls never compete with a volume row.
     private func playing(_ episode: WatchEpisode) -> some View {
-        let total = max(player.duration, episode.duration, 1)
-        return ScrollView {
-            VStack(spacing: 8) {
-                // A skip stands in for the title while it shows: nothing
-                // moves, nothing is covered, and it stays on small screens.
+        GeometryReader { geometry in
+            let compact = geometry.size.height < 190
+            let gap: CGFloat = compact ? 4 : 7
+            let transport: CGFloat = compact ? 44 : 52
+            let artwork = max(36, min(116, geometry.size.height - transport - 39 - gap * 3))
+            VStack(spacing: gap) {
+                WatchArtwork(episode: episode)
+                    .frame(width: artwork, height: artwork)
+                    .frame(maxWidth: .infinity)
+                    .overlay(alignment: .trailing) {
+                        WatchVolumeControl(focused: !showingOptions)
+                            .frame(width: 40, height: 56)
+                            .opacity(showingVolume ? 1 : 0.01)
+                            .accessibilityLabel("Volume. Turn the Digital Crown to adjust.")
+                    }
                 ZStack {
-                    Text(episode.title)
-                        .font(.custom(BrandFont.title, size: 15, relativeTo: .headline))
-                        .foregroundStyle(Palette.text)
-                        .multilineTextAlignment(.center)
-                        .lineLimit(2)
-                        .opacity(player.lastSkip == nil ? 1 : 0)
-                        .accessibilityHidden(player.lastSkip != nil)
-                    if let skip = player.lastSkip {
-                        WatchSkipToast(event: skip) { player.undoSkip() }
-                            .transition(.opacity.combined(with: .scale(scale: 0.9)))
+                    if let notice = player.notice {
+                        Text(notice).font(.system(size: 11))
+                            .foregroundStyle(Palette.attention)
+                            .lineLimit(1)
+                    } else if let skip = player.lastSkip {
+                        Button { player.undoSkip() } label: {
+                            Text("Skipped \(formatTime(skip.duration)) · Undo")
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundStyle(Palette.highlighter)
+                                .lineLimit(1)
+                        }
+                        .buttonStyle(.plain)
+                    } else {
+                        WatchScrollingTitle(title: episode.title, fontSize: compact ? 15 : 17)
                     }
                 }
-                .animation(.spring(duration: 0.3), value: player.lastSkip)
-                WatchTimeline(time: player.time, duration: total, ads: episode.ads)
-                    .frame(height: 14)
-                HStack {
-                    Text(formatTime(player.time))
-                    Spacer()
-                    Text("−" + formatTime(max(0, total - player.time)))
-                }
-                .font(.system(size: 11, weight: .medium, design: .monospaced))
-                .foregroundStyle(Palette.secondary)
-                HStack(spacing: 10) {
-                    Button { player.skip(by: -15) } label: {
-                        Image(systemName: "gobackward.15").font(.title3)
+                .multilineTextAlignment(.center)
+                .minimumScaleFactor(0.85)
+                .frame(maxWidth: .infinity)
+                .frame(height: 22)
+                Text("\(formatTime(max(0, player.duration - player.time))) left")
+                    .font(.system(size: 13, design: .rounded))
+                    .foregroundStyle(Palette.secondary)
+                    .frame(height: 17)
+                    .monospacedDigit()
+                HStack(spacing: 12) {
+                    transportButton("gobackward.15", label: "Back 15 seconds", size: transport - 10) {
+                        player.skip(by: -15)
                     }
-                    .accessibilityLabel("Back 15 seconds")
                     Button { player.toggle() } label: {
-                        Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
-                            .font(.title2.weight(.bold))
-                            .foregroundStyle(Palette.onTint)
-                            .frame(width: 54, height: 54)
-                            .background(Palette.tint, in: Circle())
+                        Group {
+                            if player.isStarting { ProgressView().tint(Palette.onTint) }
+                            else { Image(systemName: player.isPlaying ? "pause.fill" : "play.fill") }
+                        }
+                        .font(.system(size: 23, weight: .bold))
+                        .foregroundStyle(Palette.onTint)
+                        .frame(width: transport, height: transport)
+                        .background(Palette.tint, in: Circle())
                     }
-                    .accessibilityLabel(player.isPlaying ? "Pause" : "Play")
-                    Button { player.skip(by: 30) } label: {
-                        Image(systemName: "goforward.30").font(.title3)
+                    .accessibilityLabel(player.isStarting ? "Cancel playback" : player.isPlaying ? "Pause" : "Play")
+                    transportButton("goforward.30", label: "Forward 30 seconds", size: transport - 10) {
+                        player.skip(by: 30)
                     }
-                    .accessibilityLabel("Forward 30 seconds")
                 }
                 .buttonStyle(.plain)
-                if let notice = player.notice {
-                    Text(notice)
-                        .font(.footnote)
-                        .foregroundStyle(Palette.attention)
-                        .multilineTextAlignment(.center)
-                } else {
-                    Text(adsLine(episode))
-                        .font(.system(size: 11, design: .monospaced))
-                        .foregroundStyle(Palette.secondary)
-                        .multilineTextAlignment(.center)
-                }
+                .frame(maxWidth: .infinity)
             }
+            .frame(width: geometry.size.width, height: geometry.size.height, alignment: .center)
         }
-        .navigationTitle(episode.show)
+        .padding(.horizontal, 6)
+        .padding(.bottom, 8)
+        .ignoresSafeArea(.container, edges: .bottom)
     }
 
-    /// "3 ads · 2:41 to skip", which is the point of having them here.
-    private func adsLine(_ episode: WatchEpisode) -> String {
-        guard !episode.ads.isEmpty else { return "No ads found" }
-        let count = "\(episode.ads.count) ad\(episode.ads.count == 1 ? "" : "s")"
-        return player.skipsAds
-            ? "\(count) · \(formatTime(episode.adSeconds)) to skip"
-            : "\(count) · skipping off"
+    private func transportButton(_ symbol: String, label: String, size: CGFloat,
+                                 action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 19, weight: .semibold))
+                .frame(width: size, height: size)
+                .background(.white.opacity(0.12), in: Circle())
+        }
+        .accessibilityLabel(label)
     }
 }
 
-/// The episode as a line: hatched ads, what's played, and the playhead.
-struct WatchTimeline: View {
-    let time: Double
-    let duration: Double
-    let ads: [WatchEpisode.Ad]
+private struct WatchPlaybackOptionsView: View {
+    @Environment(WatchPlayer.self) private var player
+    @Environment(\.dismiss) private var dismiss
+    @State private var showingOutput = false
 
     var body: some View {
-        Canvas { context, size in
-            let total = max(duration, 1)
-            let middle = size.height / 2
-            func x(_ seconds: Double) -> CGFloat {
-                CGFloat(min(max(seconds, 0), total) / total) * size.width
-            }
-            var line = Path()
-            line.move(to: CGPoint(x: 0, y: middle))
-            line.addLine(to: CGPoint(x: size.width, y: middle))
-            context.stroke(line, with: .color(Palette.hatch),
-                           style: StrokeStyle(lineWidth: 3, lineCap: .round))
-            for ad in ads {
-                let rect = CGRect(x: x(ad.start), y: middle - 5,
-                                  width: max(2, x(ad.end) - x(ad.start)), height: 10)
-                let shape = Path(roundedRect: rect, cornerRadius: 2)
-                context.fill(shape, with: .color(.black))
-                context.drawLayer { layer in
-                    layer.clip(to: shape)
-                    var stripes = Path()
-                    var stripe = rect.minX - rect.height
-                    while stripe < rect.maxX {
-                        stripes.move(to: CGPoint(x: stripe, y: rect.maxY))
-                        stripes.addLine(to: CGPoint(x: stripe + rect.height, y: rect.minY))
-                        stripe += 4
+        NavigationStack {
+            VStack(spacing: 10) {
+                Button { showingOutput = true } label: {
+                    HStack {
+                        Text("AirPlay").font(.headline)
+                        Spacer()
+                        Image(systemName: "airplay.audio")
                     }
-                    layer.stroke(stripes, with: .color(Palette.secondary), lineWidth: 1.5)
+                    .padding(.horizontal, 16)
+                    .frame(height: 60)
+                    .background(Palette.surface, in: RoundedRectangle(cornerRadius: 20))
+                }
+                HStack(spacing: 0) {
+                    Button { player.changeSpeed(by: -0.25) } label: {
+                        Image(systemName: "tortoise.fill").frame(maxWidth: .infinity, minHeight: 56)
+                    }
+                    .disabled(player.playbackRate <= 0.5)
+                    .accessibilityLabel("Slower")
+                    Divider().frame(height: 44)
+                    Text(WatchPlaybackSpeed.label(player.playbackRate))
+                        .font(.system(size: 20, weight: .semibold))
+                        .monospacedDigit()
+                        .frame(maxWidth: .infinity)
+                        .accessibilityLabel("Playback speed")
+                        .accessibilityValue(WatchPlaybackSpeed.label(player.playbackRate))
+                    Divider().frame(height: 44)
+                    Button { player.changeSpeed(by: 0.25) } label: {
+                        Image(systemName: "hare.fill").frame(maxWidth: .infinity, minHeight: 56)
+                    }
+                    .disabled(player.playbackRate >= 3)
+                    .accessibilityLabel("Faster")
+                }
+                .background(Palette.surface, in: RoundedRectangle(cornerRadius: 20))
+            }
+            .buttonStyle(.plain)
+            .padding(.horizontal, 4)
+            .frame(maxHeight: .infinity, alignment: .center)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button { dismiss() } label: { Image(systemName: "xmark") }
+                        .tint(.white.opacity(0.14)).foregroundStyle(.white)
+                        .accessibilityLabel("Close playback options")
                 }
             }
-            var played = Path()
-            played.move(to: CGPoint(x: 0, y: middle))
-            played.addLine(to: CGPoint(x: x(time), y: middle))
-            context.stroke(played, with: .color(Palette.highlighter),
-                           style: StrokeStyle(lineWidth: 3, lineCap: .round))
-            context.fill(Path(ellipseIn: CGRect(x: x(time) - 5, y: middle - 5, width: 10, height: 10)),
-                         with: .color(.white))
         }
-        .accessibilityElement()
-        .accessibilityLabel("Playback position")
-        .accessibilityValue("\(formatTime(time)) of \(formatTime(duration)), \(ads.count) ads")
+        .sheet(isPresented: $showingOutput) { WatchAudioOutputView() }
     }
 }
 
-/// "Skipped 1:32 · Undo", with a click as the playhead lands.
-private struct WatchSkipToast: View {
-    let event: PlaybackSkipPolicy.Event
-    let undo: () -> Void
+/// A real system-volume control owns the crown only while the player is visible.
+/// Avoid refocusing on every playback tick, which resets the system indicator.
+private struct WatchVolumeControl: WKInterfaceObjectRepresentable {
+    let focused: Bool
+    final class Coordinator { var focused = false }
+    func makeCoordinator() -> Coordinator { Coordinator() }
+    func makeWKInterfaceObject(context: Context) -> WKInterfaceVolumeControl {
+        WKInterfaceVolumeControl(origin: .local)
+    }
+    func updateWKInterfaceObject(_ control: WKInterfaceVolumeControl, context: Context) {
+        guard context.coordinator.focused != focused else { return }
+        context.coordinator.focused = focused
+        if focused { control.focus() } else { control.resignFocus() }
+    }
+    static func dismantleWKInterfaceObject(_ control: WKInterfaceVolumeControl, coordinator: Coordinator) {
+        control.resignFocus()
+    }
+}
+
+/// Long episode names pan within one reserved line, like the system player.
+/// Reduce Motion and the dimmed always-on display keep the title still.
+private struct WatchScrollingTitle: View {
+    let title: String
+    let fontSize: CGFloat
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.isLuminanceReduced) private var dimmed
+    @State private var textWidth: CGFloat = 0
+    @State private var start = Date.now
 
     var body: some View {
-        Button(action: undo) {
-            HStack(spacing: 6) {
-                WatchArcGlyph()
-                    .stroke(Palette.highlighter, style: StrokeStyle(lineWidth: 2, lineCap: .round))
-                    .frame(width: 16, height: 9)
-                Text("Skipped \(formatTime(event.duration))")
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(.white)
-                Text("Undo")
-                    .font(.footnote.weight(.bold))
-                    .foregroundStyle(Palette.highlighter)
+        GeometryReader { geometry in
+            let distance = max(0, textWidth - geometry.size.width)
+            TimelineView(.animation(minimumInterval: 1.0 / 20,
+                                    paused: distance == 0 || reduceMotion || dimmed)) { timeline in
+                Text(title)
+                    .font(.custom(BrandFont.title, size: fontSize))
+                    .fixedSize()
+                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { textWidth = $0 }
+                    .offset(x: offset(at: timeline.date, distance: distance))
+                    .frame(width: geometry.size.width, height: geometry.size.height,
+                           alignment: distance > 0 ? .leading : .center)
             }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 6)
-            .background(Palette.ink, in: Capsule())
+            .clipped()
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Skipped \(formatTime(event.duration)) of ads. Undo")
+        .onChange(of: title) { _, _ in start = .now }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(title)
+    }
+
+    private func offset(at date: Date, distance: CGFloat) -> CGFloat {
+        guard distance > 0, !reduceMotion, !dimmed else { return 0 }
+        let travel = Double(distance) / 16
+        let elapsed = max(0, date.timeIntervalSince(start)).truncatingRemainder(dividingBy: 2 * travel + 4)
+        if elapsed < 2 { return 0 }
+        if elapsed < 2 + travel { return -CGFloat(elapsed - 2) * 16 }
+        if elapsed < 4 + travel { return -distance }
+        return -distance + CGFloat(elapsed - 4 - travel) * 16
     }
 }
 
-/// The mark's arc and baseline stubs, small.
-private struct WatchArcGlyph: Shape {
-    func path(in rect: CGRect) -> Path {
-        var path = Path()
-        let radius = rect.width * 0.3
-        let center = CGPoint(x: rect.midX, y: rect.maxY)
-        path.move(to: CGPoint(x: rect.minX, y: rect.maxY))
-        path.addLine(to: CGPoint(x: center.x - radius, y: rect.maxY))
-        path.addArc(center: center, radius: radius, startAngle: .degrees(180),
-                    endAngle: .degrees(0), clockwise: false)
-        path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
-        return path
+private struct WatchArtwork: View {
+    let episode: WatchEpisode
+    var body: some View {
+        Group {
+            if let data = episode.artworkData, let image = UIImage(data: data) {
+                Image(uiImage: image).resizable().scaledToFill()
+            } else {
+                ZStack {
+                    Palette.ink
+                    ArcMark(line: Palette.secondary, hatch: Palette.hatch, arc: Palette.highlighter)
+                        .padding(10)
+                }
+            }
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 8))
+        .accessibilityHidden(true)
     }
 }
 
 private struct WatchEmptyView: View {
     var body: some View {
-        ScrollView {
-            VStack(spacing: 10) {
-                ArcMark(line: Palette.secondary, hatch: Palette.hatch, arc: Palette.highlighter)
-                    .frame(width: 70)
-                Text("Nothing on your watch")
-                    .font(.custom(BrandFont.title, size: 16, relativeTo: .headline))
-                    .foregroundStyle(Palette.text)
-                    .multilineTextAlignment(.center)
-                Text("On iPhone, open an episode and choose Send, or keep Up Next on your watch in Settings.")
-                    .font(.footnote)
-                    .foregroundStyle(Palette.secondary)
-                    .multilineTextAlignment(.center)
-            }
-            .padding(.top, 6)
+        ContentUnavailableView {
+            Label("No episodes yet", systemImage: "applewatch")
+        } description: {
+            Text("On iPhone, open Up Next → Apple Watch and select episodes to send.")
         }
-    }
-}
-
-private struct WatchSettingsView: View {
-    @Environment(WatchLibrary.self) private var library
-    @Environment(WatchPlayer.self) private var player
-
-    var body: some View {
-        @Bindable var player = player
-        List {
-            Toggle("Skip ads", isOn: $player.skipsAds)
-            LabeledContent("Episodes", value: "\(library.episodes.count)")
-            LabeledContent("Storage",
-                           value: ByteCountFormatter.string(fromByteCount: library.storageBytes,
-                                                            countStyle: .file))
-            if library.episodes.contains(where: \.played) {
-                Button("Remove played episodes", role: .destructive) {
-                    library.delete(Set(library.episodes.filter(\.played).map(\.id)))
-                }
-            }
-        }
-        .navigationTitle("Settings")
     }
 }

@@ -128,7 +128,7 @@ enum PreparationScheduler {
         // episodes still needing work count toward N, as before.
         var latest: [Episode] = []
         for podcast in (try? context.fetch(FetchDescriptor<Podcast>())) ?? []
-        where podcast.preparesLatestCount > 0 {
+        where podcast.isFollowed && podcast.preparesLatestCount > 0 {
             let feedURL = podcast.feedURL
             var descriptor = FetchDescriptor<Episode>(
                 predicate: #Predicate { $0.podcast?.feedURL == feedURL },
@@ -258,8 +258,7 @@ enum PreparationScheduler {
         guard episode.processing == .ready, episode.artifactState.analysisIsCurrent else {
             return false
         }
-        return ChapterPlanner.work(for: episode, now: now) == .none
-            || episode.chapterOutcomeValue == .unavailable
+        return Pipeline.forecast(for: episode).isComplete
     }
 
     /// The plan's headline measure: of what was asked for, how much is fully

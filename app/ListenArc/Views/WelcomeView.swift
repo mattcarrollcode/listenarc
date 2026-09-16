@@ -107,7 +107,7 @@ struct WelcomeView: View {
     }
 
     private func finish(openSearch: Bool) {
-        if openSearch { app.selectedTab = .search }
+        if openSearch { app.selectedTab = .library }
         app.hasSeenWelcome = true
     }
 }

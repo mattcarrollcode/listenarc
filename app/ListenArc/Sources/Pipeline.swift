@@ -131,6 +131,15 @@ final class Pipeline {
     func progress(for guid: String) -> EpisodeProgress? {
         progressPresenter.progress(for: guid)
     }
+    /// One progress value for all four stages, including the chapter worker.
+    func preparationProgress(for episode: Episode) -> PipelineProgress {
+        var value = progress(for: episode.episodeID)?.value ?? Self.forecast(for: episode)
+        value.chapters = ChapterPreparation.state(
+            for: episode, status: chapterWork.statuses[episode.episodeID])
+        if chapterWork.statuses[episode.episodeID] == .paused { value.isPaused = true }
+        return value
+    }
+
     func isRunning(_ guid: String) -> Bool {
         admission.isPending(guid) || redetecting.contains(guid)
     }

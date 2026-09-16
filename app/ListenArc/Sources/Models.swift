@@ -23,6 +23,8 @@ enum UserOverride: Int, Codable, Sendable { case none = 0, notAnAd, adjusted }
     /// Stable across publisher feed-URL changes. Optional for lightweight
     /// migration; `LibraryMigration` backfills old stores before work starts.
     var stableID: String?
+    /// False for feeds opened to queue individual episodes without following.
+    var isFollowed: Bool = true
     var title: String
     var author: String
     var artworkURL: String?
@@ -135,6 +137,7 @@ enum UserOverride: Int, Codable, Sendable { case none = 0, notAnAd, adjusted }
     var explicitPreparationAt: Date?
     /// Send to Apple Watch was asked for before the episode was prepared;
     /// `WatchSync` sends it once it is. Optional for lightweight migration.
+    /// Durable selection for Apple Watch, retained after delivery.
     var watchRequestedAt: Date?
     /// Rejects callbacks from a superseded preparation run.
     var preparationGeneration: String?

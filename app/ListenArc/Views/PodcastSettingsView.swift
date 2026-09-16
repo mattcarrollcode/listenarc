@@ -2,7 +2,7 @@ import SwiftData
 import SwiftUI
 
 struct PodcastSettingsListView: View {
-    @Query(sort: \Podcast.title) private var podcasts: [Podcast]
+    @Query(filter: #Predicate<Podcast> { $0.isFollowed }, sort: \Podcast.title) private var podcasts: [Podcast]
 
     var body: some View {
         Group {

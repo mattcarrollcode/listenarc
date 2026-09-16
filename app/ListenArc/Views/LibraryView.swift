@@ -1,13 +1,13 @@
 import SwiftData
 import SwiftUI
 
-/// The shows you follow, with their state at a glance. Settings and adding a
-/// show live in the toolbar.
+/// Followed shows, with podcast discovery reachable from the search button.
 struct LibraryView: View {
     @Environment(\.modelContext) private var context
     @Environment(AppModel.self) private var app
     @Environment(Pipeline.self) private var pipeline
-    @Query(sort: \Podcast.addedAt, order: .reverse) private var podcasts: [Podcast]
+    @Query(filter: #Predicate<Podcast> { $0.isFollowed }, sort: \Podcast.addedAt, order: .reverse) private var podcasts: [Podcast]
+    @State private var showingSearch = false
     @State private var counts: [String: ShowCounts] = [:]
 
     private let columns = [GridItem(.adaptive(minimum: 150), spacing: 16)]
@@ -24,7 +24,7 @@ struct LibraryView: View {
                     ScrollView {
                         EmptyState(title: "Your shows live here",
                                    message: "Follow a show from Search, or import your subscriptions from another app.") {
-                            Button("Find a show") { app.selectedTab = .search }
+                            Button("Find a show") { showingSearch = true }
                                 .buttonStyle(.brandFilledCompact)
                         }
                         .padding(.top, 60)
@@ -53,18 +53,14 @@ struct LibraryView: View {
             .navigationDestination(for: Podcast.self) { ShowDetailView(podcast: $0) }
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button { app.selectedTab = .search } label: {
-                        Image(systemName: "plus")
+                    Button { showingSearch = true } label: {
+                        Image(systemName: "magnifyingglass")
                     }
-                    .accessibilityLabel("Add a show")
+                    .accessibilityLabel("Search podcasts")
                 }
-                ToolbarItem(placement: .topBarTrailing) {
-                    NavigationLink { SettingsView() } label: {
-                        Image(systemName: "gearshape")
-                    }
-                    .accessibilityLabel("Settings")
-                }
+
             }
+            .navigationDestination(isPresented: $showingSearch) { SearchView() }
             .task(id: podcasts.count) { refreshCounts() }
         }
     }
@@ -72,16 +68,18 @@ struct LibraryView: View {
     /// Two counts per show from the store, not by faulting each back catalogue.
     private func refreshCounts() {
         let ready = ProcessingState.ready.rawValue
+        let finishedChapters: [String?] = ["complete", "empty", "unavailable"]
         let week = Date.now.addingTimeInterval(-7 * 24 * 60 * 60)
         var result: [String: ShowCounts] = [:]
         for podcast in podcasts {
             let feed = podcast.feedURL
             let readyCount = (try? context.fetchCount(FetchDescriptor<Episode>(predicate: #Predicate {
                 $0.podcast?.feedURL == feed && $0.processingRaw == ready && !$0.isPlayed
+                    && finishedChapters.contains($0.chapterOutcome)
             }))) ?? 0
             let freshCount = (try? context.fetchCount(FetchDescriptor<Episode>(predicate: #Predicate {
                 $0.podcast?.feedURL == feed && $0.pubDate >= week && !$0.isPlayed
-                    && $0.processingRaw != ready
+                    && ($0.processingRaw != ready || !finishedChapters.contains($0.chapterOutcome))
             }))) ?? 0
             result[feed] = ShowCounts(ready: readyCount, fresh: freshCount)
         }

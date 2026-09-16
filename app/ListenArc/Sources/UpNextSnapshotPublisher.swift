@@ -13,12 +13,12 @@ extension UpNextSnapshot {
             sortBy: [SortDescriptor(\Episode.addedToQueueAt)])
         descriptor.fetchLimit = 50
         let queued = (try? context.fetch(descriptor)) ?? []
-        let ready = queued.filter { $0.processing == .ready }
+        let ready = queued.filter { Pipeline.forecast(for: $0).isComplete }
         let snapshot = UpNextSnapshot(
             items: queued.prefix(3).map { episode in
                 Item(title: episode.title,
                      show: episode.podcast?.title ?? "",
-                     ready: episode.processing == .ready,
+                     ready: Pipeline.forecast(for: episode).isComplete,
                      adCount: episode.processing == .ready ? episode.activeAdSegments.count : 0,
                      minutesLeft: Int(max(0, episode.duration - episode.playPosition) / 60))
             },

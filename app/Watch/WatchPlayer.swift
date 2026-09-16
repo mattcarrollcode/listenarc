@@ -15,6 +15,14 @@ final class WatchPlayer {
     private(set) var time: Double = 0
     private(set) var duration: Double = 0
     private(set) var isPlaying = false
+    private(set) var isStarting = false
+    private(set) var outputName = "No output connected"
+    private(set) var outputVolume: Float = 0
+    private(set) var isConnectingOutput = false
+    private(set) var outputNotice: String?
+    private(set) var playbackRate: Double
+    @ObservationIgnored private var outputRequest: UUID?
+    @ObservationIgnored private var volumeObservation: NSKeyValueObservation?
     private(set) var lastSkip: PlaybackSkipPolicy.Event?
     /// Why playback couldn't start, such as no headphones connected.
     private(set) var notice: String?
@@ -31,10 +39,20 @@ final class WatchPlayer {
     @ObservationIgnored private var lastReported = Date.distantPast
     @ObservationIgnored private var toastTask: Task<Void, Never>?
     @ObservationIgnored private var commandsInstalled = false
+    @ObservationIgnored private var itemObservation: NSKeyValueObservation?
+    @ObservationIgnored private var playbackObservation: NSKeyValueObservation?
+    @ObservationIgnored private var audioObservers: [NSObjectProtocol] = []
     @ObservationIgnored private var playRequest: UUID?
 
     init() {
         skipsAds = UserDefaults.standard.object(forKey: Self.skipsAdsKey) as? Bool ?? true
+        playbackRate = WatchPlaybackSpeed.normalized(UserDefaults.standard.double(forKey: "watchPlaybackRate"))
+        let session = AVAudioSession.sharedInstance()
+        outputVolume = session.outputVolume
+        volumeObservation = session.observe(\.outputVolume, options: [.new]) { @Sendable [weak self] audio, _ in
+            let volume = audio.outputVolume
+            Task { @MainActor in self?.outputVolume = volume }
+        }
     }
 
     /// Loads an episode at its saved position. Playing is a separate step
@@ -42,7 +60,17 @@ final class WatchPlayer {
     func open(_ episode: WatchEpisode) {
         guard current?.id != episode.id else { return }
         stop()
-        let item = AVPlayerItem(url: WatchLibrary.shared.fileURL(for: episode))
+        UserDefaults.standard.set(episode.id, forKey: "watchLastEpisodeID")
+        duration = episode.duration
+        time = episode.position
+        let url = WatchLibrary.shared.fileURL(for: episode)
+        guard FileManager.default.fileExists(atPath: url.path) else {
+            current = episode
+            notice = "Audio is missing. Send this episode again from Up Next."
+            return
+        }
+        notice = nil
+        let item = AVPlayerItem(url: url)
         let player = AVPlayer(playerItem: item)
         self.player = player
         current = episode
@@ -65,29 +93,69 @@ final class WatchPlayer {
         ) { [weak self] _ in
             MainActor.assumeIsolated { self?.finish() }
         }
+        itemObservation = item.observe(\.status, options: [.initial, .new]) { @Sendable [weak self] item, _ in
+            let error = item.status == .failed ? item.error?.localizedDescription ?? "The audio file couldn’t be played." : nil
+            Task { @MainActor in
+                guard let self, self.current?.id == episode.id, let error else { return }
+                self.isPlaying = false
+                self.isStarting = false
+                self.playRequest = nil
+                self.notice = error
+                self.publishNowPlaying()
+            }
+        }
+        playbackObservation = player.observe(\.timeControlStatus, options: [.new]) { @Sendable [weak self] audio, _ in
+            let playing = audio.timeControlStatus == .playing
+            let waiting = audio.timeControlStatus == .waitingToPlayAtSpecifiedRate
+            Task { @MainActor in
+                guard let self, self.current?.id == episode.id else { return }
+                self.isPlaying = playing
+                self.isStarting = waiting || self.playRequest != nil
+                self.publishNowPlaying()
+            }
+        }
+        let center = NotificationCenter.default
+        audioObservers = [center.addObserver(forName: AVAudioSession.routeChangeNotification,
+                                             object: nil, queue: .main) { [weak self] notification in
+            let disconnected = (notification.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt)
+                == AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue
+            Task { @MainActor in
+                self?.refreshOutput()
+                if disconnected { self?.pause() }
+            }
+        }, center.addObserver(forName: AVAudioSession.interruptionNotification,
+                              object: nil, queue: .main) { [weak self] notification in
+            let began = (notification.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt)
+                == AVAudioSession.InterruptionType.began.rawValue
+            if began { Task { @MainActor in self?.pause() } }
+        }]
+        refreshOutput()
         installCommands()
         publishNowPlaying()
     }
 
-    /// Long-form audio on the watch needs a Bluetooth route; activating the
-    /// session offers the picker when none is connected.
+    /// watchOS selects an eligible long-form route and prompts when needed.
     func play() {
-        guard player != nil else { return }
+        guard let player, player.currentItem?.status != .failed else { return }
         let session = AVAudioSession.sharedInstance()
         do {
-            try session.setCategory(.playback, mode: .spokenAudio, policy: .longFormAudio)
+            try session.setCategory(.playback, mode: .default, policy: .longFormAudio)
         } catch {
-            notice = "Audio isn’t available right now."
+            notice = "Audio isn’t available: \(error.localizedDescription)"
             return
         }
         let request = UUID()
         playRequest = request
-        session.activate(options: []) { [weak self] activated, _ in
+        isStarting = true
+        notice = nil
+        session.activate(options: []) { @Sendable [weak self] activated, error in
+            let message = error?.localizedDescription
             Task { @MainActor in
                 guard let self, self.playRequest == request, let audio = self.player else { return }
                 self.playRequest = nil
+                self.isStarting = false
                 guard activated else {
-                    self.notice = "Connect headphones to listen."
+                    self.notice = message ?? "Connect headphones to listen."
                     return
                 }
                 self.notice = nil
@@ -95,14 +163,75 @@ final class WatchPlayer {
                     self.current?.played = false
                     self.seek(to: 0)
                 }
-                audio.play()
-                self.isPlaying = true
+                audio.playImmediately(atRate: Float(self.playbackRate))
+                self.isStarting = audio.timeControlStatus != .playing
+                self.isPlaying = audio.timeControlStatus == .playing
+                self.refreshOutput()
                 self.publishNowPlaying()
             }
         }
     }
 
+    func updateArtwork(_ data: Data, for id: String) {
+        guard current?.id == id else { return }
+        current?.artworkData = data
+        publishNowPlaying()
+    }
+
+    func restoreLastEpisode() {
+        guard current == nil,
+              let id = UserDefaults.standard.string(forKey: "watchLastEpisodeID"),
+              let episode = WatchLibrary.shared.episode(id) else { return }
+        open(episode)
+    }
+
+    func changeSpeed(by delta: Double) {
+        playbackRate = WatchPlaybackSpeed.normalized(playbackRate + delta)
+        UserDefaults.standard.set(playbackRate, forKey: "watchPlaybackRate")
+        if isPlaying { player?.rate = Float(playbackRate) }
+        publishNowPlaying()
+    }
+
+    /// The public watchOS API may present its route picker if no eligible
+    /// output is connected. It does not expose an always-presentable picker.
+    /// Requesting an output must never start paused audio.
+    func connectAudio() {
+        guard !isConnectingOutput, !isStarting else { return }
+        outputNotice = nil
+        let session = AVAudioSession.sharedInstance()
+        do {
+            try session.setCategory(.playback, mode: .default, policy: .longFormAudio)
+        } catch {
+            outputNotice = error.localizedDescription
+            return
+        }
+        let request = UUID()
+        outputRequest = request
+        isConnectingOutput = true
+        session.activate(options: []) { @Sendable [weak self] activated, error in
+            let message = error?.localizedDescription
+            Task { @MainActor in
+                guard let self, self.outputRequest == request else { return }
+                self.outputRequest = nil
+                self.isConnectingOutput = false
+                self.outputNotice = activated ? nil : message ?? "No audio output connected."
+                self.refreshOutput()
+            }
+        }
+    }
+
+    func cancelOutputRequest() {
+        outputRequest = nil
+        isConnectingOutput = false
+    }
+
+    func refreshOutput() {
+        let outputs = AVAudioSession.sharedInstance().currentRoute.outputs
+        outputName = outputs.first?.portName ?? "No output connected"
+    }
+
     func pause() {
+        isStarting = false
         playRequest = nil
         player?.pause()
         isPlaying = false
@@ -111,7 +240,7 @@ final class WatchPlayer {
     }
 
     func toggle() {
-        isPlaying ? pause() : play()
+        (isPlaying || isStarting) ? pause() : play()
     }
 
     func skip(by delta: Double) {
@@ -147,6 +276,13 @@ final class WatchPlayer {
     }
 
     func stop() {
+        cancelOutputRequest()
+        itemObservation = nil
+        playbackObservation = nil
+        for observer in audioObservers { NotificationCenter.default.removeObserver(observer) }
+        audioObservers = []
+        isStarting = false
+        notice = nil
         playRequest = nil
         toastTask?.cancel()
         savePosition(force: true)
@@ -221,38 +357,58 @@ final class WatchPlayer {
             MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
             return
         }
-        MPNowPlayingInfoCenter.default().nowPlayingInfo = [
+        var info: [String: Any] = [
             MPMediaItemPropertyTitle: current.title,
             MPMediaItemPropertyArtist: current.show,
             MPMediaItemPropertyPlaybackDuration: duration,
             MPNowPlayingInfoPropertyElapsedPlaybackTime: time,
-            MPNowPlayingInfoPropertyPlaybackRate: isPlaying ? 1.0 : 0.0,
+            MPNowPlayingInfoPropertyPlaybackRate: isPlaying ? playbackRate : 0.0,
+            MPNowPlayingInfoPropertyDefaultPlaybackRate: playbackRate,
         ]
+        if let data = current.artworkData, let image = UIImage(data: data) {
+            info[MPMediaItemPropertyArtwork] = Self.makeArtwork(image)
+        }
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = info
+    }
+
+    /// MediaPlayer requests artwork on its own queue, not the main actor.
+    nonisolated private static func makeArtwork(_ image: UIImage) -> MPMediaItemArtwork {
+        MPMediaItemArtwork(boundsSize: image.size) { _ in image }
     }
 
     private func installCommands() {
         guard !commandsInstalled else { return }
         commandsInstalled = true
         let center = MPRemoteCommandCenter.shared()
-        center.playCommand.addTarget { _ in
+        center.changePlaybackRateCommand.supportedPlaybackRates = stride(from: 0.5, through: 3.0, by: 0.25).map { NSNumber(value: $0) }
+        center.changePlaybackRateCommand.addTarget { @Sendable event in
+            guard let event = event as? MPChangePlaybackRateCommandEvent else { return .commandFailed }
+            let rate = Double(event.playbackRate)
+            Task { @MainActor in
+                let player = WatchPlayer.shared
+                player.changeSpeed(by: rate - player.playbackRate)
+            }
+            return .success
+        }
+        center.playCommand.addTarget { @Sendable _ in
             Task { @MainActor in WatchPlayer.shared.play() }
             return .success
         }
-        center.pauseCommand.addTarget { _ in
+        center.pauseCommand.addTarget { @Sendable _ in
             Task { @MainActor in WatchPlayer.shared.pause() }
             return .success
         }
-        center.togglePlayPauseCommand.addTarget { _ in
+        center.togglePlayPauseCommand.addTarget { @Sendable _ in
             Task { @MainActor in WatchPlayer.shared.toggle() }
             return .success
         }
         center.skipForwardCommand.preferredIntervals = [30]
-        center.skipForwardCommand.addTarget { _ in
+        center.skipForwardCommand.addTarget { @Sendable _ in
             Task { @MainActor in WatchPlayer.shared.skip(by: 30) }
             return .success
         }
         center.skipBackwardCommand.preferredIntervals = [15]
-        center.skipBackwardCommand.addTarget { _ in
+        center.skipBackwardCommand.addTarget { @Sendable _ in
             Task { @MainActor in WatchPlayer.shared.skip(by: -15) }
             return .success
         }

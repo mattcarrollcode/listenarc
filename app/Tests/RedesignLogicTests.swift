@@ -9,6 +9,11 @@ final class RedesignLogicTests: XCTestCase {
         let episode = Episode(guid: UUID().uuidString, title: "Episode", pubDate: .now,
                               duration: 600, enclosureURL: "https://example.com/e.mp3")
         episode.processing = state
+        if state == .ready {
+            episode.transcriptJSON = Data("[]".utf8)
+            episode.chapterAttemptRevision = ChapterService.attemptKey(transcriptRevision: nil)
+            episode.chapterOutcome = ChapterOutcome.empty.rawValue
+        }
         return episode
     }
 
@@ -61,7 +66,7 @@ final class RedesignLogicTests: XCTestCase {
 
     func testTheStoredTabMigratesToTheTabThatReplacedIt() throws {
         let cases: [(Int, AppTab)] = [(0, .library), (1, .latest), (2, .upNext),
-                                      (3, .library), (4, .library)]
+                                      (3, .library), (4, .settings)]
         for (legacy, expected) in cases {
             let suite = "RedesignLogicTests.tabs.\(UUID().uuidString)"
             let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

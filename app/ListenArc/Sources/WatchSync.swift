@@ -2,6 +2,7 @@ import Foundation
 import Observation
 import SwiftData
 import WatchConnectivity
+import UIKit
 
 /// Sends prepared episodes to Apple Watch, the audio and its ads together,
 /// and takes playback back from the watch.
@@ -24,12 +25,14 @@ final class WatchSync: NSObject {
         case failed
     }
 
-    nonisolated static let keepsUpNextKey = "watchKeepsUpNext"
-    nonisolated static let upNextCountKey = "watchUpNextCount"
     private static let onWatchKey = "watchEpisodeIDs"
     private static let managedKey = "watchManagedEpisodeIDs"
     private static let declinedKey = "watchDeclinedEpisodeIDs"
     private static let sentKey = "watchSentCopies"
+    private static let artworkKey = "watchArtworkSentIDs"
+    @ObservationIgnored private var artworkSent: Set<String>
+    private static let awaitingKey = "watchAwaitingReceiptIDs"
+    private var awaitingReceipt: Set<String>
     private static let failedKey = "watchFailedTransfers"
 
     /// A watch is paired and has the app.
@@ -58,6 +61,8 @@ final class WatchSync: NSObject {
 
     override init() {
         let defaults = UserDefaults.standard
+        artworkSent = Set(defaults.stringArray(forKey: Self.artworkKey) ?? [])
+        awaitingReceipt = Set(defaults.stringArray(forKey: Self.awaitingKey) ?? [])
         onWatch = Set(defaults.stringArray(forKey: Self.onWatchKey) ?? [])
         failed = Set(defaults.stringArray(forKey: Self.failedKey) ?? [])
         managed = Set(defaults.stringArray(forKey: Self.managedKey) ?? [])
@@ -65,15 +70,6 @@ final class WatchSync: NSObject {
         sent = defaults.data(forKey: Self.sentKey)
             .flatMap { try? JSONDecoder().decode([String: SentCopy].self, from: $0) } ?? [:]
         super.init()
-    }
-
-    var keepsUpNext: Bool {
-        UserDefaults.standard.object(forKey: Self.keepsUpNextKey) as? Bool ?? true
-    }
-
-    var upNextCount: Int {
-        let count = UserDefaults.standard.integer(forKey: Self.upNextCountKey)
-        return count > 0 ? count : 3
     }
 
     func configure(context: @escaping () -> ModelContext?,
@@ -100,54 +96,61 @@ final class WatchSync: NSObject {
         }
     }
 
+    @ObservationIgnored private var artworkTasks: [String: Task<Void, Never>] = [:]
+
     private var sendingIDs: Set<String> {
         Set(session?.outstandingFileTransfers.compactMap {
             WatchEpisode(metadata: $0.file.metadata)?.id
-        } ?? [])
+        } ?? []).union(artworkTasks.keys)
     }
 
     func state(for episode: Episode) -> State {
         guard isAvailable else { return .unavailable }
         let id = episode.episodeID
+        if artworkTasks[id] != nil && !onWatch.contains(id) { return .sending(0) }
         if let transfer = outstanding(id) { return .sending(transfer.progress.fractionCompleted) }
+        if awaitingReceipt.contains(id) { return .sending(1) }
         if onWatch.contains(id) { return .onWatch }
         if failed.contains(id) { return .failed }
         if episode.watchRequestedAt != nil { return .waiting }
         return .notSent
     }
 
-    /// Sends now if the episode is prepared; otherwise prepares it and sends
-    /// it as soon as it is.
+    /// Watch copies are an explicitly selected subset of Up Next.
     func request(_ episode: Episode) {
-        guard isAvailable else { return }
-        Diagnostics.emit("watch.request", episode: episode.episodeID,
-                         fields: ["ready": "\(canSend(episode))"])
+        guard isAvailable, episode.addedToQueueAt != nil else { return }
+        let oldRequest = episode.watchRequestedAt
+        episode.watchRequestedAt = .now
+        guard let context = contextProvider(),
+              Persistence.save(context, operation: "Select episode for Apple Watch",
+                               pipeline: pipelineProvider()) else {
+            episode.watchRequestedAt = oldRequest
+            return
+        }
         declined.remove(episode.episodeID)
         failed.remove(episode.episodeID)
         persist()
-        guard outstanding(episode.episodeID) == nil else { return }
-        if canSend(episode) {
-            send(episode, managed: false)
-            return
-        }
-        episode.watchRequestedAt = .now
-        if let context = contextProvider() {
-            Persistence.save(context, operation: "Request Apple Watch copy",
-                             pipeline: pipelineProvider())
-        }
-        if let pipeline = pipelineProvider() {
-            BackgroundWork.prepareNow(episode, pipeline: pipeline)
+        sync()
+        if !canSend(episode), let pipeline = pipelineProvider() {
+            if episode.processing == .ready { pipeline.requestChapters(episode, retry: true) }
+            else { BackgroundWork.prepareNow(episode, pipeline: pipeline) }
         }
     }
 
     func remove(_ episode: Episode) {
         let id = episode.episodeID
+        let oldRequest = episode.watchRequestedAt
+        episode.watchRequestedAt = nil
+        guard let context = contextProvider(),
+              Persistence.save(context, operation: "Cancel Apple Watch copy",
+                               pipeline: pipelineProvider()) else {
+            episode.watchRequestedAt = oldRequest
+            return
+        }
+        artworkTasks.removeValue(forKey: id)?.cancel()
         outstanding(id)?.cancel()
         failed.remove(id)
-        episode.watchRequestedAt = nil
-        if let context = contextProvider() {
-            Persistence.save(context, operation: "Cancel Apple Watch copy", pipeline: pipelineProvider())
-        }
+        awaitingReceipt.remove(id)
         session?.transferUserInfo([WatchMessage.removeKey: [id]])
         onWatch.remove(id)
         managed.remove(id)
@@ -155,45 +158,47 @@ final class WatchSync: NSObject {
         persist()
     }
 
-    /// Sends requested episodes that are now prepared, and keeps the first
-    /// ready episodes of Up Next on the watch.
+    /// Reconcile explicit selections. Leaving Up Next cancels a transfer and
+    /// removes its Watch copy; no episode is selected automatically.
     func sync() {
         guard isAvailable, let context = contextProvider() else { return }
-        let sending = sendingIDs
-        let requested = FetchDescriptor<Episode>(predicate: #Predicate { $0.watchRequestedAt != nil })
-        var cleared = false
-        for episode in (try? context.fetch(requested)) ?? [] where canSend(episode) {
-            if !onWatch.contains(episode.episodeID), !sending.contains(episode.episodeID) {
-                send(episode, managed: false)
-            }
-            episode.watchRequestedAt = nil
-            cleared = true
-        }
-        if cleared {
-            Persistence.save(context, operation: "Send requested episodes to Apple Watch",
-                             pipeline: pipelineProvider())
-        }
-
-        var descriptor = FetchDescriptor<Episode>(
+        let descriptor = FetchDescriptor<Episode>(
             predicate: #Predicate { $0.addedToQueueAt != nil },
             sortBy: [SortDescriptor(\Episode.addedToQueueAt)])
-        descriptor.fetchLimit = 50
-        let queued = (try? context.fetch(descriptor)) ?? []
-        declined.formIntersection(queued.map(\.episodeID))
+        guard let queued = try? context.fetch(descriptor) else { return }
         let plan = WatchSyncPlan.make(
-            queue: queued.filter { !declined.contains($0.episodeID) }
-                .map { (id: $0.episodeID, ready: canSend($0)) },
-            onWatch: onWatch, managed: managed, sending: sending,
-            limit: keepsUpNext ? upNextCount : 0)
-        for id in plan.send {
-            if let episode = queued.first(where: { $0.episodeID == id }) {
-                send(episode, managed: true)
-            }
+            queue: queued.map { (id: $0.episodeID, ready: canSend($0)) },
+            selected: Set(queued.filter { $0.watchRequestedAt != nil && !declined.contains($0.episodeID) }.map(\.episodeID)),
+            onWatch: onWatch, sending: sendingIDs.union(awaitingReceipt))
+        let obsolete = Set(plan.remove)
+        for id in obsolete {
+            artworkTasks.removeValue(forKey: id)?.cancel()
+            outstanding(id)?.cancel()
+            if let episode = storedEpisode(id, in: context) { episode.watchRequestedAt = nil }
         }
-        if !plan.remove.isEmpty {
-            session?.transferUserInfo([WatchMessage.removeKey: plan.remove])
-            onWatch.subtract(plan.remove)
-            managed.subtract(plan.remove)
+        if !obsolete.isEmpty {
+            session?.transferUserInfo([WatchMessage.removeKey: Array(obsolete)])
+            onWatch.subtract(obsolete)
+            awaitingReceipt.subtract(obsolete)
+            managed.subtract(obsolete)
+            failed.subtract(obsolete)
+            declined.formUnion(obsolete)
+        }
+        let requests = FetchDescriptor<Episode>(predicate: #Predicate {
+            $0.watchRequestedAt != nil && $0.addedToQueueAt == nil
+        })
+        for episode in (try? context.fetch(requests)) ?? [] { episode.watchRequestedAt = nil }
+        for episode in queued where plan.send.contains(episode.episodeID) {
+            let id = episode.episodeID
+            guard canSend(episode), !onWatch.contains(id), !awaitingReceipt.contains(id),
+                  outstanding(id) == nil, !failed.contains(id) else { continue }
+            send(episode, managed: true)
+        }
+        Persistence.save(context, operation: "Reconcile Apple Watch selection", pipeline: pipelineProvider())
+        // Upgrade already-downloaded episodes with artwork without resending audio.
+        for episode in queued where onWatch.contains(episode.episodeID)
+            && !artworkSent.contains(episode.episodeID) {
+            sendArtwork(episode)
         }
         sendAdCorrections(in: context)
         persist()
@@ -218,7 +223,7 @@ final class WatchSync: NSObject {
             sent[id] = copy
         }
         let sending = sendingIDs
-        sent = sent.filter { onWatch.contains($0.key) || sending.contains($0.key) }
+        sent = sent.filter { onWatch.contains($0.key) || sending.contains($0.key) || awaitingReceipt.contains($0.key) }
         guard !corrected.isEmpty else { return }
         session?.transferUserInfo([WatchMessage.adsKey: corrected])
         Diagnostics.emit("watch.ads_corrected", fields: ["episodes": "\(corrected.count)"])
@@ -235,10 +240,46 @@ final class WatchSync: NSObject {
     }
 
     private func canSend(_ episode: Episode) -> Bool {
-        episode.processing == .ready && !episode.isCompleted && episode.verifiedLocalURL != nil
+        episode.addedToQueueAt != nil && Pipeline.forecast(for: episode).isComplete && !episode.isCompleted && episode.verifiedLocalURL != nil
+    }
+
+    private func sendArtwork(_ episode: Episode) {
+        let id = episode.episodeID
+        guard artworkTasks[id] == nil,
+              let value = episode.podcast?.artworkURL, let url = URL(string: value) else { return }
+        artworkTasks[id] = Task { @MainActor [weak self] in
+            let image = await ArtworkLoader.image(from: url, pixelSize: 240)
+            guard let self, !Task.isCancelled else { return }
+            self.artworkTasks[id] = nil
+            guard self.onWatch.contains(id), !self.declined.contains(id),
+                  let data = image?.jpegData(compressionQuality: 0.65), data.count <= 64_000,
+                  let session = self.session else { return }
+            session.transferUserInfo([WatchMessage.artworkKey: [id: data]])
+            self.artworkSent.insert(id)
+            self.persist()
+        }
     }
 
     private func send(_ episode: Episode, managed: Bool) {
+        let id = episode.episodeID
+        guard artworkTasks[id] == nil else { return }
+        let artworkURL = episode.podcast?.artworkURL.flatMap(URL.init(string:))
+        artworkTasks[id] = Task { @MainActor [weak self] in
+            let image: UIImage?
+            if let artworkURL { image = await ArtworkLoader.image(from: artworkURL, pixelSize: 240) }
+            else { image = nil }
+            guard let self, !Task.isCancelled else { return }
+            self.artworkTasks[id] = nil
+            guard !episode.isDeleted, episode.modelContext != nil,
+                  episode.watchRequestedAt != nil, !self.declined.contains(id),
+                  self.canSend(episode) else { return }
+            let data = image?.jpegData(compressionQuality: 0.65)
+            self.enqueueTransfer(episode, managed: managed,
+                                 artworkData: data.flatMap { $0.count <= 64_000 ? $0 : nil })
+        }
+    }
+
+    private func enqueueTransfer(_ episode: Episode, managed: Bool, artworkData: Data?) {
         guard let session, let url = episode.verifiedLocalURL else { return }
         let payload = WatchEpisode(
             id: episode.episodeID,
@@ -253,9 +294,11 @@ final class WatchSync: NSObject {
             position: episode.playPosition,
             played: episode.isPlayed,
             managed: managed,
-            fileName: WatchEpisode.fileName(for: episode.episodeID, extension: url.pathExtension))
+            fileName: WatchEpisode.fileName(for: episode.episodeID, extension: url.pathExtension),
+            artworkData: artworkData)
         failed.remove(episode.episodeID)
         session.transferFile(url, metadata: payload.metadata())
+        if artworkData != nil { artworkSent.insert(episode.episodeID) }
         if managed { self.managed.insert(episode.episodeID) }
         if let bytes = fileSize(url) {
             sent[episode.episodeID] = SentCopy(bytes: bytes, ads: WatchEpisode.flatten(payload.ads),
@@ -270,7 +313,13 @@ final class WatchSync: NSObject {
     /// What the watch has. A copy missing from it without being deleted
     /// there, such as after reinstalling the watch app, is sent again.
     fileprivate func receiveLibrary(_ ids: Set<String>, managed watchManaged: Set<String>) {
-        onWatch = ids
+        // An in-flight library snapshot can still mention a just-removed
+        // episode. Keep that stale acknowledgment from undoing the selection.
+        let rejected = ids.intersection(declined)
+        if !rejected.isEmpty { session?.transferUserInfo([WatchMessage.removeKey: Array(rejected)]) }
+        onWatch = ids.subtracting(declined)
+        artworkSent.formIntersection(onWatch.union(sendingIDs).union(awaitingReceipt))
+        awaitingReceipt.subtract(ids)
         failed.subtract(ids)
         managed = watchManaged.union(managed.intersection(sendingIDs))
         persist()
@@ -281,6 +330,11 @@ final class WatchSync: NSObject {
     /// Up Next, rather than coming straight back with the next sync.
     fileprivate func deletedOnWatch(_ ids: Set<String>) {
         declined.formUnion(ids)
+        awaitingReceipt.subtract(ids)
+        if let context = contextProvider() {
+            for id in ids { storedEpisode(id, in: context)?.watchRequestedAt = nil }
+            Persistence.save(context, operation: "Apply Watch removals", pipeline: pipelineProvider())
+        }
         onWatch.subtract(ids)
         managed.subtract(ids)
         persist()
@@ -289,6 +343,7 @@ final class WatchSync: NSObject {
 
     fileprivate func transferFinished(_ id: String, error: String?) {
         if let error {
+            awaitingReceipt.remove(id)
             if !declined.contains(id) { failed.insert(id) }
             managed.remove(id)
             persist()
@@ -299,7 +354,7 @@ final class WatchSync: NSObject {
                 session?.transferUserInfo([WatchMessage.removeKey: [id]])
                 return
             }
-            onWatch.insert(id)
+            if !onWatch.contains(id) { awaitingReceipt.insert(id) }
             persist()
             Diagnostics.emit("watch.send", outcome: "succeeded", episode: id)
             sync()
@@ -342,6 +397,8 @@ final class WatchSync: NSObject {
 
     private func persist() {
         let defaults = UserDefaults.standard
+        defaults.set(artworkSent.sorted(), forKey: Self.artworkKey)
+        defaults.set(awaitingReceipt.sorted(), forKey: Self.awaitingKey)
         defaults.set(onWatch.sorted(), forKey: Self.onWatchKey)
         defaults.set(failed.sorted(), forKey: Self.failedKey)
         defaults.set(managed.sorted(), forKey: Self.managedKey)

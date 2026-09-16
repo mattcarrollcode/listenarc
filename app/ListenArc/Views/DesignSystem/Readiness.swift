@@ -3,16 +3,18 @@ import Foundation
 /// Where an episode stands on the way to being ready, as one value every
 /// surface agrees on. The readiness ring draws it; rows and summaries phrase it.
 enum Readiness: Equatable, Sendable {
-    /// Download, transcription, and ads, each 0...1.
+    /// Download, transcription, ads, and chapters, each 0...1.
     struct Stages: Equatable, Sendable {
         var download: Double
         var transcribe: Double
         var ads: Double
+        var chapters: Double
 
-        init(download: Double = 0, transcribe: Double = 0, ads: Double = 0) {
+        init(download: Double = 0, transcribe: Double = 0, ads: Double = 0, chapters: Double = 0) {
             self.download = download
             self.transcribe = transcribe
             self.ads = ads
+            self.chapters = chapters
         }
 
         init(_ progress: PipelineProgress) {
@@ -21,14 +23,16 @@ enum Readiness: Equatable, Sendable {
             }
             self.init(download: value(progress.download),
                       transcribe: value(progress.transcribe),
-                      ads: value(progress.analyze))
+                      ads: value(progress.analyze),
+                      chapters: progress.chapters.phase == .skipped ? 1 : value(progress.chapters))
         }
 
         /// The stage now under way, for labels.
         var current: String {
             if download < 1 { return "Downloading" }
             if transcribe < 1 { return "Transcribing" }
-            return "Finding ads"
+            if ads < 1 { return "Finding ads" }
+            return "Finding chapters"
         }
     }
 
@@ -36,7 +40,7 @@ enum Readiness: Equatable, Sendable {
     /// Asked for, waiting its turn.
     case queued
     case preparing(Stages, paused: Bool)
-    /// Audio, transcript, and ads are in place.
+    /// Audio, transcript, ads, and the chapter stage are complete.
     case ready
     /// Preparation failed; it needs a retry.
     case needsRetry
@@ -49,7 +53,10 @@ enum Readiness: Equatable, Sendable {
                    requested: Bool = false) -> Readiness {
         switch episode.processing {
         case .ready:
-            return .ready
+            let value = progress ?? Pipeline.forecast(for: episode)
+            if value.chapters.phase == .failed { return .needsRetry }
+            if value.isComplete { return .ready }
+            return .preparing(Stages(value), paused: value.isPaused)
         case .failed:
             return .needsRetry
         case .queued:

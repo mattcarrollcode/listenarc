@@ -43,6 +43,9 @@ final class WatchSession: NSObject, WCSessionDelegate, @unchecked Sendable {
         if let ids = userInfo[WatchMessage.removeKey] as? [String] {
             deliver { WatchLibrary.shared.remove(Set(ids)) }
         }
+        if let artwork = userInfo[WatchMessage.artworkKey] as? [String: Data] {
+            deliver { WatchLibrary.shared.updateArtwork(artwork) }
+        }
         if let corrections = userInfo[WatchMessage.adsKey] as? [String: [Double]] {
             deliver { WatchLibrary.shared.updateAds(corrections) }
         }

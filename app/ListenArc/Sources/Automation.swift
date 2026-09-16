@@ -236,6 +236,7 @@ enum EpisodeAutomation {
     static func applyPodcastRules(to podcast: Podcast, newEpisodes: [Episode],
                                   context: ModelContext, app: AppModel?,
                                   pipeline: Pipeline?) {
+        guard podcast.isFollowed else { return }
         let diagnosticSpan = DiagnosticSpan.begin("Automation.applyPodcastRules")
         defer { diagnosticSpan?.end() }
         if podcast.queuesNewEpisodes {

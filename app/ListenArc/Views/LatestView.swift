@@ -8,7 +8,7 @@ struct LatestView: View {
     @Environment(AppModel.self) private var app
     @Environment(Pipeline.self) private var pipeline
     @Query private var episodes: [Episode]
-    @Query private var podcasts: [Podcast]
+    @Query(filter: #Predicate<Podcast> { $0.isFollowed }) private var podcasts: [Podcast]
     @State private var days: [DayGroup] = []
     @State private var played: [Episode] = []
     @State private var showsPlayed = false
@@ -22,7 +22,7 @@ struct LatestView: View {
     init() {
         let cutoff = Date.now.addingTimeInterval(-31 * 24 * 60 * 60)
         var descriptor = FetchDescriptor<Episode>(
-            predicate: #Predicate { $0.pubDate >= cutoff },
+            predicate: #Predicate { $0.pubDate >= cutoff && $0.podcast?.isFollowed == true },
             sortBy: [SortDescriptor(\Episode.pubDate, order: .reverse)])
         descriptor.fetchLimit = 2_000
         _episodes = Query(descriptor)
@@ -35,7 +35,7 @@ struct LatestView: View {
                     ScrollView {
                         EmptyState(title: "Follow a show",
                                    message: "Search for a show, or import your subscriptions from another app.") {
-                            Button("Find a show") { app.selectedTab = .search }
+                            Button("Find a show") { app.selectedTab = .library }
                                 .buttonStyle(.brandFilledCompact)
                         }
                         .padding(.top, 60)
@@ -132,7 +132,7 @@ struct LatestView: View {
         let retention = app.playedRetention
         let now = Date.now
         let visible = episodes.filter {
-            $0.pubDate >= cutoff && $0.podcast != nil &&
+            $0.pubDate >= cutoff && $0.podcast?.isFollowed == true && $0.podcast != nil &&
                 !EpisodeAutomation.retentionLapsed($0, now: now, retention: retention)
         }
         played = visible.filter(\.isCompleted)

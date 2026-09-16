@@ -450,6 +450,8 @@ final class ChapterWorker {
 
         commit(episode, id: id, ledger: ledger)
         clear(id)
+        WatchSync.shared.sync()
+        UpNextSnapshot.publish(from: context)
         Diagnostics.emit("chapters.run", outcome: "succeeded", episode: id, fields: [
             "chunks": "\(plan.count)", "produced": "\(ledger.stats.produced)",
             "filtered": "\(ledger.stats.filtered)", "malformed": "\(ledger.stats.malformed)",
@@ -486,6 +488,8 @@ final class ChapterWorker {
             Diagnostics.emit("chapters.commit", outcome: "failed", episode: id, error: error)
             return false
         }
+        WatchSync.shared.sync()
+        UpNextSnapshot.publish(from: context)
         BackgroundRuntime.recordChapterCompletion()
         NotificationCenter.default.post(name: .listenArcEpisodeChaptersDidChange, object: id)
         return true
@@ -510,6 +514,8 @@ final class ChapterWorker {
             episode.chapterRetryAfter = Date(timeIntervalSinceNow: 3600)
         }
         Persistence.save(context, operation: "Record chapter outcome", pipeline: pipeline)
+        WatchSync.shared.sync()
+        UpNextSnapshot.publish(from: context)
         notices[id] = notice
         clear(id)
         Diagnostics.emit("chapters.run", outcome: "failed", episode: id,

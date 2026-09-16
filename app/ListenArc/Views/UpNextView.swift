@@ -34,7 +34,11 @@ struct UpNextView: View {
             .navigationTitle("Up Next")
             .navigationDestination(for: Episode.self) { EpisodeDetailView(episode: $0) }
             .toolbar {
-                if queued.count > 1 { EditButton() }
+                ToolbarItem(placement: .topBarTrailing) {
+                    NavigationLink { WatchManagementView() } label: { Image(systemName: "applewatch") }
+                        .accessibilityLabel("Manage Apple Watch")
+                }
+                if queued.count > 1 { ToolbarItem(placement: .topBarLeading) { EditButton() } }
             }
             .task { savedThisWeek = PlaybackStats.savedThisWeek() }
             .onChange(of: player.lastSkip) { _, _ in
@@ -132,8 +136,9 @@ struct UpNextView: View {
     }
 
     private func retryFailed() {
-        for episode in queued where episode.processing == .failed {
-            BackgroundWork.prepareNow(episode, pipeline: pipeline)
+        for episode in queued where Readiness.of(episode, progress: pipeline.preparationProgress(for: episode)) == .needsRetry {
+            if episode.processing == .ready { pipeline.requestChapters(episode, retry: true) }
+            else { BackgroundWork.prepareNow(episode, pipeline: pipeline) }
         }
     }
 }
@@ -145,7 +150,7 @@ private struct SummaryHeader: View {
     @Environment(Pipeline.self) private var pipeline
 
     private var states: [Readiness] {
-        episodes.map { Readiness.of($0, progress: pipeline.progress(for: $0.episodeID)?.value,
+        episodes.map { Readiness.of($0, progress: pipeline.preparationProgress(for: $0),
                                     requested: requested) }
     }
     private var summary: ReadinessSummary { ReadinessSummary(states) }
@@ -200,7 +205,7 @@ private struct NextUpCard: View {
     let requested: Bool
 
     private var readiness: Readiness {
-        Readiness.of(episode, progress: pipeline.progress(for: episode.episodeID)?.value,
+        Readiness.of(episode, progress: pipeline.preparationProgress(for: episode),
                      requested: requested)
     }
 
@@ -224,7 +229,7 @@ private struct NextUpCard: View {
                     .multilineTextAlignment(.leading)
                 HStack(spacing: 10) {
                     EpisodeMetaLine(episode: episode, readiness: readiness,
-                                    progress: pipeline.progress(for: episode.episodeID)?.value)
+                                    progress: pipeline.preparationProgress(for: episode))
                         .lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
                     Spacer(minLength: 0)
                     PlayCircleButton(episode: episode, size: 38)
@@ -263,7 +268,7 @@ struct EpisodeContextMenu: View {
                 Label("Remove from Up Next", systemImage: "minus.circle")
             }
         }
-        if WatchSync.shared.state(for: episode) == .notSent {
+        if episode.addedToQueueAt != nil, WatchSync.shared.state(for: episode) == .notSent {
             Button {
                 WatchSync.shared.request(episode)
             } label: {

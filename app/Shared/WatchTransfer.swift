@@ -28,9 +28,12 @@ struct WatchEpisode: Codable, Equatable, Identifiable, Sendable {
     var chapters: [Chapter]
     var position: Double
     var played: Bool
-    /// Sent by Keep Up Next on Apple Watch, and removed when it leaves Up Next.
+    /// Managed by Up Next, and removed when it leaves the queue.
     var managed: Bool
     var fileName: String
+    /// Small artwork thumbnail travels with the audio and remains available offline.
+    /// Optional so existing Watch libraries and older companion apps still decode.
+    var artworkData: Data? = nil
 
     var adSeconds: Double { ads.reduce(0) { $0 + max(0, $1.end - $1.start) } }
 
@@ -100,6 +103,8 @@ enum WatchMessage {
     /// iPhone to watch, user info: `[episodeID: [start, end, …]]`, the ads
     /// after a correction made since the episode was sent.
     static let adsKey = "ads"
+    /// iPhone to Watch: offline artwork thumbnails for existing downloads.
+    static let artworkKey = "artwork"
     /// Watch to iPhone, user info: `[episodeID: ["position": Double, "played": Bool]]`.
     static let playbackKey = "playback"
     /// Watch to iPhone, user info: episode IDs deleted on the watch by hand,
@@ -107,20 +112,17 @@ enum WatchMessage {
     static let deletedKey = "deleted"
 }
 
-/// Which episodes Keep Up Next on Apple Watch sends and removes.
+/// Watch copies are an explicitly selected subset of Up Next.
 struct WatchSyncPlan: Equatable, Sendable {
     var send: [String]
     var remove: [String]
 
-    /// The first `limit` ready episodes in Up Next belong on the watch.
-    /// Anything the sync put there that is no longer among them comes off;
-    /// episodes sent by hand stay until they are removed by hand.
-    static func make(queue: [(id: String, ready: Bool)], onWatch: Set<String>,
-                     managed: Set<String>, sending: Set<String>, limit: Int) -> WatchSyncPlan {
-        let target = queue.filter(\.ready).prefix(max(0, limit)).map(\.id)
-        let wanted = Set(target)
+    static func make(queue: [(id: String, ready: Bool)], selected: Set<String>,
+                     onWatch: Set<String>, sending: Set<String>) -> WatchSyncPlan {
+        let queued = Set(queue.map(\.id))
         return WatchSyncPlan(
-            send: target.filter { !onWatch.contains($0) && !sending.contains($0) },
-            remove: managed.intersection(onWatch).subtracting(wanted).sorted())
+            send: queue.filter { $0.ready && selected.contains($0.id)
+                && !onWatch.contains($0.id) && !sending.contains($0.id) }.map(\.id),
+            remove: onWatch.union(sending).subtracting(queued).sorted())
     }
 }

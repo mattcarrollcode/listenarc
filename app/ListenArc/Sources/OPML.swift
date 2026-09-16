@@ -158,7 +158,7 @@ enum OPMLImport {
             let feedURL = subscription.feedURL
             let existing = try? context.fetch(
                 FetchDescriptor<Podcast>(predicate: #Predicate {
-                    $0.feedURL == feedURL
+                    $0.feedURL == feedURL && $0.isFollowed
                 })).first
 
             if var parsed = try? await FeedService.fetch(feedURL),

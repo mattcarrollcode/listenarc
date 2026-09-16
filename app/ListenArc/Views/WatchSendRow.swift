@@ -8,7 +8,7 @@ struct WatchSendRow: View {
     private var sync: WatchSync { .shared }
 
     var body: some View {
-        if sync.isAvailable {
+        if sync.isAvailable && episode.addedToQueueAt != nil {
             // Transfer progress is not observable; a one-second tick keeps
             // the percentage current while this row is on screen.
             TimelineView(.periodic(from: .now, by: 1)) { _ in
@@ -58,6 +58,7 @@ struct WatchSendRow: View {
         switch state {
         case .notSent, .unavailable: "Send to Apple Watch"
         case .waiting: "Sends to Apple Watch when ready"
+        case .sending(let fraction) where fraction >= 1: "Waiting for Apple Watch"
         case .sending(let fraction): "Sending to Apple Watch · \(Int((fraction * 100).rounded()))%"
         case .onWatch: "On Apple Watch"
         case .failed: "Couldn’t send to Apple Watch"

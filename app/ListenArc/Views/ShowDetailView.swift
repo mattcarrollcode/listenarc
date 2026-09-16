@@ -26,7 +26,8 @@ struct ShowDetailView: View {
         List {
             Section {
                 ShowHeader(podcast: podcast, episodeCount: sortedEpisodes.count) {
-                    showingSettings = true
+                    if podcast.isFollowed { showingSettings = true }
+                    else { follow() }
                 }
                 .listRowBackground(Color.clear)
                 .listRowSeparator(.hidden)
@@ -68,19 +69,23 @@ struct ShowDetailView: View {
         .onChange(of: podcast.episodes.count) { _, _ in refreshEpisodes() }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Menu {
-                    Button { showingSettings = true } label: {
-                        Label("Show settings", systemImage: "slider.horizontal.3")
-                    }
-                    Button(role: .destructive) {
-                        confirmingUnsubscribe = true
+                if podcast.isFollowed {
+                    Menu {
+                        Button { showingSettings = true } label: {
+                            Label("Show settings", systemImage: "slider.horizontal.3")
+                        }
+                        Button(role: .destructive) {
+                            confirmingUnsubscribe = true
+                        } label: {
+                            Label("Unfollow", systemImage: "minus.circle")
+                        }
                     } label: {
-                        Label("Unfollow", systemImage: "minus.circle")
+                        Image(systemName: "ellipsis")
                     }
-                } label: {
-                    Image(systemName: "ellipsis")
+                    .accessibilityLabel("Show actions")
+                } else {
+                    Button("Follow", action: follow)
                 }
-                .accessibilityLabel("Show actions")
             }
         }
         .sheet(isPresented: $showingSettings) {
@@ -105,6 +110,13 @@ struct ShowDetailView: View {
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("Its downloaded audio, transcripts, and your ad corrections for its episodes are deleted.")
+        }
+    }
+
+    private func follow() {
+        podcast.isFollowed = true
+        if !Persistence.save(context, operation: "Follow podcast", pipeline: pipeline) {
+            podcast.isFollowed = false
         }
     }
 
@@ -159,7 +171,8 @@ private struct ShowHeader: View {
                     .lineLimit(4)
             }
             Button(action: openSettings) {
-                Label("Show settings", systemImage: "slider.horizontal.3")
+                Label(podcast.isFollowed ? "Show settings" : "Follow show",
+                      systemImage: podcast.isFollowed ? "slider.horizontal.3" : "plus.circle")
                     .font(.subheadline.weight(.semibold))
             }
             .buttonStyle(.glass)

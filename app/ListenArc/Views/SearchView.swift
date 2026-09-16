@@ -2,23 +2,21 @@ import SwiftData
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// The search tab: find a show to follow, see what's popular, or bring your
+/// Library search: find a show to follow, see what's popular, or bring your
 /// subscriptions from another app.
 struct SearchView: View {
     @State private var query = ""
 
     var body: some View {
-        NavigationStack {
-            PodcastSearchList(query: query)
-                .background(Palette.ground)
-                .navigationTitle("Search")
-                .searchable(text: $query, prompt: "Shows")
-                .toolbar {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        OPMLImportButton(compact: true)
-                    }
+        PodcastSearchList(query: query)
+            .background(Palette.ground)
+            .navigationTitle("Search")
+            .searchable(text: $query, prompt: "Shows")
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    OPMLImportButton(compact: true)
                 }
-        }
+            }
     }
 }
 

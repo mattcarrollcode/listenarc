@@ -43,7 +43,7 @@ enum FeedRefresh {
         let diagnosticSpan = DiagnosticSpan.begin("Feeds.FeedRefresh.refreshAll")
         defer { diagnosticSpan?.end() }
         let limit = max(1, concurrencyLimit)
-        let requests = podcasts.map {
+        let requests = podcasts.filter(\.isFollowed).map {
             RefreshRequest(
                 episodeOwnerID: $0.podcastID,
                 url: $0.feedURL,

@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// The three-stage indicator. Every episode has to go through download →
-/// transcribe → find ads, and the point of showing all three at once is that
+/// The four-stage indicator. Every episode has to go through download →
+/// transcribe → find ads → chapters, and the point of showing all four at once is that
 /// the user can see the whole road, not just the step they're on.
 struct PipelineStepsView: View {
     let progress: PipelineProgress
@@ -23,6 +23,7 @@ struct PipelineStepsView: View {
             StageRow(index: 1, name: "Download", state: progress.download, compact: compact)
             StageRow(index: 2, name: "Transcribe", state: progress.transcribe, compact: compact)
             StageRow(index: 3, name: "Ads", state: progress.analyze, compact: compact)
+            StageRow(index: 4, name: "Chapters", state: progress.chapters, compact: compact)
         }
     }
 }
@@ -39,6 +40,7 @@ private struct StageRow: View {
         switch state.phase {
         case .done: return Palette.ringDone
         case .active: return Palette.ringActive
+        case .skipped: return Palette.secondary
         case .failed: return Palette.problem
         case .waiting: return Palette.hatch
         }
@@ -72,6 +74,8 @@ private struct StageRow: View {
         case .done:
             Image(systemName: "checkmark.circle.fill")
                 .font(.caption).foregroundStyle(Palette.ringDone)
+        case .skipped:
+            Image(systemName: "minus.circle").font(.caption).foregroundStyle(Palette.secondary)
         case .failed:
             Image(systemName: "exclamationmark.circle.fill")
                 .font(.caption).foregroundStyle(Palette.problem)
@@ -85,7 +89,9 @@ private struct StageRow: View {
     }
 
     @ViewBuilder private var trailing: some View {
-        if state.isDone {
+        if let message = state.message {
+            Text(message)
+        } else if state.isDone {
             Text("done")
         } else if let eta = Estimates.format(state.eta) {
             // A tilde marks a prediction rather than a measurement, so an

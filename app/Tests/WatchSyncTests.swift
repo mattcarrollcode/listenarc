@@ -28,6 +28,31 @@ final class WatchSyncTests: XCTestCase {
         XCTAssertNil(WatchEpisode(metadata: invalid.metadata()))
     }
 
+    func testArtworkRoundTripsAndOldLibrariesWithoutArtworkStillDecode() throws {
+        var episode = WatchEpisode(id: "legacy", title: "Episode", show: "Show", duration: 60,
+            published: Date(timeIntervalSince1970: 1_700_000_000), ads: [], chapters: [],
+            position: 12, played: false, managed: true, fileName: "episode.mp3")
+        let oldJSON = try JSONEncoder().encode(episode)
+        let oldDictionary = try XCTUnwrap(JSONSerialization.jsonObject(with: oldJSON) as? [String: Any])
+        XCTAssertNil(oldDictionary["artworkData"])
+        XCTAssertEqual(try JSONDecoder().decode(WatchEpisode.self, from: oldJSON), episode)
+        episode.artworkData = Data([0xFF, 0xD8, 0xFF, 0xD9])
+        XCTAssertEqual(WatchEpisode(metadata: episode.metadata()), episode)
+        XCTAssertEqual(try JSONDecoder().decode(WatchEpisode.self,
+            from: JSONEncoder().encode(episode)), episode)
+    }
+
+    func testWatchSpeedRecoversInvalidPreferencesAndClampsSteps() {
+        XCTAssertEqual(WatchPlaybackSpeed.normalized(0), 1)
+        XCTAssertEqual(WatchPlaybackSpeed.normalized(.nan), 1)
+        XCTAssertEqual(WatchPlaybackSpeed.normalized(.infinity), 1)
+        XCTAssertEqual(WatchPlaybackSpeed.normalized(-2), 1)
+        XCTAssertEqual(WatchPlaybackSpeed.normalized(0.25), 0.5)
+        XCTAssertEqual(WatchPlaybackSpeed.normalized(3.25), 3)
+        XCTAssertEqual(WatchPlaybackSpeed.normalized(1.3), 1.25)
+        XCTAssertEqual(WatchPlaybackSpeed.normalized(2.5), 2.5)
+    }
+
     func testFileNamesDoNotCollideOrEscapeTheLibrary() {
         XCTAssertNotEqual(WatchEpisode.fileName(for: "feed/a", extension: "mp3"),
                           WatchEpisode.fileName(for: "feed-a", extension: "mp3"))
@@ -44,18 +69,14 @@ final class WatchSyncTests: XCTestCase {
                        [.init(start: 10, end: 20)])
     }
 
-    func testUpNextSyncSendsTheFirstReadyEpisodesAndRemovesWhatLeft() {
+    func testOnlySelectedReadyEpisodesSendAndLeavingQueueRemovesCopies() {
         let plan = WatchSyncPlan.make(
             queue: [("a", true), ("b", false), ("c", true), ("d", true), ("e", true)],
-            onWatch: ["c", "x", "y"], managed: ["c", "x"], sending: ["d"], limit: 3)
-        // a, c, d are the first three ready: c is there, d is on its way.
+            selected: ["a", "b", "c", "d"], onWatch: ["c", "x"], sending: ["d", "y"])
         XCTAssertEqual(plan.send, ["a"])
-        // x was put there by the sync and left Up Next; y was sent by hand.
-        XCTAssertEqual(plan.remove, ["x"])
-
-        let off = WatchSyncPlan.make(queue: [("a", true)], onWatch: ["a", "m"],
-                                     managed: ["a"], sending: [], limit: 0)
-        XCTAssertEqual(off, WatchSyncPlan(send: [], remove: ["a"]),
-                       "turning the setting off takes only synced episodes off the watch")
+        XCTAssertEqual(plan.remove, ["x", "y"])
+        let noSelection = WatchSyncPlan.make(queue: [("a", true)], selected: [],
+                                             onWatch: [], sending: [])
+        XCTAssertTrue(noSelection.send.isEmpty, "Queueing alone never sends to Watch")
     }
 }

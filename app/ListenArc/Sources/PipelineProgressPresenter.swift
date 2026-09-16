@@ -139,6 +139,7 @@ final class PipelineProgressPresenter {
                 progress.analyze.eta = nil
             }
         }
+        progress.chapters = ChapterPreparation.state(for: episode)
         progress.isPaused = episode.processing == .paused
         return progress
     }

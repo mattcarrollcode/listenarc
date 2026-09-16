@@ -37,15 +37,17 @@ struct RateEstimator {
     }
 }
 
-/// One stage of the three-step pipeline.
+/// One stage of the four-step preparation flow.
 struct StageState: Sendable, Equatable {
-    enum Phase: Sendable, Equatable { case waiting, active, done, failed }
+    enum Phase: Sendable, Equatable { case waiting, active, done, skipped, failed }
     var phase: Phase = .waiting
     var fraction: Double = 0
     /// Seconds remaining. Before a stage starts this is the *estimate*.
     var eta: Double?
     /// True while `eta` is a prediction rather than a measurement.
     var isEstimate: Bool = true
+
+    var message: String?
 
     var isActive: Bool { phase == .active }
     var isDone: Bool { phase == .done }
@@ -55,22 +57,23 @@ struct PipelineProgress: Sendable, Equatable {
     var download = StageState()
     var transcribe = StageState()
     var analyze = StageState()
+    var chapters = StageState()
     var failure: String?
     var queuePosition: Int?
     var isPaused = false
 
     var isWorking: Bool {
-        failure == nil && (download.isActive || transcribe.isActive || analyze.isActive)
+        failure == nil && (download.isActive || transcribe.isActive || analyze.isActive || chapters.isActive)
     }
 
-    var isComplete: Bool { analyze.isDone }
+    var isComplete: Bool { analyze.isDone && (chapters.isDone || chapters.phase == .skipped) }
 
     /// Remaining time across every stage that hasn't finished.
     var totalETA: Double? {
         var total = 0.0
         var hasEstimate = false
-        for state in [download, transcribe, analyze]
-        where !state.isDone && state.phase != .failed {
+        for state in [download, transcribe, analyze, chapters]
+        where !state.isDone && state.phase != .failed && state.phase != .skipped {
             if let eta = state.eta {
                 total += eta
                 hasEstimate = true
@@ -81,6 +84,8 @@ struct PipelineProgress: Sendable, Equatable {
 
     var currentLabel: String {
         if let failure { return failure }
+        if chapters.isActive { return "Finding chapters" }
+        if chapters.phase == .failed { return "Couldn’t finish chapters" }
         if analyze.isActive { return "Finding ads" }
         if transcribe.isActive { return "Transcribing" }
         if download.isActive { return "Downloading" }
