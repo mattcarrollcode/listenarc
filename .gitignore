@@ -1,5 +1,8 @@
 .DS_Store
 benchmarks/backups/
+
+AuthKey_ZU7K5JQQ4G.p8
+
 # User-exported diagnostics may contain private notes and training excerpts.
 /diagnostics/
 __pycache__/

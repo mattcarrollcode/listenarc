@@ -5,6 +5,8 @@
 #   scripts/release.sh                 # archive, export, upload
 #   scripts/release.sh --no-upload     # archive and export an .ipa only
 #   scripts/release.sh --version 1.1   # override the marketing version
+#   scripts/release.sh --distribute-only 86.41184980 --version 1.0
+#                                    # assign an already-uploaded build
 #
 # Versioning
 # ----------
@@ -22,8 +24,9 @@
 #
 # Authentication
 # --------------
-# Uses an App Store Connect API key. Set these, or pass nothing and the script
-# will tell you what is missing:
+# Uses an App Store Connect API key. Set these in the repo-root .env (shell
+# assignments, optionally exported) or in your environment. .env values take
+# precedence. Relative ASC_KEY_PATH values are resolved from the repo root.
 #
 #   ASC_KEY_ID      e.g. 2X9R4HXF34
 #   ASC_ISSUER_ID   e.g. 57246542-96fe-1a63-e053-0824d011072a
@@ -31,10 +34,31 @@
 #
 # Create one at App Store Connect → Users and Access → Integrations → App Store
 # Connect API, with the "App Manager" role.
+# API-key export also needs a local Apple Distribution signing identity or
+# access to cloud-managed distribution certificates. Alternatively, set
+# ASC_AUTH_MODE=xcode-account to use the account in Xcode Settings for signing
+# and uploading; API-key credentials are then not required.
+
+# External testing (optional)
+# ---------------------------
+# Set ASC_BETA_GROUP_ID or ASC_BETA_GROUP_NAME in .env to assign each uploaded
+# build to that existing external group. API credentials above are required
+# even with xcode-account signing. ASC_PROCESSING_TIMEOUT defaults to 1800
+# seconds. Beta review approval is still required when Apple requests it.
 
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+if [[ -f "$REPO_ROOT/.env" ]]; then
+  set -a
+  # Local configuration is trusted shell syntax, like this script itself.
+  source "$REPO_ROOT/.env"
+  set +a
+fi
+if [[ -n "${ASC_KEY_PATH:-}" && "$ASC_KEY_PATH" != /* ]]; then
+  ASC_KEY_PATH="$REPO_ROOT/$ASC_KEY_PATH"
+fi
+ASC_AUTH_MODE="${ASC_AUTH_MODE:-api-key}"
 APP_DIR="$REPO_ROOT/app"
 PROJECT="$APP_DIR/ListenArc.xcodeproj"
 SCHEME="ListenArc"
@@ -48,12 +72,14 @@ PLIST_BUDDY="${LISTENARC_PLIST_BUDDY:-/usr/libexec/PlistBuddy}"
 
 MARKETING_VERSION="1.0"
 UPLOAD=1
+DISTRIBUTE_BUILD=""
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
+    --distribute-only) DISTRIBUTE_BUILD="${2:?--distribute-only needs a build number}"; shift 2 ;;
     --no-upload) UPLOAD=0; shift ;;
     --version) MARKETING_VERSION="${2:?--version needs a value}"; shift 2 ;;
-    -h|--help) sed -n '2,33p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,/^set -euo pipefail/{ /^set -euo pipefail/d; p; }' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "error: unknown option '$1' (try --help)" >&2; exit 2 ;;
   esac
 done
@@ -62,6 +88,16 @@ step() { printf '\n\033[1m==> %s\033[0m\n' "$1"; }
 fail() { printf '\033[31merror:\033[0m %s\n' "$1" >&2; exit 1; }
 
 # ---------------------------------------------------------------- preflight
+
+case "$ASC_AUTH_MODE" in
+  api-key|xcode-account) ;;
+  *) fail "ASC_AUTH_MODE must be api-key or xcode-account" ;;
+esac
+
+[[ -z "$DISTRIBUTE_BUILD" || $UPLOAD -eq 1 ]] || fail "--distribute-only cannot be combined with --no-upload"
+DISTRIBUTE=0
+if [[ -n "${ASC_BETA_GROUP_ID:-}${ASC_BETA_GROUP_NAME:-}" ]]; then DISTRIBUTE=1; fi
+[[ -z "$DISTRIBUTE_BUILD" || $DISTRIBUTE -eq 1 ]] || fail "configure ASC_BETA_GROUP_ID or ASC_BETA_GROUP_NAME"
 
 command -v xcodegen >/dev/null || fail "xcodegen not found (brew install xcodegen)"
 [[ -d "$APP_DIR" ]] || fail "app directory missing at $APP_DIR"
@@ -73,7 +109,7 @@ eval "$("$REPO_ROOT/scripts/build-number.sh")"
 # can fall as easily as rise, and App Store Connect rejects a build number
 # that does not increase. A clean tree is what makes the ordering a guarantee
 # instead of a coin flip. It also means the commit in Settings is true.
-if [[ $UPLOAD -eq 1 ]]; then
+if [[ $UPLOAD -eq 1 && -z "$DISTRIBUTE_BUILD" ]]; then
   CURRENT_BRANCH="$(git -C "$REPO_ROOT" branch --show-current)"
   RELEASE_BRANCH="${LISTENARC_RELEASE_BRANCH:-main}"
   [[ "$CURRENT_BRANCH" == "$RELEASE_BRANCH" ]] \
@@ -86,17 +122,36 @@ if [[ $UPLOAD -eq 1 ]]; then
   fi
 fi
 
-if [[ $UPLOAD -eq 1 ]]; then
+if [[ $UPLOAD -eq 1 && ( "$ASC_AUTH_MODE" == api-key || $DISTRIBUTE -eq 1 ) ]]; then
   : "${ASC_KEY_ID:?set ASC_KEY_ID (App Store Connect API key id)}"
   : "${ASC_ISSUER_ID:?set ASC_ISSUER_ID (App Store Connect issuer id)}"
   : "${ASC_KEY_PATH:?set ASC_KEY_PATH (path to AuthKey_<id>.p8)}"
   [[ -f "$ASC_KEY_PATH" ]] || fail "no API key file at $ASC_KEY_PATH"
+  KEY_FILENAME="${ASC_KEY_PATH##*/}"
+  if [[ "$KEY_FILENAME" =~ ^AuthKey_([A-Z0-9]{10})\.p8$ ]]; then
+    [[ "${BASH_REMATCH[1]}" == "$ASC_KEY_ID" ]] \
+      || fail "ASC_KEY_ID does not match the downloaded AuthKey filename; use the Key ID associated with this .p8 file"
+  fi
+fi
+
+if [[ $UPLOAD -eq 1 && $DISTRIBUTE -eq 1 ]]; then
+  command -v python3 >/dev/null || fail "python3 is required for TestFlight distribution"
+  command -v openssl >/dev/null || fail "openssl is required for API authentication"
+  export ASC_KEY_ID ASC_ISSUER_ID ASC_KEY_PATH
+  export ASC_BETA_GROUP_ID="${ASC_BETA_GROUP_ID:-}" ASC_BETA_GROUP_NAME="${ASC_BETA_GROUP_NAME:-}"
+  export ASC_PROCESSING_TIMEOUT="${ASC_PROCESSING_TIMEOUT:-1800}"
+  python3 "$REPO_ROOT/scripts/testflight.py" preflight
+fi
+if [[ -n "$DISTRIBUTE_BUILD" ]]; then
+  python3 "$REPO_ROOT/scripts/testflight.py" distribute --version "$MARKETING_VERSION" --build "$DISTRIBUTE_BUILD"
+  exit 0
 fi
 
 echo "version      $MARKETING_VERSION"
 echo "build        $BUILD_NUMBER"
 echo "commit       $COMMIT"
 echo "source       $SOURCE_HASH"
+echo "auth         $ASC_AUTH_MODE"
 echo "upload       $([[ $UPLOAD -eq 1 ]] && echo yes || echo 'no (--no-upload)')"
 
 # ------------------------------------------------------------------ archive
@@ -163,7 +218,7 @@ EXPORT_ARGS=(
   -exportPath "$EXPORT_DIR"
   -allowProvisioningUpdates
 )
-if [[ $UPLOAD -eq 1 ]]; then
+if [[ $UPLOAD -eq 1 && "$ASC_AUTH_MODE" == api-key ]]; then
   EXPORT_ARGS+=(
     -authenticationKeyPath "$ASC_KEY_PATH"
     -authenticationKeyID "$ASC_KEY_ID"
@@ -185,7 +240,12 @@ fi
 if [[ $UPLOAD -eq 1 ]]; then
   step "Uploaded"
   echo "$MARKETING_VERSION ($BUILD_NUMBER) — commit $COMMIT, source $SOURCE_HASH"
-  echo "Processing takes a few minutes; watch App Store Connect → TestFlight."
+  if [[ $DISTRIBUTE -eq 1 ]]; then
+    step "Assigning build to external TestFlight group"
+    python3 "$REPO_ROOT/scripts/testflight.py" distribute --version "$MARKETING_VERSION" --build "$BUILD_NUMBER"
+  else
+    echo "Processing takes a few minutes; watch App Store Connect → TestFlight."
+  fi
 else
   shopt -s nullglob
   IPA_FILES=("$EXPORT_DIR"/*.ipa)
