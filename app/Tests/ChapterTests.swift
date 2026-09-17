@@ -1,3 +1,4 @@
+import FoundationModels
 import SwiftData
 import XCTest
 @testable import ListenArc
@@ -9,6 +10,7 @@ actor ScriptedChapterGenerator: ChapterGenerating {
         case topic
         case none
         case fault(ChapterGenerationFault)
+        case modelError(any Error)
     }
 
     enum TextReply: Sendable {
@@ -17,6 +19,7 @@ actor ScriptedChapterGenerator: ChapterGenerating {
         case enumerated
         case refused
         case fault(ChapterGenerationFault)
+        case modelError(any Error)
     }
 
     private let delay: Duration
@@ -42,6 +45,7 @@ actor ScriptedChapterGenerator: ChapterGenerating {
         case .topic: return [.init(line: start, title: "Topic at line \(start)")]
         case .none: return []
         case .fault(let fault): throw fault
+        case .modelError(let error): throw FoundationModelsChapterGenerator.normalizedError(error)
         }
     }
 
@@ -52,6 +56,7 @@ actor ScriptedChapterGenerator: ChapterGenerating {
         case .enumerated: return (start..<start + 6).map { "L\($0) | Line \($0)" }.joined(separator: "\n")
         case .refused: return "I can't help with that."
         case .fault(let fault): throw fault
+        case .modelError(let error): throw FoundationModelsChapterGenerator.normalizedError(error)
         }
     }
 
@@ -179,6 +184,91 @@ final class ChapterTests: XCTestCase {
         XCTAssertEqual(refused, .filtered)
         XCTAssertNil(ChapterLineParser.restrained([.init(line: 10, title: "A"),
                                                    .init(line: 12, title: "B")]))
+    }
+
+    @available(iOS 27.0, *)
+    func testIOS27RefusalRecoversAndContinuesPreparation() async throws {
+        let refusal = LanguageModelError.refusal(.init(
+            explanation: "Refused", debugDescription: "Diagnostic regression"))
+        let generator = ScriptedChapterGenerator(
+            reply: { $0 == 16 ? .modelError(refusal) : .topic },
+            textReply: { _ in .topic })
+        let (pipeline, episode, _) = try makeFixture(generator)
+
+        pipeline.requestChapters(episode)
+        await pipeline.chapterWork.waitUntilIdle()
+
+        XCTAssertEqual(episode.chapterOutcomeValue, .complete)
+        XCTAssertEqual(episode.chapters.map(\.start).sorted(), [0, 480, 960])
+        XCTAssertEqual(episode.chapterLedger?.stats.recovered, 1)
+        XCTAssertEqual(ChapterPreparation.state(for: episode).phase, .done)
+    }
+
+    @available(iOS 27.0, *)
+    func testIOS27RefusedFallbackSkipsOnlyThatChunk() async throws {
+        let refusal = LanguageModelError.refusal(.init(
+            explanation: "Refused", debugDescription: "Diagnostic regression"))
+        let generator = ScriptedChapterGenerator(
+            reply: { $0 == 16 ? .modelError(refusal) : .topic },
+            textReply: { _ in .modelError(refusal) })
+        let (pipeline, episode, _) = try makeFixture(generator)
+
+        pipeline.requestChapters(episode)
+        await pipeline.chapterWork.waitUntilIdle()
+
+        XCTAssertEqual(episode.chapterOutcomeValue, .complete)
+        XCTAssertEqual(episode.chapters.map(\.start).sorted(), [0, 960])
+        XCTAssertEqual(episode.chapterLedger?.nextChunk, 3)
+        XCTAssertEqual(episode.chapterLedger?.stats.filtered, 1)
+    }
+
+    @available(iOS 27.0, *)
+    func testModelErrorNormalizationPreservesRetryAndCancellationSemantics() {
+        let cases: [(any Error, ChapterGenerationFault)] = [
+            (LanguageModelError.guardrailViolation(.init(debugDescription: "filtered")), .filtered),
+            (LanguageModelError.contextSizeExceeded(.init(
+                contextSize: 4096, tokenCount: 5000, debugDescription: "overflow")), .contextOverflow),
+            (LanguageModelError.rateLimited(.init(resetDate: nil, debugDescription: "limited")),
+             .retryLater("rate_limited")),
+            (LanguageModelError.timeout(.init(debugDescription: "timeout")), .retryLater("timeout")),
+            (LanguageModelError.unsupportedGenerationGuide(.init(
+                schemaName: nil, debugDescription: "guide")), .malformed),
+            (SystemLanguageModel.Error.assetsUnavailable(.init(debugDescription: "assets")),
+             .unavailable("Apple Intelligence assets are unavailable. Chapters will retry.")),
+            (LanguageModelSession.Error.concurrentRequests, .retryLater("concurrent_requests")),
+            (LanguageModelSession.GenerationError.guardrailViolation(.init(debugDescription: "legacy")),
+             .filtered),
+            (LanguageModelSession.GenerationError.rateLimited(.init(debugDescription: "legacy")),
+             .retryLater("rate_limited"))
+        ]
+        for (error, expected) in cases {
+            XCTAssertEqual(FoundationModelsChapterGenerator.normalizedError(error)
+                           as? ChapterGenerationFault, expected)
+        }
+        XCTAssertTrue(FoundationModelsChapterGenerator.normalizedError(CancellationError())
+                      is CancellationError)
+        let unknown = NSError(domain: "test", code: 123)
+        XCTAssertEqual(FoundationModelsChapterGenerator.normalizedError(unknown) as NSError, unknown)
+    }
+
+    func testExhaustedVersion2RunIsAutomaticallyReadmitted() async throws {
+        let (pipeline, episode, _) = try makeFixture(ScriptedChapterGenerator())
+        episode.chapterAttemptRevision = "g2:transcript-1"
+        episode.chapterOutcome = ChapterOutcome.retryLater.rawValue
+        episode.chapterFailureCount = 3
+        episode.chapterRetryAfter = .distantFuture
+        episode.chapterLedgerJSON = ChapterLedger(
+            origin: .generated, generatorVersion: 2, inputKey: "transcript-1",
+            chunkCount: 3, nextChunk: 1, candidates: [],
+            stats: ChapterRunStats(produced: 1)).encoded()
+
+        XCTAssertEqual(ChapterPlanner.work(for: episode), .generate)
+        pipeline.requestChapters(episode)
+        await pipeline.chapterWork.waitUntilIdle()
+
+        XCTAssertEqual(episode.chapterOutcomeValue, .complete)
+        XCTAssertEqual(episode.chapterLedger?.generatorVersion, ChapterService.generatorVersion)
+        XCTAssertEqual(episode.chapters.count, 3)
     }
 
     func testAChunkThatTripsTheGuardrailStillYieldsChapters() async throws {

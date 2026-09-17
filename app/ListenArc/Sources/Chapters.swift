@@ -11,7 +11,8 @@ enum ChapterService {
     /// Bumped whenever generation changes enough that earlier results should be
     /// replaced. Version 1 failed a whole episode on one guardrail hit and
     /// could save a lone "Introduction".
-    static let generatorVersion = 2
+    /// Version 3 re-admits runs stopped by unmapped iOS 27 model errors.
+    static let generatorVersion = 3
 
     /// Calibrated against the 4,096-token context in benchmarks/ASSESSMENT.md §5.
     static let chunker = ChapterChunker(bodyCharBudget: 3_500, overlapChars: 1_200)
@@ -230,8 +231,8 @@ struct FoundationModelsChapterGenerator: ChapterGenerating {
                 let title = ChapterLineParser.cleanTitle(topic.title)
                 return title.isEmpty ? nil : .init(line: topic.startLine, title: title)
             }
-        } catch let error as LanguageModelSession.GenerationError {
-            throw Self.fault(for: error)
+        } catch {
+            throw Self.normalizedError(error)
         }
     }
 
@@ -247,9 +248,57 @@ struct FoundationModelsChapterGenerator: ChapterGenerating {
             return try await session.respond(
                 to: prompt,
                 options: GenerationOptions(samplingMode: .greedy, maximumResponseTokens: 200)).content
-        } catch let error as LanguageModelSession.GenerationError {
-            throw Self.fault(for: error)
+        } catch {
+            throw Self.normalizedError(error)
         }
+    }
+
+    /// iOS 27 split GenerationError into model, session, and system errors.
+    /// Normalize both APIs at the boundary so recovery and background holds
+    /// keep the same behavior. Preserve cancellation and unrelated errors.
+    static func normalizedError(_ error: any Error) -> any Error {
+        if #available(iOS 27.0, *) {
+            if let error = error as? LanguageModelError {
+                switch error {
+                case .guardrailViolation, .refusal:
+                    return ChapterGenerationFault.filtered
+                case .contextSizeExceeded:
+                    return ChapterGenerationFault.contextOverflow
+                case .unsupportedCapability, .unsupportedTranscriptContent,
+                     .unsupportedGenerationGuide, .unsupportedLanguageOrLocale:
+                    return ChapterGenerationFault.malformed
+                case .rateLimited:
+                    return ChapterGenerationFault.retryLater("rate_limited")
+                case .timeout:
+                    return ChapterGenerationFault.retryLater("timeout")
+                @unknown default:
+                    return ChapterGenerationFault.retryLater("unknown")
+                }
+            }
+            if let error = error as? SystemLanguageModel.Error {
+                switch error {
+                case .assetsUnavailable:
+                    return ChapterGenerationFault.unavailable(
+                        "Apple Intelligence assets are unavailable. Chapters will retry.")
+                @unknown default:
+                    return ChapterGenerationFault.retryLater("unknown")
+                }
+            }
+            if let error = error as? LanguageModelSession.Error {
+                switch error {
+                case .concurrentRequests:
+                    return ChapterGenerationFault.retryLater("concurrent_requests")
+                case .transcriptMutationWhileResponding:
+                    return ChapterGenerationFault.retryLater("transcript_mutation")
+                @unknown default:
+                    return ChapterGenerationFault.retryLater("unknown")
+                }
+            }
+        }
+        if let error = error as? LanguageModelSession.GenerationError {
+            return fault(for: error)
+        }
+        return error
     }
 
     static func fault(for error: LanguageModelSession.GenerationError) -> ChapterGenerationFault {
