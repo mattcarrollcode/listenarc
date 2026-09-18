@@ -4,28 +4,6 @@ import XCTest
 @testable import ListenArc
 
 final class AdEngineTests: XCTestCase {
-    func testBundledBoundaryBetaHasSeparateExperimentalPolicyAndWeights() throws {
-        let bundle = Bundle.main
-        let configURL = try XCTUnwrap(bundle.url(forResource: "admodel-beta-config", withExtension: "json"))
-        let config = try JSONDecoder().decode(AdModelConfig.self, from: Data(contentsOf: configURL))
-        let policy = try AdEnginePolicy.load(from: XCTUnwrap(bundle.url(forResource: "admodel-beta-policy", withExtension: "json")))
-        XCTAssertEqual(config.schemaVersion, 5)
-        XCTAssertTrue(config.experimental)
-        XCTAssertFalse(config.gatePassed)
-        XCTAssertEqual(policy.policyVersion, config.modelVersion)
-        XCTAssertEqual(policy.decode.mode, .span)
-        XCTAssertEqual(policy.decode.enterThreshold, 0.8)
-        XCTAssertEqual(policy.decode.stayThreshold, 0.35)
-        XCTAssertFalse(policy.passthrough)
-        XCTAssertNotNil(bundle.url(forResource: "AdClassifierBeta", withExtension: "mlmodelc"))
-        XCTAssertNotNil(bundle.url(forResource: "AdEpisodeBeta", withExtension: "mlmodelc"))
-        XCTAssertNotNil(bundle.url(forResource: "AdClassifier", withExtension: "mlmodelc"))
-        XCTAssertNotNil(config.startCalibration)
-        XCTAssertNotNil(config.endCalibration)
-        XCTAssertNil(config.verifierModelSHA256)
-        try policy.validate()
-    }
-
     func testPreparationPassesCalibratedBoundaryScoresToSharedDecoder() async {
         let lines = [line(0, 5, "Ordinary conversation"), line(5, 10, "Another sentence"),
                      line(10, 15, "More conversation")]

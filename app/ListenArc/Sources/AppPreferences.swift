@@ -17,13 +17,6 @@ enum AdModelSettings {
         set { skipModelBlocksStore.value = newValue }
     }
 
-    static let refineBoundariesKey = "adRefineBoundariesBeta"
-    private static let refineBoundariesStore = LockedPreference<Bool>(boolKey: refineBoundariesKey)
-    static var refineBoundaries: Bool {
-        get { refineBoundariesStore.value }
-        set { refineBoundariesStore.value = newValue }
-    }
-
     static let usesNeuralEngineKey = "adModelUsesNeuralEngine"
     private static let usesNeuralEngineStore = LockedPreference<Bool>(
         boolKey: usesNeuralEngineKey)
@@ -132,14 +125,6 @@ final class AppModel {
         }
     }
 
-    var refineAdBoundaries: Bool {
-        didSet {
-            Diagnostics.emit("settings.changed", fields: ["setting": "adRefineBoundariesBeta",
-                "old": "\(oldValue)", "new": "\(refineAdBoundaries)"])
-            AdModelSettings.refineBoundaries = refineAdBoundaries
-        }
-    }
-
     var adModelUsesNeuralEngine: Bool {
         didSet {
             Diagnostics.emit("settings.changed", fields: ["setting": "adModelUsesNeuralEngine", "old": "\(oldValue)", "new": "\(adModelUsesNeuralEngine)"])
@@ -185,7 +170,6 @@ final class AppModel {
         autoPrepareQueuedEpisodes = defaults.bool(
             forKey: AppDefaults.autoPrepareQueuedEpisodesKey)
         skipModelBlocks = AdModelSettings.skipModelBlocks
-        refineAdBoundaries = AdModelSettings.refineBoundaries
         adModelUsesNeuralEngine = AdModelSettings.usesNeuralEngine
         playedRetention = PlayedRetention.current
         prepareOnlyWhileCharging = defaults.bool(
