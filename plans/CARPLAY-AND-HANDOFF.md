@@ -44,9 +44,16 @@ Physical acceptance checks after release:
 
 ## Release prerequisite
 
-The iPhone target declares `com.apple.developer.carplay-audio`. Apple must enable
-this managed entitlement for `app.listenarc`, and development/distribution
-profiles must include it. Do not remove the entitlement to work around signing:
-that would ship without functional CarPlay. Run `scripts/release.sh` after the
-account capability and profiles are ready. Real WatchConnectivity delivery and
-vehicle behavior still require device acceptance testing.
+CarPlay implementation ships dormant: the iPhone target omits both
+`com.apple.developer.carplay-audio` and the CarPlay scene registration while
+Apple reviews the request. Watch handoff remains enabled.
+
+After approval, restore the entitlement in `app/project.yml` and register
+`CPTemplateApplicationSceneSessionRoleApplication` with scene class
+`CPTemplateApplicationScene`, configuration name `CarPlay`, and delegate
+`$(PRODUCT_MODULE_NAME).CarPlaySceneDelegate`. Update the scene registration test,
+regenerate the project, and ensure development/distribution profiles include the
+capability before running `scripts/release.sh`.
+
+Real WatchConnectivity delivery and vehicle behavior still require device
+acceptance testing.

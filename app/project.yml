@@ -63,7 +63,7 @@ targets:
       properties:
         com.apple.security.application-groups:
           - group.app.listenarc
-        com.apple.developer.carplay-audio: true
+        # Enable com.apple.developer.carplay-audio after Apple approves the capability.
     info:
       path: ListenArc/Info.plist
       properties:
@@ -91,13 +91,7 @@ targets:
         CFBundleURLTypes:
           - CFBundleURLName: app.listenarc
             CFBundleURLSchemes: [listenarc]
-        UIApplicationSceneManifest:
-          UIApplicationSupportsMultipleScenes: true
-          UISceneConfigurations:
-            CPTemplateApplicationSceneSessionRoleApplication:
-              - UISceneClassName: CPTemplateApplicationScene
-                UISceneConfigurationName: CarPlay
-                UISceneDelegateClassName: $(PRODUCT_MODULE_NAME).CarPlaySceneDelegate
+        # CarPlay scene registration is disabled pending entitlement approval.
         UIBackgroundModes: [audio, fetch, processing]
         # Required whenever UIBackgroundModes contains `processing` or `fetch`;
         # App Store Connect rejects the upload without it (error 90771).

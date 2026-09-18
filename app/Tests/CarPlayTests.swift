@@ -12,8 +12,7 @@ final class CarPlayTests: XCTestCase {
         let manifest = Bundle.main.infoDictionary?["UIApplicationSceneManifest"] as? [String: Any]
         let configurations = manifest?["UISceneConfigurations"] as? [String: Any]
         let car = configurations?["CPTemplateApplicationSceneSessionRoleApplication"] as? [[String: Any]]
-        XCTAssertEqual(car?.first?["UISceneClassName"] as? String, "CPTemplateApplicationScene")
-        XCTAssertTrue((car?.first?["UISceneDelegateClassName"] as? String)?.hasSuffix(".CarPlaySceneDelegate") == true)
+        XCTAssertNil(car, "CarPlay must remain unregistered until Apple approves the entitlement")
     }
 
     func testCarPlayUsesPersistentQueueOrderAndFollowedShowsWithoutPhoneView() throws {
