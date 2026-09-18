@@ -69,6 +69,13 @@ final class PlayerService: NSObject {
     private var skipToastTask: Task<Void, Never>?
     private var sleepTask: Task<Void, Never>?
     private var isAdvancing = false
+    var beforePlay: ((String, @escaping @MainActor () -> Void) -> Void)?
+    var didCheckpoint: ((Episode) -> Void)? {
+        didSet { positionPersistence.didCheckpoint = didCheckpoint }
+    }
+    private var handoffRequest: UUID?
+    private var ownsPosition = false
+
 
     /// Feed duration is provisional. This value exists only after AVFoundation
     /// measures the selected asset and is the sole clamping/timestamp authority.
@@ -157,6 +164,8 @@ final class PlayerService: NSObject {
     /// first ad with the skip toast up, for screenshots (`-debugScreen player`).
     func previewForScreenshot(_ episode: Episode) {
         current = episode
+        ownsPosition = false
+        handoffRequest = nil
         duration = Self.validDuration(episode.duration)
         refreshSegments()
         refreshChapters()
@@ -188,6 +197,8 @@ final class PlayerService: NSObject {
         positionPersistence.resetInterval()
 
         current = episode
+        ownsPosition = false
+        handoffRequest = nil
         duration = Self.validDuration(episode.duration)
         time = PlaybackPositionPolicy.resumePosition(
             savedPosition: episode.playPosition,
@@ -205,6 +216,7 @@ final class PlayerService: NSObject {
     }
 
     func stop() {
+        handoffRequest = nil
         persistPosition(force: true)
         _ = eventGate.advance()
         transport.stop()
@@ -224,17 +236,43 @@ final class PlayerService: NSObject {
     }
 
     func play() {
-        Diagnostics.emit("user.play", episode: current?.episodeID)
-        guard current != nil else { return }
-        refreshSegments()
-        let safeRate = Self.validRate(rate)
-        if safeRate != rate { rate = safeRate }
-        transportState.requestPlay()
-        transport.play(rate: safeRate)
+        guard let episode = current else { return }
+        if playbackRequested { return }
+        let request = UUID()
+        handoffRequest = request
+        let start: @MainActor () -> Void = { [weak self] in
+            guard let self, self.handoffRequest == request, self.current?.episodeID == episode.episodeID else { return }
+            self.handoffRequest = nil
+            self.ownsPosition = true
+            if episode.isPlayed {
+                episode.isPlayed = false
+                episode.playedAt = nil
+                self.time = 0
+                self.transport.seek(to: 0)
+            }
+            self.refreshSegments()
+            let safeRate = Self.validRate(self.rate)
+            if safeRate != self.rate { self.rate = safeRate }
+            self.transportState.requestPlay()
+            self.persistPosition(force: true)
+            self.transport.play(rate: safeRate)
+            self.publishNowPlaying()
+        }
+        if let beforePlay { beforePlay(episode.episodeID, start) } else { start() }
+    }
+
+    /// Updating paused transport must not emit a new local revision or start audio.
+    func applyRemotePlayback(_ update: PlaybackHandoff) {
+        guard current?.episodeID == update.episodeID, !playbackRequested, !isPlaying else { return }
+        ownsPosition = false
+        time = PlaybackPositionPolicy.validTime(update.position, measuredDuration: assetDuration)
+        transport.seek(to: time)
+        skipSuppressedUntil = time + 1
         publishNowPlaying()
     }
 
     func pause() {
+        handoffRequest = nil
         Diagnostics.emit("user.pause", episode: current?.episodeID)
         transport.pause()
         transportState.requestPause()
@@ -242,13 +280,16 @@ final class PlayerService: NSObject {
         publishNowPlaying()
     }
 
-    func toggle() { playbackRequested ? pause() : play() }
+    func toggle() { (playbackRequested || handoffRequest != nil) ? pause() : play() }
 
     /// Seeking never changes playback intent. This is especially important for
     /// lock-screen scrubbing while paused: AVPlayer must remain paused.
     func seek(to seconds: Double, suppressSkippingUntil suppressionBoundary: Double? = nil) {
         Diagnostics.emit("playback.seek", episode: current?.episodeID, fields: ["seconds": "\(seconds)"])
         guard current != nil, seconds.isFinite else { return }
+        ownsPosition = true
+        current?.isPlayed = false
+        current?.playedAt = nil
         let clamped = PlaybackPositionPolicy.validTime(
             max(0, seconds), measuredDuration: assetDuration)
         skipSuppressedUntil = suppressionBoundary ?? (clamped + 1)
@@ -363,7 +404,7 @@ final class PlayerService: NSObject {
     }
 
     private func tick(_ seconds: Double) {
-        guard seconds.isFinite else { return }
+        guard seconds.isFinite, playbackRequested || isPlaying else { return }
         let safeTime = PlaybackPositionPolicy.validTime(
             seconds, measuredDuration: assetDuration)
         time = safeTime
@@ -460,7 +501,7 @@ final class PlayerService: NSObject {
     }
 
     private func persistPosition(force: Bool = false) {
-        guard let episode = current else { return }
+        guard let episode = current, ownsPosition else { return }
         positionPersistence.checkpoint(
             episode: episode,
             position: time,

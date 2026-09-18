@@ -57,6 +57,7 @@ final class WatchSync: NSObject {
     @ObservationIgnored private var sent: [String: SentCopy]
     @ObservationIgnored private var contextProvider: () -> ModelContext? = { nil }
     @ObservationIgnored private var pipelineProvider: () -> Pipeline? = { nil }
+    @ObservationIgnored private weak var player: PlayerService?
     @ObservationIgnored private var isPlayingOnPhone: (String) -> Bool = { _ in false }
 
     override init() {
@@ -74,10 +75,16 @@ final class WatchSync: NSObject {
 
     func configure(context: @escaping () -> ModelContext?,
                    pipeline: @escaping () -> Pipeline?,
-                   isPlaying: @escaping (String) -> Bool) {
+                   isPlaying: @escaping (String) -> Bool, player: PlayerService? = nil) {
         contextProvider = context
         pipelineProvider = pipeline
         isPlayingOnPhone = isPlaying
+        self.player = player
+        player?.didCheckpoint = { [weak self] episode in self?.reportPlayback(episode) }
+        player?.beforePlay = { [weak self] id, completion in
+            guard let self else { completion(); return }
+            self.requestHandoff(id, completion: completion)
+        }
         guard WCSession.isSupported() else { return }
         WCSession.default.delegate = self
         WCSession.default.activate()
@@ -295,7 +302,9 @@ final class WatchSync: NSObject {
             played: episode.isPlayed,
             managed: managed,
             fileName: WatchEpisode.fileName(for: episode.episodeID, extension: url.pathExtension),
-            artworkData: artworkData)
+            artworkData: artworkData,
+            assetIdentity: episode.currentAssetIdentity,
+            playback: PlaybackHandoffStore.shared.values[episode.episodeID])
         failed.remove(episode.episodeID)
         session.transferFile(url, metadata: payload.metadata())
         if artworkData != nil { artworkSent.insert(episode.episodeID) }
@@ -361,29 +370,54 @@ final class WatchSync: NSObject {
         }
     }
 
-    /// Position and played state from the watch. An episode playing on this
-    /// iPhone right now keeps its own position.
-    fileprivate func applyPlayback(_ updates: [(id: String, position: Double, played: Bool)]) {
+    func reportPlayback(_ episode: Episode) {
+        guard PlaybackHandoffStore.shared.record(id: episode.episodeID, position: episode.playPosition,
+            played: episode.isPlayed, asset: episode.currentAssetIdentity) != nil else { return }
+        publishPlayback()
+    }
+
+    func publishPlayback() {
+        guard let session else { return }
+        let message = PlaybackHandoffStore.shared.message
+        var context = session.applicationContext
+        context.merge(message) { _, new in new }
+        do { try session.updateApplicationContext(context) }
+        catch { Diagnostics.emit("watch.playback_context", outcome: "failed", error: error) }
+        if session.isReachable { session.sendMessage(message, replyHandler: nil, errorHandler: nil) }
+    }
+
+    func requestHandoff(_ id: String, completion: @escaping @MainActor () -> Void) {
+        guard let session, session.isReachable else { completion(); return }
+        let request = PlaybackHandoffRequest(completion)
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(1.5))
+            request.finish()
+        }
+        session.sendMessage([PlaybackHandoff.requestKey: id], replyHandler: { reply in
+            let updates = PlaybackHandoff.decode(reply)
+            Task { @MainActor in self.applyPlayback(updates); request.finish() }
+        }, errorHandler: { _ in Task { @MainActor in request.finish() } })
+    }
+
+    /// Versioned updates can move backwards intentionally, but delayed old
+    /// messages cannot resurrect a completed episode or overwrite active audio.
+    func applyPlayback(_ updates: [PlaybackHandoff]) {
         guard let context = contextProvider() else { return }
-        var changed = 0
-        for update in updates where !isPlayingOnPhone(update.id) {
-            guard let episode = storedEpisode(update.id, in: context) else { continue }
-            if update.played {
-                if !episode.isPlayed {
-                    episode.isPlayed = true
-                    episode.playedAt = .now
-                    changed += 1
-                }
-            } else if update.position.isFinite, update.position >= 0,
-                      abs(update.position - episode.playPosition) > 1 {
-                episode.playPosition = update.position
-                changed += 1
+        for update in updates.sorted(by: { $0.updatedAt < $1.updatedAt }) {
+            guard let episode = storedEpisode(update.episodeID, in: context),
+                  PlaybackHandoffStore.shared.canAccept(update, asset: episode.currentAssetIdentity,
+                    activelyPlaying: isPlayingOnPhone(update.episodeID)) else { continue }
+            let previous = (episode.playPosition, episode.isPlayed, episode.playedAt)
+            episode.playPosition = update.position
+            episode.isPlayed = update.played
+            episode.playedAt = update.played ? Date(timeIntervalSince1970: update.updatedAt) : nil
+            if Persistence.save(context, operation: "Apply Apple Watch playback", pipeline: pipelineProvider()) {
+                PlaybackHandoffStore.shared.accept(update, asset: episode.currentAssetIdentity, activelyPlaying: false)
+                player?.applyRemotePlayback(update)
+            } else {
+                (episode.playPosition, episode.isPlayed, episode.playedAt) = previous
             }
         }
-        guard changed > 0 else { return }
-        Persistence.save(context, operation: "Apply Apple Watch playback",
-                         pipeline: pipelineProvider())
-        Diagnostics.emit("watch.playback", fields: ["episodes": "\(changed)"])
     }
 
     /// A watch counts once it is paired and has the app. The event says which
@@ -392,7 +426,11 @@ final class WatchSync: NSObject {
         Diagnostics.emit("watch.availability", fields: [
             "activated": "\(activated)", "paired": "\(paired)", "installed": "\(installed)"])
         isAvailable = activated && paired && installed
-        if isAvailable { sync() }
+        if isAvailable {
+            applyPlayback(PlaybackHandoff.decode(WCSession.default.receivedApplicationContext))
+            sync()
+            publishPlayback()
+        }
     }
 
     private func persist() {
@@ -446,9 +484,13 @@ extension WatchSync: WCSessionDelegate {
 
     nonisolated func session(_ session: WCSession,
                              didReceiveApplicationContext applicationContext: [String: Any]) {
-        let ids = Set(applicationContext[WatchMessage.libraryKey] as? [String] ?? [])
+        let ids = applicationContext[WatchMessage.libraryKey] as? [String]
         let managed = Set(applicationContext[WatchMessage.managedKey] as? [String] ?? [])
-        Task { @MainActor in self.receiveLibrary(ids, managed: managed) }
+        let updates = PlaybackHandoff.decode(applicationContext)
+        Task { @MainActor in
+            self.applyPlayback(updates)
+            if let ids { self.receiveLibrary(Set(ids), managed: managed) }
+        }
     }
 
     nonisolated func session(_ session: WCSession,
@@ -456,14 +498,24 @@ extension WatchSync: WCSessionDelegate {
         if let deleted = userInfo[WatchMessage.deletedKey] as? [String] {
             Task { @MainActor in self.deletedOnWatch(Set(deleted)) }
         }
-        guard let values = userInfo[WatchMessage.playbackKey] as? [String: [String: Any]] else {
-            return
-        }
-        let updates = values.map { id, value in
-            (id: id, position: value["position"] as? Double ?? 0,
-             played: value["played"] as? Bool ?? false)
-        }
+        let updates = PlaybackHandoff.decode(userInfo)
         Task { @MainActor in self.applyPlayback(updates) }
+    }
+
+    nonisolated func session(_ session: WCSession, didReceiveMessage message: [String: Any]) {
+        let updates = PlaybackHandoff.decode(message)
+        Task { @MainActor in self.applyPlayback(updates) }
+    }
+
+    nonisolated func session(_ session: WCSession, didReceiveMessage message: [String: Any],
+                            replyHandler: @escaping ([String: Any]) -> Void) {
+        let id = message[PlaybackHandoff.requestKey] as? String
+        let reply = PlaybackHandoffReply(replyHandler)
+        Task { @MainActor in
+            if let id, self.player?.current?.episodeID == id { self.player?.pause() }
+            let values = id.flatMap { PlaybackHandoffStore.shared.values[$0] }.map { [$0] } ?? []
+            reply.send([PlaybackHandoff.contextKey: (try? JSONEncoder().encode(values)) ?? Data()])
+        }
     }
 
     nonisolated func session(_ session: WCSession, didFinish fileTransfer: WCSessionFileTransfer,

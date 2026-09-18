@@ -8,6 +8,7 @@ import SwiftData
 final class PlaybackPositionPersistence {
     private var modelContext: ModelContext?
     private var lastWrite = Date.distantPast
+    var didCheckpoint: ((Episode) -> Void)?
 
     func attach(modelContext: ModelContext) {
         self.modelContext = modelContext
@@ -36,9 +37,10 @@ final class PlaybackPositionPersistence {
         lastWrite = now
         if let modelContext {
             let saved = Persistence.save(modelContext, operation: "Checkpoint playback position")
+            if saved { didCheckpoint?(episode) } else { lastWrite = .distantPast }
             Diagnostics.emit("playback.checkpoint", outcome: saved ? "succeeded" : "failed", episode: episode.episodeID,
                              fields: ["position_seconds": "\(position)", "duration": "\(bestKnownDuration)"])
-        }
+        } else { didCheckpoint?(episode) }
     }
 
     func finish(episode: Episode, measuredDuration: Double?, now: Date = .now) {
@@ -50,8 +52,8 @@ final class PlaybackPositionPersistence {
         episode.addedToQueueAt = nil
         lastWrite = now
         if let modelContext {
-            Persistence.save(modelContext, operation: "Finish episode playback")
-        }
+            if Persistence.save(modelContext, operation: "Finish episode playback") { didCheckpoint?(episode) }
+        } else { didCheckpoint?(episode) }
     }
 }
 

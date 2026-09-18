@@ -26,7 +26,11 @@ final class WatchSession: NSObject, WCSessionDelegate, @unchecked Sendable {
     func session(_ session: WCSession,
                  activationDidCompleteWith activationState: WCSessionActivationState,
                  error: Error?) {
-        Task { @MainActor in WatchLibrary.shared.publish() }
+        let updates = PlaybackHandoff.decode(session.receivedApplicationContext)
+        Task { @MainActor in
+            WatchLibrary.shared.applyPlayback(updates)
+            WatchLibrary.shared.publish()
+        }
     }
 
     /// The delivered file is deleted when this returns, so it moves first.
@@ -51,19 +55,61 @@ final class WatchSession: NSObject, WCSessionDelegate, @unchecked Sendable {
         }
     }
 
+    func session(_ session: WCSession, didReceiveApplicationContext context: [String: Any]) {
+        let updates = PlaybackHandoff.decode(context)
+        deliver { WatchLibrary.shared.applyPlayback(updates) }
+    }
+
+    func session(_ session: WCSession, didReceiveMessage message: [String: Any]) {
+        let updates = PlaybackHandoff.decode(message)
+        deliver { WatchLibrary.shared.applyPlayback(updates) }
+    }
+
+    func session(_ session: WCSession, didReceiveMessage message: [String: Any],
+                 replyHandler: @escaping ([String: Any]) -> Void) {
+        let id = message[PlaybackHandoff.requestKey] as? String
+        let reply = PlaybackHandoffReply(replyHandler)
+        deliver {
+            if let id, WatchPlayer.shared.current?.id == id { WatchPlayer.shared.pause() }
+            let values = id.flatMap { PlaybackHandoffStore.shared.values[$0] }.map { [$0] } ?? []
+            reply.send([PlaybackHandoff.contextKey: (try? JSONEncoder().encode(values)) ?? Data()])
+        }
+    }
+
+    @MainActor
+    func requestHandoff(_ id: String, completion: @escaping @MainActor () -> Void) {
+        let session = WCSession.default
+        guard session.activationState == .activated, session.isReachable else { completion(); return }
+        let request = PlaybackHandoffRequest(completion)
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(1.5))
+            request.finish()
+        }
+        session.sendMessage([PlaybackHandoff.requestKey: id], replyHandler: { reply in
+            let updates = PlaybackHandoff.decode(reply)
+            Task { @MainActor in WatchLibrary.shared.applyPlayback(updates); request.finish() }
+        }, errorHandler: { _ in Task { @MainActor in request.finish() } })
+    }
+
     @MainActor
     func publish(ids: [String], managed: [String]) {
         guard WCSession.isSupported(), WCSession.default.activationState == .activated else { return }
-        try? WCSession.default.updateApplicationContext([
+        var context = PlaybackHandoffStore.shared.message
+        context.merge([
             WatchMessage.libraryKey: ids, WatchMessage.managedKey: managed,
-            WatchMessage.publishedKey: Date.now.timeIntervalSince1970])
+            WatchMessage.publishedKey: Date.now.timeIntervalSince1970]) { _, new in new }
+        try? WCSession.default.updateApplicationContext(context)
     }
 
     @MainActor
     func reportPlayback(id: String, position: Double, played: Bool) {
-        guard WCSession.isSupported(), WCSession.default.activationState == .activated else { return }
-        WCSession.default.transferUserInfo(
-            [WatchMessage.playbackKey: [id: ["position": position, "played": played]]])
+        let asset = WatchLibrary.shared.episode(id)?.assetIdentity
+        guard PlaybackHandoffStore.shared.record(id: id, position: position, played: played, asset: asset) != nil else { return }
+        WatchLibrary.shared.publish()
+        let session = WCSession.default
+        if session.activationState == .activated, session.isReachable {
+            session.sendMessage(PlaybackHandoffStore.shared.message, replyHandler: nil, errorHandler: nil)
+        }
     }
 
     /// Episodes the person deleted here, so Up Next sync doesn't send them back.

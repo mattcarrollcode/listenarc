@@ -68,6 +68,41 @@ final class PlaybackPolicyTests: XCTestCase {
         return episode
     }
 
+    func testRemoteResumeMovesPausedTransportWithoutEchoOrAutoplay() {
+        let (player, transport, _) = makePlayer()
+        let item = episode("handoff", duration: 900, position: 40)
+        player.load(item, autoplay: false)
+        var checkpoints = 0
+        player.didCheckpoint = { _ in checkpoints += 1 }
+        let update = PlaybackHandoff(episodeID: item.episodeID, position: 260, played: false,
+            updatedAt: 100, deviceID: "watch")
+        item.playPosition = update.position
+        player.applyRemotePlayback(update)
+        XCTAssertEqual(player.time, 260)
+        XCTAssertEqual(transport.seeks.last, 260)
+        XCTAssertTrue(transport.playRates.isEmpty)
+        transport.emit(.position(generation: transport.loads.last!.generation, seconds: 40))
+        player.persistPositionNow()
+        XCTAssertEqual(item.playPosition, 260)
+        XCTAssertEqual(checkpoints, 0)
+        player.play()
+        XCTAssertEqual(player.time, 260)
+        XCTAssertEqual(transport.playRates.count, 1)
+        XCTAssertEqual(checkpoints, 1)
+    }
+
+    func testCancelledHandoffCannotStartPlaybackFromLateReply() {
+        let (player, transport, _) = makePlayer()
+        var completion: (() -> Void)?
+        player.beforePlay = { _, callback in completion = callback }
+        player.load(episode("handoff"))
+        XCTAssertTrue(transport.playRates.isEmpty)
+        player.pause()
+        completion?()
+        XCTAssertTrue(transport.playRates.isEmpty)
+        XCTAssertFalse(player.playbackRequested)
+    }
+
     private func makePlayer() -> (PlayerService, FakeTransport, FakePublisher) {
         let transport = FakeTransport()
         let publisher = FakePublisher()

@@ -34,6 +34,8 @@ struct WatchEpisode: Codable, Equatable, Identifiable, Sendable {
     /// Small artwork thumbnail travels with the audio and remains available offline.
     /// Optional so existing Watch libraries and older companion apps still decode.
     var artworkData: Data? = nil
+    var assetIdentity: String? = nil
+    var playback: PlaybackHandoff? = nil
 
     var adSeconds: Double { ads.reduce(0) { $0 + max(0, $1.end - $1.start) } }
 

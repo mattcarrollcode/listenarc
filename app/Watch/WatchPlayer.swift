@@ -43,6 +43,7 @@ final class WatchPlayer {
     @ObservationIgnored private var playbackObservation: NSKeyValueObservation?
     @ObservationIgnored private var audioObservers: [NSObjectProtocol] = []
     @ObservationIgnored private var playRequest: UUID?
+    @ObservationIgnored private var ownsPosition = false
 
     init() {
         skipsAds = UserDefaults.standard.object(forKey: Self.skipsAdsKey) as? Bool ?? true
@@ -60,6 +61,7 @@ final class WatchPlayer {
     func open(_ episode: WatchEpisode) {
         guard current?.id != episode.id else { return }
         stop()
+        ownsPosition = false
         UserDefaults.standard.set(episode.id, forKey: "watchLastEpisodeID")
         duration = episode.duration
         time = episode.position
@@ -136,6 +138,31 @@ final class WatchPlayer {
 
     /// watchOS selects an eligible long-form route and prompts when needed.
     func play() {
+        guard player != nil, !isPlaying else { return }
+        let request = UUID()
+        playRequest = request
+        isStarting = true
+        guard let id = current?.id else { return }
+        WatchSession.shared.requestHandoff(id) { [weak self] in
+            guard let self, self.playRequest == request else { return }
+            self.activatePlayback()
+        }
+    }
+
+    func applyRemotePlayback(_ update: PlaybackHandoff) {
+        guard current?.id == update.episodeID, !isPlaying else { return }
+        ownsPosition = false
+        current?.position = update.position
+        current?.played = update.played
+        time = duration > 0 ? min(update.position, duration) : update.position
+        player?.seek(to: CMTime(seconds: time, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
+        suppressedUntil = time + 1
+        publishNowPlaying()
+    }
+
+    private func activatePlayback() {
+        isStarting = false
+        playRequest = nil
         guard let player, player.currentItem?.status != .failed else { return }
         let session = AVAudioSession.sharedInstance()
         do {
@@ -163,6 +190,8 @@ final class WatchPlayer {
                     self.current?.played = false
                     self.seek(to: 0)
                 }
+                self.ownsPosition = true
+                self.savePosition(force: true)
                 audio.playImmediately(atRate: Float(self.playbackRate))
                 self.isStarting = audio.timeControlStatus != .playing
                 self.isPlaying = audio.timeControlStatus == .playing
@@ -251,12 +280,14 @@ final class WatchPlayer {
         guard let player else { return }
         let upper = duration > 0 ? duration : seconds
         guard seconds.isFinite else { return }
+        ownsPosition = true
         let target = min(max(0, seconds), upper)
         if target < duration { current?.played = false }
         suppressedUntil = boundary
         time = target
         player.seek(to: CMTime(seconds: target, preferredTimescale: 600),
                     toleranceBefore: .zero, toleranceAfter: .zero)
+        savePosition(force: true)
         publishNowPlaying()
     }
 
@@ -299,7 +330,7 @@ final class WatchPlayer {
     }
 
     private func tick(_ seconds: Double) {
-        guard seconds.isFinite else { return }
+        guard seconds.isFinite, isPlaying else { return }
         time = seconds
         if let measured = player?.currentItem?.duration.seconds, measured.isFinite, measured > 0 {
             duration = measured
@@ -337,16 +368,15 @@ final class WatchPlayer {
         publishNowPlaying()
     }
 
-    /// Locally every 15 seconds; to the iPhone on pause and every 5 minutes,
-    /// since each report is a queued transfer.
+    /// Coalesced progress every 15 seconds and immediately on pause or seek.
     private func savePosition(force: Bool) {
-        guard let current, !current.played else { return }
+        guard let current, !current.played, ownsPosition else { return }
         let now = Date.now
         if force || now.timeIntervalSince(lastSaved) > 15 {
             lastSaved = now
             WatchLibrary.shared.updatePlayback(current.id, position: time, played: false)
         }
-        if force || now.timeIntervalSince(lastReported) > 300 {
+        if force || now.timeIntervalSince(lastReported) > 15 {
             lastReported = now
             WatchSession.shared.reportPlayback(id: current.id, position: time, played: false)
         }

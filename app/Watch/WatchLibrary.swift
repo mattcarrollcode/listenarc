@@ -52,6 +52,13 @@ final class WatchLibrary {
             incoming.position = existing.position
             incoming.played = existing.played
         }
+        if let update = incoming.playback {
+            PlaybackHandoffStore.shared.accept(update, asset: incoming.assetIdentity, activelyPlaying: false)
+        }
+        if let update = PlaybackHandoffStore.shared.values[incoming.id], update.matches(asset: incoming.assetIdentity) {
+            incoming.position = update.position
+            incoming.played = update.played
+        }
         episodes.removeAll { $0.id == episode.id }
         episodes.append(incoming)
         episodes.sort { $0.published > $1.published }
@@ -104,6 +111,16 @@ final class WatchLibrary {
         save()
     }
 
+    func applyPlayback(_ updates: [PlaybackHandoff]) {
+        for update in updates {
+            let existing = episode(update.episodeID)
+            let active = WatchPlayer.shared.current?.id == update.episodeID && WatchPlayer.shared.isPlaying
+            guard PlaybackHandoffStore.shared.accept(update, asset: existing?.assetIdentity, activelyPlaying: active) else { continue }
+            updatePlayback(update.episodeID, position: update.position, played: update.played)
+            WatchPlayer.shared.applyRemotePlayback(update)
+        }
+    }
+
     var storageBytes: Int64 {
         episodes.reduce(0) { total, episode in
             let size = (try? fileURL(for: episode).resourceValues(forKeys: [.fileSizeKey]))?.fileSize
@@ -124,6 +141,15 @@ final class WatchLibrary {
             return
         }
         episodes = decoded.filter { $0.isValid && FileManager.default.fileExists(atPath: fileURL(for: $0).path) }
+        // Recover a received handoff even if the process stopped before the
+        // separate library index finished writing.
+        for index in episodes.indices {
+            if let update = PlaybackHandoffStore.shared.values[episodes[index].id],
+               update.matches(asset: episodes[index].assetIdentity) {
+                episodes[index].position = update.position
+                episodes[index].played = update.played
+            }
+        }
     }
 
     private func save() {
