@@ -7,18 +7,30 @@ import Foundation
 actor AdEpisodeAdapter: AdModelAdapter {
     nonisolated let version: String
     nonisolated let isCalibrated: Bool
+    nonisolated let hasVerifier: Bool
+    nonisolated let verifierThreshold: Double
+    private let verifier: CoreMLModelBox?
+    private let verifierCalibration: AdModelCalibration?
     private let encoder: CoreMLModelBox
     private let context: CoreMLModelBox
     private let tokenizer: WordPiece
     private let calibration: AdModelCalibration?
+    private let startCalibration: AdModelCalibration?
+    private let endCalibration: AdModelCalibration?
 
     init(encoder: CoreMLModelBox, context: CoreMLModelBox,
-         tokenizer: WordPiece, config: AdModelConfig) {
+         tokenizer: WordPiece, config: AdModelConfig, verifier: CoreMLModelBox? = nil) {
+        self.verifierThreshold = config.verifierThreshold ?? 0.8
+        self.verifier = verifier
+        self.verifierCalibration = config.verifierCalibration
+        self.hasVerifier = verifier != nil && config.verifierCalibration != nil
         self.encoder = encoder
         self.context = context
         self.tokenizer = tokenizer
         self.version = config.modelVersion
         self.calibration = config.calibration
+        self.startCalibration = config.schemaVersion == 5 ? config.startCalibration : nil
+        self.endCalibration = config.schemaVersion == 5 ? config.endCalibration : nil
         self.isCalibrated = config.calibration != nil
     }
 
@@ -29,7 +41,12 @@ actor AdEpisodeAdapter: AdModelAdapter {
 
     func lineProbabilities(for lines: [TranscriptSegment], episodeDuration: Double?,
                            progress: (@Sendable (Double) -> Void)?) async throws -> [Double] {
-        guard !lines.isEmpty else { progress?(1); return [] }
+        try await prediction(for: lines, episodeDuration: episodeDuration, progress: progress).probabilities
+    }
+
+    func prediction(for lines: [TranscriptSegment], episodeDuration: Double?,
+                    progress: (@Sendable (Double) -> Void)?) async throws -> AdModelPrediction {
+        guard !lines.isEmpty else { progress?(1); return .init(probabilities: []) }
         guard lines.allSatisfy({ $0.start.isFinite && $0.end.isFinite && $0.start >= 0 && $0.end >= $0.start }) else {
             throw AdModelDetectorError.invalidConfiguration
         }
@@ -78,9 +95,10 @@ actor AdEpisodeAdapter: AdModelAdapter {
             progress?(0.8 * Double(window + 1) / Double(max(1, starts.count)))
         }
         let timing = Self.timeFeatures(lines, duration: episodeDuration)
-        var scores = [Double](repeating: 0, count: lines.count)
+        var channels = [[Double]](repeating: [Double](repeating: 0, count: lines.count),
+                                  count: startCalibration == nil ? 1 : 3)
         if lines.count <= 2048 {
-            scores = try predictRows(pooled, timing: timing, count: lines.count)
+            channels = try predictRows(pooled, timing: timing, count: lines.count)
         } else {
             let summary = Self.summary(pooled, rows: lines.count, width: 768)
             let summaryTime = Self.summary(timing, rows: lines.count, width: 24)
@@ -92,41 +110,77 @@ actor AdEpisodeAdapter: AdModelAdapter {
                 let features = summaryTime + Array(timing[start * 24..<end * 24])
                 let block = try predictRows(embeddings, timing: features, count: 256 + end - start)
                 for row in start..<end {
-                    scores[row] += block[256 + row - start]; counts[row] += 1
+                    for channel in channels.indices { channels[channel][row] += block[channel][256 + row - start] }
+                    counts[row] += 1
                 }
                 progress?(0.8 + 0.19 * Double(end) / Double(lines.count))
                 if end == lines.count { break }
             }
-            for row in scores.indices { scores[row] /= counts[row] }
+            for channel in channels.indices {
+                for row in lines.indices { channels[channel][row] /= counts[row] }
+            }
         }
         // Empty rows have no semantic evidence, regardless of global position.
-        for row in scores.indices {
-            let logit = scores[row]
-            let probability = logit >= 0 ? 1 / (1 + exp(-logit)) : exp(logit) / (1 + exp(logit))
-            scores[row] = encoded[row].isEmpty ? 0 : (calibration?.calibratedProbability(for: probability) ?? probability)
+        let rawProbabilities = channels[0].enumerated().map { row, logit in
+            encoded[row].isEmpty ? 0 : (logit >= 0 ? 1 / (1 + exp(-logit)) : exp(logit) / (1 + exp(logit)))
+        }
+        let calibrations = [calibration, startCalibration, endCalibration]
+        for channel in channels.indices {
+            for row in lines.indices {
+                let logit = channels[channel][row]
+                let probability = logit >= 0 ? 1 / (1 + exp(-logit)) : exp(logit) / (1 + exp(logit))
+                channels[channel][row] = encoded[row].isEmpty ? 0
+                    : (calibrations[channel]?.calibratedProbability(for: probability) ?? probability)
+            }
         }
         Diagnostics.emit("model.episode_inference", outcome: "succeeded", fields: [
             "release": version, "row_count": "\(lines.count)", "window_count": "\(starts.count)",
             "duration_available": "\(episodeDuration.map { $0.isFinite && $0 > 0 } ?? false)", "elapsed_seconds": "\(Date().timeIntervalSince(started))"])
         progress?(1)
-        return scores
+        return .init(probabilities: channels[0], boundaries: .init(
+            starts: channels.count == 3 ? channels[1] : [], ends: channels.count == 3 ? channels[2] : []),
+            verificationContext: hasVerifier ? .init(release: version, rows: lines, embeddings: pooled,
+                rawProbabilities: rawProbabilities, width: 768) : nil)
     }
 
-    private func predictRows(_ embeddings: [Float], timing: [Float], count: Int) throws -> [Double] {
+    func verify(_ spans: [AdVerificationSpan], context: AdVerificationContext) async throws -> [Double] {
+        guard let verifier, let verifierCalibration, context.release == version else {
+            throw AdModelAdapterError.invalidVerificationContext
+        }
+        var probabilities = [Double]()
+        for span in spans {
+            try Task.checkCancellation()
+            let features = try context.features(for: span)
+            let input = try MLDictionaryFeatureProvider(dictionary: [
+                "features": Self.array(features, shape: [1, features.count])])
+            let result = try await verifier.value.prediction(from: input)
+            guard let output = result.featureValue(for: "verification")?.multiArrayValue,
+                  output.count == 1 else { throw AdModelDetectorError.missingOutput("verification") }
+            let logit = Double(try Self.value(output, offset: 0))
+            guard logit.isFinite else { throw AdModelDetectorError.nonFiniteOutput }
+            let raw = logit >= 0 ? 1 / (1 + exp(-logit)) : exp(logit) / (1 + exp(logit))
+            probabilities.append(verifierCalibration.calibratedProbability(for: raw))
+        }
+        return probabilities
+    }
+
+    private func predictRows(_ embeddings: [Float], timing: [Float], count: Int) throws -> [[Double]] {
         try Task.checkCancellation()
         let input = try MLDictionaryFeatureProvider(dictionary: [
             "embeddings": Self.array(embeddings, shape: [1, count, 768]),
             "timing": Self.array(timing, shape: [1, count, 24]),
             "mask": Self.array([Float](repeating: 1, count: count), shape: [1, count])])
         let result = try context.value.prediction(from: input)
-        guard let values = result.featureValue(for: "scores")?.multiArrayValue,
-              values.shape.map(\.intValue) == [1, count] else {
-            throw AdModelDetectorError.missingOutput("scores")
-        }
-        return try (0..<count).map { i in
-            let p = Double(try Self.value(values, offset: i * values.strides[1].intValue))
-            guard p.isFinite else { throw AdModelDetectorError.nonFiniteOutput }
-            return p
+        return try (startCalibration == nil ? ["scores"] : ["scores", "starts", "ends"]).map { name in
+            guard let values = result.featureValue(for: name)?.multiArrayValue,
+                  values.shape.map(\.intValue) == [1, count] else {
+                throw AdModelDetectorError.missingOutput(name)
+            }
+            return try (0..<count).map { i in
+                let p = Double(try Self.value(values, offset: i * values.strides[1].intValue))
+                guard p.isFinite else { throw AdModelDetectorError.nonFiniteOutput }
+                return p
+            }
         }
     }
 

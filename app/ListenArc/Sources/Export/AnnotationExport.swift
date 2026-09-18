@@ -50,12 +50,18 @@ enum AnnotationExport {
         let category: String
         let source: String
         let needsReview: Bool
+        let previousStart: Double?
+        let previousEnd: Double?
+        let assetIdentity: String?
+        let transcriptRevision: String?
+        let releaseIdentity: String?
     }
 
     struct TranscriptRecord: Codable {
         let start: Double
         let end: Double
         let text: String
+        var words: [TranscriptWord]? = nil
     }
 
     /// Compatibility convenience for code that only displays an already
@@ -130,10 +136,11 @@ enum AnnotationExport {
                     AnnotationRecord(
                         start: $0.start, end: $0.end, type: $0.kind,
                         category: $0.category, source: $0.sourceKind,
-                        needsReview: $0.needsReview)
+                        needsReview: $0.needsReview, previousStart: $0.previousStart, previousEnd: $0.previousEnd, assetIdentity: $0.capturedAssetIdentity,
+                        transcriptRevision: $0.capturedTranscriptRevision, releaseIdentity: $0.capturedReleaseIdentity)
                 },
                 transcript: excerpt.map {
-                    TranscriptRecord(start: $0.start, end: $0.end, text: $0.text)
+                    TranscriptRecord(start: $0.start, end: $0.end, text: $0.text, words: $0.words)
                 })
             return String(decoding: try encoder.encode(record), as: UTF8.self)
         }.joined(separator: "\n")

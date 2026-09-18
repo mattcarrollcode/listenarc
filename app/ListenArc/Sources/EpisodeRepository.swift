@@ -178,8 +178,17 @@ struct EpisodeRepository {
             && segment.override == .none {
             context.delete(segment)
         }
+        // A regenerated span must not undo a listener's shorter/longer edges.
+        // Include the original span, since it may no longer overlap the edited one.
+        let protectedRanges = episode.adSegments.filter { $0.override != .none }
+            .map { ($0.start, $0.end) }
+            + episode.annotations.filter { $0.kind == "boundary_adjust" }.map {
+                (min($0.start, $0.previousStart ?? $0.start), max($0.end, $0.previousEnd ?? $0.end))
+            }
         var inserted: [AdSegment] = []
-        for value in segments {
+        for value in segments where !protectedRanges.contains(where: {
+            value.start < $0.1 && value.end > $0.0
+        }) {
             let segment = AdSegment(
                 start: value.start, end: value.end,
                 evidence: value.evidence, source: value.source)

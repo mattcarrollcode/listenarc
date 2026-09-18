@@ -91,6 +91,7 @@ public struct AdEnginePolicy: Codable, Equatable, Sendable {
         public enum Mode: String, Codable, Equatable, Sendable {
             case hysteresis
             case semiCRF
+            case span
         }
 
         public let mode: Mode
@@ -102,6 +103,7 @@ public struct AdEnginePolicy: Codable, Equatable, Sendable {
         public let leaveAdCost: Double
         public let durationBinsSeconds: [Double]
         public let durationLogMass: [Double]
+        public let span: AdSpanDecoder.Policy
 
         public init(mode: Mode = .hysteresis,
                     enterThreshold: Double = 0.96,
@@ -112,7 +114,8 @@ public struct AdEnginePolicy: Codable, Equatable, Sendable {
                     leaveAdCost: Double = 2.5,
                     durationBinsSeconds: [Double] =
                         [4, 8, 15, 25, 40, 60, 90, 150, 250, 400, 700, 1300],
-                    durationLogMass: [Double] = []) {
+                    durationLogMass: [Double] = [],
+                    span: AdSpanDecoder.Policy = .init()) {
             self.mode = mode
             self.enterThreshold = enterThreshold
             self.stayThreshold = stayThreshold
@@ -122,6 +125,7 @@ public struct AdEnginePolicy: Codable, Equatable, Sendable {
             self.leaveAdCost = leaveAdCost
             self.durationBinsSeconds = durationBinsSeconds
             self.durationLogMass = durationLogMass
+            self.span = span
         }
 
         public init(from decoder: Decoder) throws {
@@ -154,12 +158,13 @@ public struct AdEnginePolicy: Codable, Equatable, Sendable {
                     forKey: .durationBinsSeconds)
                     ?? [4, 8, 15, 25, 40, 60, 90, 150, 250, 400, 700, 1300],
                 durationLogMass: try c.decodeIfPresent([Double].self,
-                    forKey: .durationLogMass) ?? [])
+                    forKey: .durationLogMass) ?? [],
+                span: try c.decodeIfPresent(AdSpanDecoder.Policy.self, forKey: .span) ?? .init())
         }
 
         private enum CodingKeys: String, CodingKey {
             case mode, enterThreshold, stayThreshold, mergeGapLines, maxSegmentLines
-            case enterAdCost, leaveAdCost, durationBinsSeconds, durationLogMass
+            case enterAdCost, leaveAdCost, durationBinsSeconds, durationLogMass, span
         }
 
     }
@@ -338,6 +343,7 @@ public struct AdEnginePolicy: Codable, Equatable, Sendable {
     }
 
     public func validate() throws {
+        try decode.span.validate()
         guard !policyVersion.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
               absoluteMinBlockSeconds.isFinite,
               absoluteMinBlockSeconds >= 0,

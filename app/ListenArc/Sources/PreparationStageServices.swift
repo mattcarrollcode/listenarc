@@ -1,4 +1,5 @@
 import Foundation
+import AdDetectionCore
 
 /// Immutable input for the pure detection stage. SwiftData stays on the
 /// pipeline's main actor; this value is all the detached work can observe.
@@ -10,6 +11,7 @@ struct DetectionStageInput: Sendable {
     let modelIsCalibrated: Bool
     let emitModelOnly: Bool
     let showTitle: String?
+    var trainedBoundaries: AdDetectionCore.AdSpanDecoder.Scores = .init()
 }
 
 struct DetectionStageOutput: Sendable {
@@ -65,7 +67,7 @@ enum PreparationStageServices {
                 modelIsCalibrated: input.modelIsCalibrated,
                 emitModelOnly: input.emitModelOnly,
                 showTitle: input.showTitle,
-                signals: signals)
+                signals: signals, trainedBoundaries: input.trainedBoundaries)
             return DetectionStageOutput(
                 result: result, ranOnMainThread: ranOnMainThread)
         }

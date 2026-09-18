@@ -3,6 +3,42 @@ import XCTest
 @testable import ListenArc
 
 final class AdModelAdapterTests: XCTestCase {
+    func testContextualVerifierFeaturesPreserveBeforeInsideAndAfter() throws {
+        let context = AdVerificationContext(release: "test", rows: [
+            .init(start: 0, end: 5, text: "before"), .init(start: 5, end: 10, text: "ad"),
+            .init(start: 10, end: 15, text: "after")], embeddings: [1, 2, 3, 4, 5, 6],
+            rawProbabilities: [0.1, 0.9, 0.2], width: 2)
+        let values = try context.features(for: .init(start: 5, end: 10))
+        XCTAssertEqual(Array(values.prefix(6)), [1, 2, 3, 4, 5, 6])
+        XCTAssertEqual(values.count, 14)
+        for i in 6...10 { XCTAssertEqual(values[i], 0.9, accuracy: 0.000001) }
+        XCTAssertEqual(values[11], Float(log(6.0) / 10), accuracy: 0.000001)
+        XCTAssertThrowsError(try context.features(for: .init(start: 20, end: 25)))
+    }
+
+    func testContextualVerifierTreatsLexicalAndModelProposalsEqually() throws {
+        let result = AdEngineResult(blocks: [
+            .init(start: 0, end: 5, confidence: 99, source: .detector, evidence: []),
+            .init(start: 10, end: 15, confidence: 99, source: .model, evidence: [])])
+        let verified = try result.applyingVerification([0.1, 0.9], threshold: 0.8)
+        XCTAssertEqual(verified.blocks.map(\.start), [10])
+        XCTAssertEqual(verified.rejected.count, 1)
+        XCTAssertThrowsError(try result.applyingVerification([0.9], threshold: 0.8))
+        XCTAssertThrowsError(try result.applyingVerification([.nan, 0.9], threshold: 0.8))
+    }
+
+    func testBoundaryCalibrationSurvivesVersionedConfigRoundTrip() throws {
+        let calibration = try AdModelCalibration(method: "isotonic", knots: [[0, 0], [1, 1]])
+        let config = AdModelConfig(schemaVersion: 5, modelVersion: "boundary-test", experimental: true,
+            gatePassed: false, failedCriteria: ["gold"], windowTokens: 512, strideTokens: 384,
+            calibration: calibration, startCalibration: calibration, endCalibration: calibration,
+            episodeModelSHA256: String(repeating: "a", count: 64))
+        let decoded = try JSONDecoder().decode(AdModelConfig.self, from: JSONEncoder().encode(config))
+        XCTAssertEqual(decoded.startCalibration, calibration)
+        XCTAssertEqual(decoded.endCalibration, calibration)
+        XCTAssertTrue(AdModelStore.supportedSchemaVersions.contains(5))
+    }
+
     func testCalibrationInterpolatesAndClampsIsotonicKnots() throws {
         let calibration = try AdModelCalibration(
             method: "isotonic",

@@ -19,7 +19,7 @@ struct AdDetectionReleaseSnapshot: Sendable {
 
 actor AdModelStore {
     static let shared = AdModelStore()
-    nonisolated static let supportedSchemaVersions: Set<Int> = [2, 3, 4]
+    nonisolated static let supportedSchemaVersions: Set<Int> = [2, 3, 4, 5]
 
     /// CPU-only unless the Developer setting opts into the Neural Engine,
     /// which is under evaluation for speed and background behaviour. A load
@@ -50,6 +50,7 @@ actor AdModelStore {
 
     private var cached: CachedModel?
     private var cachedValidation: CachedValidation?
+    private var verifierCache: (identity: String, units: MLComputeUnits, model: CoreMLModelBox)?
     private var contextCache: (identity: String, units: MLComputeUnits, model: CoreMLModelBox)?
 
     private var modelsDirectory: URL {
@@ -153,12 +154,13 @@ actor AdModelStore {
         source: AdModelReleaseSource, releaseIdentity: String
     )) throws -> any AdModelAdapter {
         switch loaded.config.schemaVersion {
-        case 4:
+        case 4, 5:
             let tokenizer = try loaded.source == .installed
                 ? WordPiece(vocabularyURL: tokenizerVocabularyURL, bertCompatible: true) : WordPiece(bertCompatible: true)
             let context = try loadContextModel(source: loaded.source, identity: loaded.releaseIdentity)
             return AdEpisodeAdapter(encoder: CoreMLModelBox(loaded.model), context: context,
-                                    tokenizer: tokenizer, config: loaded.config)
+                                    tokenizer: tokenizer, config: loaded.config,
+                                    verifier: try loadVerifier(config: loaded.config, source: loaded.source, identity: loaded.releaseIdentity))
         case 2, 3:
             let detector = try makeDetector(
                 model: loaded.model, config: loaded.config, source: loaded.source)
@@ -166,6 +168,22 @@ actor AdModelStore {
         default:
             throw AdModelStoreError.unsupportedSchema(loaded.config.schemaVersion)
         }
+    }
+
+    private func loadVerifier(config: AdModelConfig, source: AdModelReleaseSource, identity: String) throws -> CoreMLModelBox? {
+        guard config.verifierModelSHA256 != nil else { return nil }
+        let units = Self.preferredComputeUnits
+        if let verifierCache, verifierCache.identity == identity, verifierCache.units == units { return verifierCache.model }
+        let compiled: URL
+        if source == .installed {
+            compiled = try compileContext(at: modelsDirectory.appending(path: "AdVerifier.mlpackage"), identity: identity + "-verifier")
+        } else if let url = Bundle.main.url(forResource: "AdVerifier", withExtension: "mlmodelc") { compiled = url }
+        else if let url = Bundle.main.url(forResource: "AdVerifier", withExtension: "mlpackage") {
+            compiled = try compileContext(at: url, identity: identity + "-verifier")
+        } else { throw AdModelStoreError.missingResource("AdVerifier") }
+        let model = CoreMLModelBox(try Self.loadModel(at: compiled, units: units))
+        verifierCache = (identity, units, model)
+        return model
     }
 
     private func loadContextModel(source: AdModelReleaseSource, identity: String) throws -> CoreMLModelBox {
@@ -290,6 +308,7 @@ actor AdModelStore {
         cached = nil
         cachedValidation = nil
         contextCache = nil
+        verifierCache = nil
     }
 
     private var tokenizerVocabularyURL: URL {
@@ -414,12 +433,19 @@ actor AdModelStore {
 
         let config = try decodeConfig(at: bundledConfigURL)
         var identityMaterial = Data()
-        if config.schemaVersion == 4 {
+        if config.schemaVersion >= 4 {
             guard let context = Bundle.main.url(forResource: "AdEpisode", withExtension: "mlmodelc")
                     ?? Bundle.main.url(forResource: "AdEpisode", withExtension: "mlpackage") else {
                 throw AdModelStoreError.missingResource("AdEpisode")
             }
             identityMaterial.append(Data(try AdModelReleaseLayout.contentSHA256(context, fileManager: fileManager).utf8))
+        }
+        if config.verifierModelSHA256 != nil {
+            guard let verifier = Bundle.main.url(forResource: "AdVerifier", withExtension: "mlmodelc")
+                ?? Bundle.main.url(forResource: "AdVerifier", withExtension: "mlpackage") else {
+                throw AdModelStoreError.missingResource("AdVerifier")
+            }
+            identityMaterial.append(Data(try AdModelReleaseLayout.contentSHA256(verifier, fileManager: fileManager).utf8))
         }
         identityMaterial.append(Data(try AdModelReleaseLayout.contentSHA256(
             compiled, fileManager: fileManager).utf8))
@@ -465,12 +491,22 @@ actor AdModelStore {
         let diagnosticSpan = DiagnosticSpan.begin("AdModel.AdModelStore.validateUsableRelease")
         defer { diagnosticSpan?.end() }
         let config = try decodeConfig(at: directory.appending(path: "config.json"))
-        if config.schemaVersion == 4 {
+        if config.schemaVersion >= 4 {
             let contextURL = try MLModel.compileModel(at: directory.appending(path: "AdEpisode.mlpackage"))
             defer { try? fileManager.removeItem(at: contextURL) }
             let settings = MLModelConfiguration()
             settings.computeUnits = .cpuOnly
             _ = try MLModel(contentsOf: contextURL, configuration: settings)
+        }
+        if config.verifierModelSHA256 != nil {
+            let verifierURL = try MLModel.compileModel(at: directory.appending(path: "AdVerifier.mlpackage"))
+            defer { try? fileManager.removeItem(at: verifierURL) }
+            let settings = MLModelConfiguration(); settings.computeUnits = .cpuOnly
+            let model = try MLModel(contentsOf: verifierURL, configuration: settings)
+            guard model.modelDescription.inputDescriptionsByName["features"]?.multiArrayConstraint?.shape.map(\.intValue) == [1, 2312],
+                  model.modelDescription.outputDescriptionsByName["verification"] != nil else {
+                throw AdModelStoreError.invalidBundle
+            }
         }
         _ = try WordPiece(vocabularyURL: directory.appending(path: "tokenizer/vocab.txt"))
         _ = try AdEnginePolicy.load(
@@ -517,8 +553,16 @@ actor AdModelStore {
         guard Self.supportedSchemaVersions.contains(config.schemaVersion) else {
             throw AdModelStoreError.unsupportedSchema(config.schemaVersion)
         }
-        if config.schemaVersion == 4 && (config.episodeModelSHA256?.count != 64 || config.windowTokens != 512 || config.strideTokens != 384) {
+        if config.schemaVersion >= 4 && (config.episodeModelSHA256?.count != 64 || config.windowTokens != 512 || config.strideTokens != 384) {
             throw AdModelStoreError.invalidBundle
+        }
+        if config.schemaVersion == 5 && (config.startCalibration == nil || config.endCalibration == nil || config.calibration == nil) {
+            throw AdModelStoreError.invalidBundle
+        }
+        if config.verifierModelSHA256 != nil || config.verifierCalibration != nil || config.verifierThreshold != nil {
+            guard config.schemaVersion == 5, config.verifierModelSHA256?.count == 64,
+                  config.verifierCalibration != nil, let threshold = config.verifierThreshold,
+                  threshold.isFinite, (0...1).contains(threshold) else { throw AdModelStoreError.invalidBundle }
         }
         return config
     }

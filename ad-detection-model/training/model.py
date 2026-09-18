@@ -91,7 +91,7 @@ def summarize(values, bins=256):
     return (prefix[ends]-prefix[starts])/(ends-starts)[:,None]
 
 
-def episode_scores(model, embeddings, timing):
+def episode_outputs(model, embeddings, timing):
     """Full coverage, bounded attention; overlap averaged with whole-episode summaries."""
     n = len(embeddings)
     def block(x, t):
@@ -103,26 +103,31 @@ def episode_scores(model, embeddings, timing):
         padded_x = F.pad(x,(0,0,0,size-count))
         padded_t = F.pad(t,(0,0,0,size-count))
         mask = (torch.arange(size,device=x.device)<count).float()[None]
-        return tuple(v[:,:count] for v in model(padded_x[None],padded_t[None],mask)[:2])
+        return tuple(v[:,:count] for v in model(padded_x[None],padded_t[None],mask))
     if model.mode == 'local':
-        return model(embeddings[None],timing[None],embeddings.new_ones(1,n))[:2]
+        return model(embeddings[None],timing[None],embeddings.new_ones(1,n))
     if n <= 2048:
         return block(embeddings,timing)
     summary = summarize(embeddings)
     summary_time = summarize(timing)
-    sums = [embeddings.new_zeros(n), embeddings.new_zeros(n)]
+    sums = [embeddings.new_zeros(n), embeddings.new_zeros(n), embeddings.new_zeros(n, 2)]
     counts = embeddings.new_zeros(n)
     for start in range(0, n, 896):
         stop = min(n, start+1024)
         x = torch.cat((summary, embeddings[start:stop]))
         t = torch.cat((summary_time, timing[start:stop]))
         out = block(x,t)
-        for target, values in zip(sums, out[:2]):
+        for target, values in zip(sums, out):
             target[start:stop] = target[start:stop] + values[0, 256:]
         counts[start:stop] += 1
         if stop == n:
             break
-    return tuple((s/counts)[None] for s in sums)
+    return tuple((s/(counts[:,None] if s.ndim == 2 else counts))[None] for s in sums)
+
+
+def episode_scores(model, embeddings, timing):
+    """Compatibility path for V6: boundary outputs are not used by its decoder."""
+    return episode_outputs(model, embeddings, timing)[:2]
 
 
 def pu_loss(logits, labels, prior=.05, weak_weight=.25):

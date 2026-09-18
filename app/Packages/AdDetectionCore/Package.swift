@@ -10,12 +10,14 @@ let package = Package(
     products: [
         .library(name: "AdDetectionCore", targets: ["AdDetectionCore"]),
         .executable(name: "ad-engine-replay", targets: ["AdEngineReplay"]),
+        .executable(name: "ad-quality-replay", targets: ["AdQualityReplay"]),
     ],
     targets: [
         .target(name: "AdDetectionCore"),
         .executableTarget(
             name: "AdEngineReplay",
             dependencies: ["AdDetectionCore"]),
+        .executableTarget(name: "AdQualityReplay", dependencies: ["AdDetectionCore"]),
         .testTarget(
             name: "AdDetectionCoreTests",
             dependencies: ["AdDetectionCore", "AdEngineReplay"]),

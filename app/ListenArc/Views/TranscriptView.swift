@@ -31,6 +31,7 @@ struct TranscriptView: View {
     @State private var capturedPlayhead: Double?
     @State private var didRestoreScroll = false
     @State private var showingChapters = false
+    @State private var correctingSegment: AdSegment?
     @State private var scrollRequest: Int?
     @State private var quote: QuoteImage?
 
@@ -92,6 +93,9 @@ struct TranscriptView: View {
         .searchable(text: $query, prompt: "Search transcript")
         .toolbar { toolbar }
         .sheet(isPresented: $showingChapters) { chapterSheet }
+        .sheet(item: $correctingSegment) { segment in
+            AdBoundaryCorrectionSheet(episode: episode, segment: segment)
+        }
         .onAppear {
             if startsMarking { selecting = true }
             if capturedPlayhead == nil, player.current?.episodeID == episode.episodeID {
@@ -140,7 +144,8 @@ struct TranscriptView: View {
         if selecting {
             Section {
                 ForEach(sortedSegments) { segment in
-                    DetectedAdRow(segment: segment) { toggle(segment) }
+                    DetectedAdRow(segment: segment, onToggle: { toggle(segment) },
+                                  onAdjust: { correctingSegment = segment })
                         .listRowBackground(Color.clear)
                 }
             } header: {
@@ -471,8 +476,11 @@ struct TranscriptView: View {
     }
 
     private func toggle(_ segment: AdSegment) {
-        if segment.override == .notAnAd {
-            segment.override = .none
+        let restoring = segment.override == .notAnAd
+        if restoring {
+            segment.override = episode.annotations.contains {
+                $0.kind == "boundary_adjust" && $0.start == segment.start && $0.end == segment.end
+            } ? .adjusted : .none
         } else {
             segment.override = .notAnAd
             let annotation = Annotation(start: segment.start, end: segment.end,
@@ -482,9 +490,9 @@ struct TranscriptView: View {
         }
         if Persistence.save(context, operation: "Save not-an-ad annotation", pipeline: pipeline) {
             DiagnosticTraining.capture(episode: episode, subject: segment.diagnosticID,
-                action: segment.override == .none ? "revert" : "reject",
+                action: restoring ? "revert" : "reject",
                 start: segment.start, end: segment.end,
-                review: segment.override == .none ? "untouched" : "not_an_ad")
+                review: restoring ? (segment.override == .adjusted ? "adjusted" : "untouched") : "not_an_ad")
         }
         player.refreshSegments()
         NotificationCenter.default.post(
@@ -684,6 +692,7 @@ private struct AdBandRow: View {
 private struct DetectedAdRow: View {
     let segment: AdSegment
     let onToggle: () -> Void
+    let onAdjust: () -> Void
 
     private var rejected: Bool { segment.override == .notAnAd }
 
@@ -711,6 +720,9 @@ private struct DetectedAdRow: View {
                     .foregroundStyle(Palette.secondary)
             }
             Spacer(minLength: 0)
+            Button("Adjust", action: onAdjust)
+                .font(.footnote.weight(.semibold))
+                .buttonStyle(.bordered)
             Button(rejected ? "Restore" : "Not an ad", action: onToggle)
                 .font(.footnote.weight(.semibold))
                 .buttonStyle(.bordered)
@@ -760,5 +772,116 @@ struct QuoteCard: View {
         .padding(44)
         .frame(width: 540, alignment: .leading)
         .background(Color(red: 0x1B / 255, green: 0x1F / 255, blue: 0x4B / 255))
+    }
+}
+
+
+/// Review both edges against the actual audio without automatic skipping.
+private struct AdBoundaryCorrectionSheet: View {
+    let episode: Episode
+    let segment: AdSegment
+    @Environment(\.modelContext) private var context
+    @Environment(\.dismiss) private var dismiss
+    @Environment(PlayerService.self) private var player
+    @Environment(Pipeline.self) private var pipeline
+    @State private var start: Double
+    @State private var end: Double
+    @State private var undo: AdBoundaryCorrection?
+    @State private var previewEnd: Double?
+
+    init(episode: Episode, segment: AdSegment) {
+        self.episode = episode; self.segment = segment
+        _start = State(initialValue: segment.start)
+        _end = State(initialValue: segment.end)
+    }
+
+    private var valid: Bool {
+        AdBoundaryCorrection.valid(start: start, end: end, duration: episode.duration)
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("Ad timing") {
+                    Text("Listen around each edge, then adjust the times in seconds.")
+                    HStack {
+                        Text("Start")
+                        TextField("Seconds", value: $start, format: .number.precision(.fractionLength(0...2)))
+                            .keyboardType(.decimalPad).multilineTextAlignment(.trailing)
+                    }
+                    Stepper("Start: \(formatTime(start))", value: $start, in: 0...max(0, episode.duration), step: 0.5)
+                    Button("Listen around start") { preview(start) }.disabled(!valid)
+                    HStack {
+                        Text("End")
+                        TextField("Seconds", value: $end, format: .number.precision(.fractionLength(0...2)))
+                            .keyboardType(.decimalPad).multilineTextAlignment(.trailing)
+                    }
+                    Stepper("End: \(formatTime(end))", value: $end, in: 0...max(0, episode.duration), step: 0.5)
+                    Button("Listen around end") { preview(end) }.disabled(!valid)
+                }
+                Section {
+                    Button("Save adjustment") { save() }
+                        .disabled(!valid || (start == segment.start && end == segment.end))
+                    if undo != nil { Button("Undo adjustment") { revert() } }
+                } footer: {
+                    Text("Your correction stays on this episode when it is prepared again.")
+                }
+            }
+            .navigationTitle("Adjust ad")
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            .onChange(of: player.time) { _, time in
+                if let previewEnd, time >= previewEnd {
+                    player.pause(); self.previewEnd = nil
+                }
+            }
+            .onDisappear {
+                if previewEnd != nil { player.pause() }
+            }
+        }
+    }
+
+    private func preview(_ edge: Double) {
+        guard valid else { return }
+        if player.current?.episodeID != episode.episodeID {
+            guard player.load(episode, autoplay: false) else { return }
+        }
+        let stop = min(episode.duration, edge + 4)
+        previewEnd = stop
+        player.seek(to: max(0, edge - 4), suppressSkippingUntil: stop + 1)
+        player.play()
+    }
+
+    private func changed() {
+        player.refreshSegments()
+        NotificationCenter.default.post(name: .listenArcEpisodeSegmentsDidChange, object: episode.episodeID)
+    }
+
+    private func save() {
+        guard valid else { return }
+        let change = AdBoundaryCorrection(segment: segment, episode: episode, start: start, end: end)
+        context.insert(change.annotation)
+        change.apply()
+        if Persistence.save(context, operation: "Save ad boundary correction", pipeline: pipeline) {
+            undo = change
+            DiagnosticTraining.capture(episode: episode, subject: change.annotation.diagnosticID,
+                action: "adjust", start: start, end: end, review: "boundary_adjust")
+            changed()
+        } else {
+            change.restore(); context.delete(change.annotation)
+        }
+    }
+
+    private func revert() {
+        guard let change = undo else { return }
+        // Save the segment first so a failed save can retain the correction.
+        change.restore()
+        context.delete(change.annotation)
+        if Persistence.save(context, operation: "Undo ad boundary correction", pipeline: pipeline) {
+            DiagnosticTraining.capture(episode: episode, subject: segment.diagnosticID,
+                action: "revert", start: segment.start, end: segment.end, review: "boundary_adjust_undone")
+            start = segment.start; end = segment.end; undo = nil; changed()
+        } else {
+            context.insert(change.annotation); change.apply()
+        }
     }
 }

@@ -8,6 +8,8 @@ public enum AdRejectionReason: String, Codable, Equatable, Sendable {
     case absoluteDuration = "gate:absoluteDuration"
     case singleLine = "gate:singleLine"
     case score = "gate:score"
+    case shortSpan = "gate:shortSpan"
+    case spanVerification = "gate:spanVerification"
 }
 
 public struct AdEngineRejection: Equatable, Sendable {
@@ -138,10 +140,28 @@ public enum AdEngine {
         emitModelOnly: Bool? = nil,
         showTitle: String? = nil,
         signals: [AdDetector.Signal]? = nil,
-        collectTrace: Bool = false
+        collectTrace: Bool = false,
+        trainedBoundaries: AdSpanDecoder.Scores = .init()
     ) -> AdEngineResult {
         guard !transcript.isEmpty, !Task.isCancelled else {
             return AdEngineResult(blocks: [])
+        }
+
+        if policy.decode.mode == .span && !policy.passthrough {
+            func usable(_ scores: [Double]) -> [Double] {
+                modelIsCalibrated && scores.count == transcript.count
+                    && scores.allSatisfy { $0.isFinite && (0...1).contains($0) } ? scores : []
+            }
+            return AdSpanDecoder.detect(
+                transcript: transcript,
+                probabilities: usable(modelProbabilities ?? []),
+                lexical: lexical, enter: policy.decode.enterThreshold,
+                stay: policy.decode.stayThreshold, policy: policy.decode.span,
+                trained: .init(starts: usable(trainedBoundaries.starts), ends: usable(trainedBoundaries.ends),
+                               verification: usable(trainedBoundaries.verification),
+                               deferVerification: modelIsCalibrated && trainedBoundaries.deferVerification),
+                emitModelOnly: modelIsCalibrated && (emitModelOnly ?? policy.modelOnly.emit),
+                collectTrace: collectTrace)
         }
 
         let suppliedModel = modelProbabilities ?? []

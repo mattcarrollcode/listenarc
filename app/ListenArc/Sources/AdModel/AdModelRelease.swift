@@ -79,12 +79,18 @@ enum AdModelReleaseLayout {
         // happened to inspect that component first.
         let decodedConfig = try JSONDecoder().decode(
             AdModelConfig.self, from: Data(contentsOf: config))
-        if decodedConfig.schemaVersion == 4 {
+        if decodedConfig.schemaVersion >= 4 {
             let episodePackage = directory.appending(path: "AdEpisode.mlpackage")
             guard fileManager.fileExists(atPath: episodePackage.path) else {
                 throw AdModelReleaseError.missingResource("AdEpisode.mlpackage")
             }
             guard decodedConfig.episodeModelSHA256 == (try contentSHA256(episodePackage, fileManager: fileManager)) else {
+                throw AdModelReleaseError.hashMismatch
+            }
+        }
+        if let expected = decodedConfig.verifierModelSHA256 {
+            let verifier = directory.appending(path: "AdVerifier.mlpackage")
+            guard expected == (try contentSHA256(verifier, fileManager: fileManager)) else {
                 throw AdModelReleaseError.hashMismatch
             }
         }

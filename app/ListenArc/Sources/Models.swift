@@ -434,6 +434,12 @@ enum ChapterSource: Int, Codable, Sendable {
     var sourceKind: String    // quickMark | transcriptSelection
     var needsReview: Bool
     var createdAt: Date
+    // Capture provenance at correction time; later preparation may replace episode metadata.
+    var previousStart: Double?
+    var previousEnd: Double?
+    var capturedAssetIdentity: String?
+    var capturedTranscriptRevision: String?
+    var capturedReleaseIdentity: String?
     var episode: Episode?
 
     init(start: Double, end: Double, kind: String, category: String = "unknown",
@@ -450,10 +456,19 @@ enum ChapterSource: Int, Codable, Sendable {
 
 /// One line of a transcript. Stored as JSON on the episode rather than as
 /// rows: we never query it relationally and it keeps the store small.
+struct TranscriptWord: Codable, Sendable, Hashable {
+    let start: Double
+    let end: Double
+    let text: String
+    let confidence: Double?
+    enum CodingKeys: String, CodingKey { case start = "s", end = "e", text = "t", confidence = "c" }
+}
+
 struct TranscriptSegment: Codable, Sendable, Hashable {
     var start: Double
     var end: Double
     var text: String
+    var words: [TranscriptWord]? = nil
 
     static func encode(_ segments: [TranscriptSegment]) throws -> Data {
         let encoder = JSONEncoder()
@@ -462,5 +477,40 @@ struct TranscriptSegment: Codable, Sendable, Hashable {
         // makes that guarantee independent of encoder dictionary iteration.
         encoder.outputFormatting = [.sortedKeys]
         return try encoder.encode(segments)
+    }
+}
+
+
+@MainActor
+struct AdBoundaryCorrection {
+    let segment: AdSegment
+    let annotation: Annotation
+    let previousStart: Double
+    let previousEnd: Double
+    let previousOverride: UserOverride
+
+    static func valid(start: Double, end: Double, duration: Double) -> Bool {
+        start.isFinite && end.isFinite && duration.isFinite && start >= 0 && end > start && end <= duration
+    }
+
+    init(segment: AdSegment, episode: Episode, start: Double, end: Double) {
+        self.segment = segment
+        previousStart = segment.start; previousEnd = segment.end; previousOverride = segment.override
+        annotation = Annotation(start: start, end: end, kind: "boundary_adjust",
+                                sourceKind: "boundaryEditor", needsReview: true)
+        annotation.episode = episode
+        annotation.previousStart = segment.start
+        annotation.previousEnd = segment.end
+        annotation.capturedAssetIdentity = episode.analysisAssetIdentity
+        annotation.capturedTranscriptRevision = episode.transcriptRevision
+        annotation.capturedReleaseIdentity = episode.analysisReleaseIdentity
+    }
+
+    func apply() {
+        segment.start = annotation.start; segment.end = annotation.end; segment.override = .adjusted
+    }
+
+    func restore() {
+        segment.start = previousStart; segment.end = previousEnd; segment.override = previousOverride
     }
 }

@@ -1,3 +1,4 @@
+import AdDetectionCore
 import Foundation
 import SwiftData
 import Observation
@@ -855,6 +856,8 @@ final class Pipeline {
         progress(Self.analysisModelReady)
 
         var modelProbabilities: [Double]?
+        var trainedBoundaries = AdDetectionCore.AdSpanDecoder.Scores()
+        var verificationContext: AdVerificationContext?
         var degradation: String?
         var modelIsCalibrated = false
         if let adapter {
@@ -866,13 +869,17 @@ final class Pipeline {
                     // share of the bar. The callback arrives on the model
                     // actor, so hop before touching progress state.
                     let span = Self.analysisFusionStart - Self.analysisModelReady
-                    modelProbabilities = try await adapter.lineProbabilities(
+                    let prediction = try await adapter.prediction(
                         for: transcript, episodeDuration: episode.duration > 0 ? episode.duration : nil
                     ) { window in
                         Task { @MainActor in
                             progress(Self.analysisModelReady + window * span)
                         }
                     }
+                    modelProbabilities = prediction.probabilities
+                    verificationContext = prediction.verificationContext
+                    trainedBoundaries = .init(starts: prediction.boundaries.starts, ends: prediction.boundaries.ends,
+                        deferVerification: adapter.hasVerifier && prediction.verificationContext != nil)
                     try ensureLive(episodeID)
                 } catch is CancellationError {
                     throw CancellationError()
@@ -909,10 +916,25 @@ final class Pipeline {
             policy: policy,
             modelIsCalibrated: modelIsCalibrated,
             emitModelOnly: emitModelOnly,
-            showTitle: showTitle)
+            showTitle: showTitle, trainedBoundaries: trainedBoundaries)
         try ensureLive(episodeID)
         try Task.checkCancellation()
-        let result = detection.result
+        var result = detection.result
+        if let adapter, adapter.hasVerifier {
+            do {
+                guard let verificationContext else { throw AdModelAdapterError.invalidVerificationContext }
+                let scores = try await adapter.verify(result.blocks.map { .init(start: $0.start, end: $0.end) },
+                                                      context: verificationContext)
+                try ensureLive(episodeID)
+                result = try result.applyingVerification(scores, threshold: adapter.verifierThreshold)
+            } catch is CancellationError { throw CancellationError() }
+            catch {
+                try ensureLive(episodeID)
+                degradation = "verification_failed"
+                result = .init(blocks: [])
+                Diagnostics.emit("detection.verification", outcome: "failed", episode: episodeID, error: error)
+            }
+        }
         Diagnostics.emit("detection.fusion", outcome: "succeeded", episode: episodeID,
                          fields: ["blocks": "\(result.blocks.count)", "calibrated": "\(modelIsCalibrated)", "model_consumed": "\(modelProbabilities != nil)"])
         progress(Self.analysisFusionDone)
@@ -976,7 +998,8 @@ final class Pipeline {
         policy: AdEnginePolicy,
         modelIsCalibrated: Bool,
         emitModelOnly: Bool,
-        showTitle: String?
+        showTitle: String?,
+        trainedBoundaries: AdDetectionCore.AdSpanDecoder.Scores = .init()
     ) async -> DetectionExecution {
         let output = await PreparationStageServices.detect(DetectionStageInput(
             transcript: transcript,
@@ -985,7 +1008,7 @@ final class Pipeline {
             policy: policy,
             modelIsCalibrated: modelIsCalibrated,
             emitModelOnly: emitModelOnly,
-            showTitle: showTitle))
+            showTitle: showTitle, trainedBoundaries: trainedBoundaries))
         return DetectionExecution(
             result: output.result, ranOnMainThread: output.ranOnMainThread)
     }

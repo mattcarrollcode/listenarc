@@ -5,7 +5,62 @@ import Foundation
 /// Model releases are free to use different tokenizers, window sizes, and
 /// architectures. The engine only consumes one calibrated probability per
 /// transcript line, in transcript order.
+struct AdBoundaryPrediction: Sendable {
+    var starts: [Double] = []
+    var ends: [Double] = []
+}
+
+struct AdVerificationSpan: Sendable { let start: Double; let end: Double }
+
+struct AdVerificationContext: Sendable {
+    let release: String
+    let rows: [TranscriptSegment]
+    let embeddings: [Float]
+    let rawProbabilities: [Double]
+    let width: Int
+
+    func features(for span: AdVerificationSpan) throws -> [Float] {
+        guard width > 0, embeddings.count == rows.count * width, rawProbabilities.count == rows.count,
+              span.start.isFinite, span.end.isFinite, span.start >= 0, span.end > span.start else {
+            throw AdModelAdapterError.invalidVerificationContext
+        }
+        func indices(_ a: Double, _ b: Double) -> [Int] {
+            rows.indices.filter { max(a, rows[$0].start) < min(b, rows[$0].end) }
+        }
+        func pool(_ ids: [Int]) -> [Float] {
+            var result = [Float](repeating: 0, count: width)
+            if !ids.isEmpty {
+                for i in ids { for j in 0..<width { result[j] += embeddings[i * width + j] } }
+                for j in 0..<width { result[j] /= Float(ids.count) }
+            }
+            return result
+        }
+        let inside = indices(span.start, span.end)
+        guard !inside.isEmpty else { throw AdModelAdapterError.invalidVerificationContext }
+        let p = inside.map { rawProbabilities[$0] }
+        let numeric = [p.reduce(0, +) / Double(p.count), p.min()!, p.max()!, p[0], p[p.count - 1],
+                       log1p(span.end - span.start) / 10, Double(inside.count) / 100, 0.5].map(Float.init)
+        let result = pool(indices(max(0, span.start - 60), span.start)) + pool(inside)
+            + pool(indices(span.end, span.end + 60)) + numeric
+        guard result.allSatisfy(\.isFinite) else { throw AdModelAdapterError.invalidVerificationContext }
+        return result
+    }
+}
+
+struct AdModelPrediction: Sendable {
+    var probabilities: [Double]
+    var boundaries: AdBoundaryPrediction = .init()
+    var verificationContext: AdVerificationContext? = nil
+}
+
 protocol AdModelAdapter: Sendable {
+    var hasVerifier: Bool { get }
+    var verifierThreshold: Double { get }
+    func verify(_ spans: [AdVerificationSpan], context: AdVerificationContext) async throws -> [Double]
+
+    func prediction(for transcript: [TranscriptSegment], episodeDuration: Double?,
+                    progress: (@Sendable (Double) -> Void)?) async throws -> AdModelPrediction
+
     var version: String { get }
     var isCalibrated: Bool { get }
 
@@ -27,6 +82,18 @@ protocol AdModelAdapter: Sendable {
 }
 
 extension AdModelAdapter {
+    var hasVerifier: Bool { false }
+    var verifierThreshold: Double { 0.8 }
+    func verify(_ spans: [AdVerificationSpan], context: AdVerificationContext) async throws -> [Double] {
+        throw AdModelAdapterError.invalidVerificationContext
+    }
+
+    func prediction(for transcript: [TranscriptSegment], episodeDuration: Double?,
+                    progress: (@Sendable (Double) -> Void)?) async throws -> AdModelPrediction {
+        AdModelPrediction(probabilities: try await lineProbabilities(
+            for: transcript, episodeDuration: episodeDuration, progress: progress))
+    }
+
     func lineProbabilities(
         for transcript: [TranscriptSegment], episodeDuration: Double?,
         progress: (@Sendable (Double) -> Void)?
@@ -45,9 +112,11 @@ extension AdModelAdapter {
 /// probabilities onto neighbouring transcript lines.
 enum AdModelAdapterError: Error, Equatable, LocalizedError, Sendable {
     case invalidProbabilityCount(expected: Int, actual: Int)
+    case invalidVerificationContext
 
     var errorDescription: String? {
         switch self {
+        case .invalidVerificationContext: return "The ad verifier received invalid or mismatched context."
         case .invalidProbabilityCount(let expected, let actual):
             return "The ad model returned \(actual) line probabilities; expected \(expected)."
         }

@@ -5,7 +5,10 @@
   notifications, preparing only what the user asked for.
 - [Chapters and codebase fixes](CHAPTERS-AND-CODEBASE-FIXES.md): 2026-09-13 audit.
   Why chapter generation fails on device, the repair plan, and other ranked issues.
-- [Ad-detection training](AD-DETECTION-TRAINING.md): current model-training plan,
+- [Ad-detection quality](AD-DETECTION-QUALITY.md): next quality program: complete
+  ad breaks, precise boundaries, fewer dialogue false positives, audio-grounded
+  evaluation, and a path to independently demonstrated leadership.
+- [Ad-detection training](AD-DETECTION-TRAINING.md): prior model-training plan,
   based on the freshly prepared corpus. The first existing-data model is trained
   and integrated; see the [delivery report](../ad-detection-model/reports/PRODUCTION-MODEL.md)
   for results and remaining research.

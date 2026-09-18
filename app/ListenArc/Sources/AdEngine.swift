@@ -45,6 +45,26 @@ struct AdEngineResult: Sendable {
     let rejected: [(start: Double, end: Double, reason: String)]
     let trace: [Trace]
 
+    init(blocks: [Block], rejected: [(start: Double, end: Double, reason: String)] = [], trace: [Trace] = []) {
+        self.blocks = blocks; self.rejected = rejected; self.trace = trace
+    }
+
+    func applyingVerification(_ probabilities: [Double], threshold: Double) throws -> AdEngineResult {
+        guard probabilities.count == blocks.count, threshold.isFinite, (0...1).contains(threshold),
+              probabilities.allSatisfy({ $0.isFinite && (0...1).contains($0) }) else {
+            throw AdModelAdapterError.invalidVerificationContext
+        }
+        var accepted = [Block](); var rejected = self.rejected
+        for (block, p) in zip(blocks, probabilities) {
+            if p >= threshold {
+                accepted.append(.init(start: block.start, end: block.end,
+                    confidence: min(block.confidence, Int((p * 100).rounded())), source: block.source,
+                    evidence: block.evidence + ["verification:contextual"], score: block.score, lineRange: block.lineRange))
+            } else { rejected.append((block.start, block.end, "span:contextualVerification")) }
+        }
+        return .init(blocks: accepted, rejected: rejected, trace: trace)
+    }
+
     init(_ value: AdDetectionCore.AdEngineResult) {
         blocks = value.blocks.map {
             Block(
@@ -87,7 +107,8 @@ enum AdEngine {
         emitModelOnly: Bool? = nil,
         showTitle: String? = nil,
         signals: [AdDetector.Signal]? = nil,
-        collectTrace: Bool = false
+        collectTrace: Bool = false,
+        trainedBoundaries: AdDetectionCore.AdSpanDecoder.Scores = .init()
     ) -> AdEngineResult {
         AdEngineResult(AdDetectionCore.AdEngine.detect(
             transcript: transcript.map(\.detectionCoreValue),
@@ -99,7 +120,7 @@ enum AdEngine {
             emitModelOnly: emitModelOnly,
             showTitle: showTitle,
             signals: signals,
-            collectTrace: collectTrace))
+            collectTrace: collectTrace, trainedBoundaries: trainedBoundaries))
     }
 
 #if DEBUG

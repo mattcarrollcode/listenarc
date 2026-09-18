@@ -99,7 +99,7 @@ enum TranscriptionService {
             locale: locale,
             transcriptionOptions: [],
             reportingOptions: [],
-            attributeOptions: [.audioTimeRange])
+            attributeOptions: [.audioTimeRange, .transcriptionConfidence])
         Diagnostics.emit("speech.locale", outcome: "succeeded", fields: ["locale": locale.identifier])
 
         // The app must hold a reservation on the locale before the analyzer
@@ -165,7 +165,19 @@ enum TranscriptionService {
                       end >= start, end <= total + 0.1 else {
                     throw SpeechFileInput.InputError.invalidTime
                 }
-                let segment = TranscriptSegment(start: start, end: end, text: text)
+                // Preserve only measured ASR runs. Never substitute a whole
+                // utterance range for a missing word timestamp.
+                let words = result.text.runs.compactMap { run -> TranscriptWord? in
+                    guard let range = run.audioTimeRange else { return nil }
+                    let a = range.start.seconds, b = range.end.seconds
+                    let word = String(result.text[run.range].characters).trimmingCharacters(in: .whitespacesAndNewlines)
+                    guard !word.isEmpty, a.isFinite, b.isFinite, a >= start - 0.1,
+                          b > a, b <= end + 0.1 else { return nil }
+                    return .init(start: a, end: b, text: word,
+                                 confidence: run.transcriptionConfidence.map { Double($0) })
+                }
+                let segment = TranscriptSegment(start: start, end: end, text: text,
+                                                words: words.isEmpty ? nil : words)
                 let emitted = accumulator.append(segment)
                 if DiagnosticRecorder.shared.isEnabled {
                     Diagnostics.sampled("speech.progress", key: Diagnostics.operation ?? "speech",

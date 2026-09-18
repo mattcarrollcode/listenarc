@@ -5,6 +5,28 @@ import XCTest
 
 @MainActor
 final class AdSegmentBehaviorTests: XCTestCase {
+    func testBoundaryCorrectionPreservesProvenanceAndUndo() {
+        let episode = makeEpisode()
+        episode.analysisAssetIdentity = "original-audio"
+        episode.transcriptRevision = "original-transcript"
+        let segment = addSegment(to: episode, start: 10, end: 20, source: .model)
+        let correction = AdBoundaryCorrection(segment: segment, episode: episode, start: 8, end: 23)
+        correction.apply()
+        XCTAssertEqual(segment.start, 8)
+        XCTAssertEqual(segment.end, 23)
+        XCTAssertEqual(segment.override, .adjusted)
+        episode.analysisAssetIdentity = "new-audio"
+        XCTAssertEqual(correction.annotation.capturedAssetIdentity, "original-audio")
+        XCTAssertEqual(correction.annotation.previousStart, 10)
+        XCTAssertTrue(correction.annotation.needsReview)
+        correction.restore()
+        XCTAssertEqual(segment.start, 10)
+        XCTAssertEqual(segment.end, 20)
+        XCTAssertEqual(segment.override, .none)
+        XCTAssertFalse(AdBoundaryCorrection.valid(start: .nan, end: 20, duration: 30))
+        XCTAssertFalse(AdBoundaryCorrection.valid(start: 10, end: 31, duration: 30))
+    }
+
     func testActiveSegmentsUseOnlyTheDurableUserOverride() {
         let previous = AdModelSettings.skipModelBlocks
         defer { AdModelSettings.skipModelBlocks = previous }
@@ -98,6 +120,24 @@ final class AdSegmentBehaviorTests: XCTestCase {
 
         let rows = try context.fetch(FetchDescriptor<AdSegment>())
         XCTAssertEqual(rows.filter { $0.source == .model }.count, 1)
+    }
+
+    func testReanalysisCannotRestoreAnAdjustedBoundary() throws {
+        let container = try ModelContainer(for: Schema([Podcast.self, Episode.self, AdSegment.self,
+            Chapter.self, Annotation.self]), configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+        let context = ModelContext(container)
+        let episode = makeEpisode(); context.insert(episode)
+        let segment = addSegment(to: episode, start: 10, end: 30, source: .model)
+        context.insert(segment)
+        let correction = AdBoundaryCorrection(segment: segment, episode: episode, start: 15, end: 25)
+        context.insert(correction.annotation); correction.apply(); try context.save()
+        try EpisodeRepository(context: context).replaceDetectionResults(episode,
+            segments: [.init(start: 10, end: 30, evidence: [], source: .model),
+                       .init(start: 50, end: 70, evidence: [], source: .model)],
+            policyVersion: "test", modelVersion: "test", buildIdentity: "test")
+        let active = episode.activeAdSegments.sorted { $0.start < $1.start }
+        XCTAssertEqual(active.map(\.start), [15, 50])
+        XCTAssertEqual(active.map(\.end), [25, 70])
     }
 
     private func makeEpisode() -> Episode {

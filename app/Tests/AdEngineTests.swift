@@ -1,8 +1,29 @@
+import enum AdDetectionCore.AdSpanDecoder
 import Foundation
 import XCTest
 @testable import ListenArc
 
 final class AdEngineTests: XCTestCase {
+    func testPreparationPassesCalibratedBoundaryScoresToSharedDecoder() async {
+        let lines = [line(0, 5, "Ordinary conversation"), line(5, 10, "Another sentence"),
+                     line(10, 15, "More conversation")]
+        var span = AdSpanDecoder.Policy(); span.shortSpanSeconds = 0
+        let candidate = policy(decode: .init(mode: .span, enterThreshold: 0.9, stayThreshold: 0.5, span: span))
+        let result = await Pipeline.runDetection(transcript: lines, episodeDuration: 15,
+            modelProbabilities: [0.6, 0.99, 0.6], policy: candidate, modelIsCalibrated: true,
+            emitModelOnly: true, showTitle: nil,
+            trainedBoundaries: .init(starts: [0, 1, 0], ends: [0, 1, 0]))
+        XCTAssertEqual(result.result.blocks.map { [$0.start, $0.end] }, [[5, 10]])
+    }
+
+    func testMalformedSpanScoresStillAllowLexicalFallback() {
+        let lines = [line(0, 20, "This episode is sponsored by Acme.")]
+        let result = AdEngine.detect(transcript: lines, episodeDuration: 20,
+            lexical: [lexical(0, 20)], modelProbabilities: [.nan],
+            policy: policy(decode: .init(mode: .span)))
+        XCTAssertEqual(result.blocks.map { [$0.start, $0.end] }, [[0, 20]])
+    }
+
     func testExactCounterfactualIsVetoedAndRecorded() {
         let lines = [line(0, 2, "That would be sponsored by XYZ")]
         let result = AdEngine.audit(
