@@ -1,0 +1,30 @@
+{
+  "schema": 1,
+  "id": "r027-mrballen-podcast-strange-dark-mysterious-stories-1608813794",
+  "reviewer": "luna-c",
+  "model": "gpt-5.6-luna",
+  "basis": "transcript_only",
+  "audio_reviewed": false,
+  "complete_transcript_review": true,
+  "audio_sha256": "22afa2d7ea0c99d969a0d3cbc94882bf72e7151773c65b9a64d16d7d9b91a259",
+  "transcript_sha256": "058e0e07c4e0bf620b301ebbb605e6bbc9e398cb6edb26b682fac33291c5392c",
+  "reviewed_row_ranges": [[0, 401]],
+  "spans": [
+    {"start_row": 5, "end_row": 10, "category": "self_promo", "start": 31.92, "end": 58.44, "note": "Show follow CTA before the story."},
+    {"start_row": 11, "end_row": 19, "category": "network_promo", "start": 76.5, "end": 106.8, "note": "Hidden History podcast trailer and follow CTA."},
+    {"start_row": 20, "end_row": 26, "category": "produced", "start": 106.8, "end": 139.86, "note": "USAA insurance commercial with savings CTA and eligibility disclosures; no sponsor relationship is established in the transcript."},
+    {"start_row": 132, "end_row": 145, "category": "host_read", "start": 802.92, "end": 880.68, "note": "Rosetta Stone host-read endorsement with discount and URL."},
+    {"start_row": 146, "end_row": 162, "category": "host_read", "start": 880.68, "end": 956.64, "note": "Mint Mobile host-read offer with price, CTA, and legal terms."},
+    {"start_row": 163, "end_row": 171, "category": "produced", "start": 956.64, "end": 984.72, "note": "Caesars Republic Lake Tahoe commercial with booking CTA."},
+    {"start_row": 276, "end_row": 285, "category": "produced", "start": 1637.46, "end": 1672.3799375, "note": "SimpliSafe commercial with discount, monitoring details, and legal notice."},
+    {"start_row": 286, "end_row": 292, "category": "produced", "start": 1672.38, "end": 1701.48, "note": "Monday.com commercial with product pitch and CTA."},
+    {"start_row": 374, "end_row": 377, "category": "network_promo", "start": 2283.54, "end": 2314.08, "note": "MrBallen and SiriusXM Podcast Plus show/channel promotion; preceding story credits are editorial."},
+    {"start_row": 380, "end_row": 390, "category": "produced", "start": 2337.48, "end": 2368.86, "note": "Soma Intimates commercial with discount code and URL."},
+    {"start_row": 391, "end_row": 400, "category": "produced", "start": 2368.86, "end": 2399.04, "note": "Repeated SimpliSafe commercial with discount and legal notice."}
+  ],
+  "notes": [
+    "Transcript-only review; no audio reviewed.",
+    "Reviewer-c classifies the USAA segment as produced because the transcript provides commercial copy but no sponsor relationship; the closing MrBallen/SiriusXM segment is network_promo, while story credits and sign-off rows are editorial.",
+    "Reviewer-c adds the Soma Intimates commercial at rows 380-390, which reviewer-a missed, and narrows reviewer-b's closing network-promo span to rows 374-377."
+  ]
+}

@@ -1,0 +1,19 @@
+{
+  "candidate_identity": "9fa4caec50c7d5c32e40e15da4adadd3be55b3b86acbe8b610610755070b9d97",
+  "checkpoint_sha256": "28a7e2733e9643f62e525b45e58a465eca9d2bab4250d713531275ac8beb0bfb",
+  "files": {
+    "config.json": "684629fbe41622204ed80e18c23a58ff2747ed853acc81847206f96f3abf91ab",
+    "engine-policy.json": "877014b798a8016d6707e25bb835736e75cd18f84dcde27253731b8fafd900e4",
+    "release.json": "18bf6841d8fd7fc230602786e9efab45a26d3408c96f4b43f9767e15b19f5f8a",
+    "component-parity.json": "5d186365e8c7069d1f4db9a96748f96751ca3017259e5c234909b886919ef625",
+    "tokenizer/vocab.txt": "07eced375cec144d27c900241f3e339478dec958f92fddbc551f295c992038a3",
+    "AdClassifier.mlpackage/Manifest.json": "0530213170e80c081c78f672b5b39f463a4a9b20f82af9326b12c11664cd9a27",
+    "AdEpisode.mlpackage/Manifest.json": "0d7b2d104d15479c37cc33aecf28e93be011be558144d24663aaf3276ab13b1c",
+    "AdClassifier.mlpackage/Data/com.apple.CoreML/model.mlmodel": "f202c38cc3e3be130443db3a9f06793fd7d3d2de3f1e3a732a5e539b3818e0a6",
+    "AdClassifier.mlpackage/Data/com.apple.CoreML/weights/weight.bin": "5189b7e3093ded3b789fef8cf248bedc3eb6215b62a175e49930e5938c89cd2e",
+    "AdEpisode.mlpackage/Data/com.apple.CoreML/model.mlmodel": "ded177a26c0e1d78285579420b591ab9499e2db2e3caccf3fc373b84e9ef729b",
+    "AdEpisode.mlpackage/Data/com.apple.CoreML/weights/weight.bin": "9acde2a048247dd1f049b3abe4755d6262e08088edf5eae665a0b81aba369e53"
+  },
+  "release_eligible": false,
+  "export_note": "Core ML conversion and numeric checks completed; manifest finalized in a clean process after a coremltools interpreter/GIL cleanup crash."
+}

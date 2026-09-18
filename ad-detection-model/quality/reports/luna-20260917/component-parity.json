@@ -1,0 +1,65 @@
+{
+  "candidate_identity": "9fa4caec50c7d5c32e40e15da4adadd3be55b3b86acbe8b610610755070b9d97",
+  "passed": true,
+  "component_only": true,
+  "text_embedding_max_error": 5.9604644775390625e-06,
+  "head": [
+    {
+      "rows": 1,
+      "maximum_logit_error": {
+        "scores": 3.5762786865234375e-07,
+        "starts": 2.980232238769531e-07,
+        "ends": 2.980232238769531e-07
+      }
+    },
+    {
+      "rows": 7,
+      "maximum_logit_error": {
+        "scores": 3.337860107421875e-06,
+        "starts": 4.76837158203125e-07,
+        "ends": 9.5367431640625e-07
+      }
+    },
+    {
+      "rows": 32,
+      "maximum_logit_error": {
+        "scores": 1.9073486328125e-06,
+        "starts": 9.5367431640625e-07,
+        "ends": 9.5367431640625e-07
+      }
+    },
+    {
+      "rows": 128,
+      "maximum_logit_error": {
+        "scores": 3.337860107421875e-06,
+        "starts": 1.430511474609375e-06,
+        "ends": 1.9073486328125e-06
+      }
+    },
+    {
+      "rows": 1280,
+      "maximum_logit_error": {
+        "scores": 2.4437904357910156e-05,
+        "starts": 9.298324584960938e-06,
+        "ends": 1.2993812561035156e-05
+      }
+    },
+    {
+      "rows": 2048,
+      "maximum_logit_error": {
+        "scores": 4.506111145019531e-05,
+        "starts": 1.6927719116210938e-05,
+        "ends": 2.3484230041503906e-05
+      }
+    }
+  ],
+  "encoder_precision": "fp32",
+  "text_numeric_smoke_passed": true,
+  "unchanged_encoder_package_sha256": null,
+  "release_eligible": false,
+  "missing": [
+    "Swift end-to-end transcript/interval parity",
+    "physical-device qualification",
+    "gold quality gates"
+  ]
+}

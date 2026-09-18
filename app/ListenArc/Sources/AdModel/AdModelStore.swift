@@ -51,6 +51,7 @@ actor AdModelStore {
     private var cached: CachedModel?
     private var cachedValidation: CachedValidation?
     private var verifierCache: (identity: String, units: MLComputeUnits, model: CoreMLModelBox)?
+    private var betaCache: (units: MLComputeUnits, snapshot: AdDetectionReleaseSnapshot, config: AdModelConfig)?
     private var contextCache: (identity: String, units: MLComputeUnits, model: CoreMLModelBox)?
 
     private var modelsDirectory: URL {
@@ -249,10 +250,12 @@ actor AdModelStore {
 
     /// The config a caller needs for reporting, without the model attached.
     func configuration() throws -> AdModelConfig {
-        try load().config
+        if AdModelSettings.refineBoundaries, validatedInstalledRelease() == nil,
+           let beta = try? bundledBeta() { return beta.config }
+        return try load().config
     }
 
-    func releaseIdentity() throws -> String { try load().releaseIdentity }
+    func releaseIdentity() throws -> String { try detectionReleaseSnapshot().identity }
 
     /// Select all inputs for a detection run in one actor-isolated operation.
     /// If a legacy installed release is hash-valid but cannot compile/load, it
@@ -260,6 +263,7 @@ actor AdModelStore {
     func detectionReleaseSnapshot() throws -> AdDetectionReleaseSnapshot {
         let diagnosticSpan = DiagnosticSpan.begin("AdModel.AdModelStore.detectionReleaseSnapshot")
         defer { diagnosticSpan?.end() }
+        let refineBoundaries = AdModelSettings.refineBoundaries
         if let validated = validatedInstalledRelease() {
             do {
                 let loaded = try loadInstalled(validated: validated)
@@ -275,6 +279,11 @@ actor AdModelStore {
             }
         }
 
+        if refineBoundaries {
+            do { return try bundledBeta().snapshot }
+            catch { Diagnostics.emit("AdModel.boundaryBeta.unavailable", outcome: "fallback", error: error) }
+        }
+        betaCache = nil
         let policyURL = try bundledPolicyURL()
         let policy = try AdEnginePolicy.load(from: policyURL)
         do {
@@ -292,6 +301,43 @@ actor AdModelStore {
                 policy: policy, adapter: nil,
                 identity: "bundled-policy-\(policyIdentity)-model-none")
         }
+    }
+
+    /// A separately validated experimental bundle; installed user releases retain priority.
+    /// All components and metadata are selected together and bound into the run identity.
+    private func bundledBeta() throws -> (snapshot: AdDetectionReleaseSnapshot, config: AdModelConfig) {
+        let units = Self.preferredComputeUnits
+        if let betaCache, betaCache.units == units { return (betaCache.snapshot, betaCache.config) }
+        func resource(_ name: String, _ ext: String) throws -> URL {
+            guard let url = Bundle.main.url(forResource: name, withExtension: ext) else {
+                throw AdModelStoreError.missingResource(name)
+            }
+            return url
+        }
+        let configURL = try resource("admodel-beta-config", "json")
+        let policyURL = try resource("admodel-beta-policy", "json")
+        let encoderURL = try resource("AdClassifierBeta", "mlmodelc")
+        let contextURL = try resource("AdEpisodeBeta", "mlmodelc")
+        let vocabularyURL = try resource("vocab", "txt")
+        let config = try decodeConfig(at: configURL)
+        let policy = try AdEnginePolicy.load(from: policyURL)
+        guard config.schemaVersion == 5, config.experimental, !config.gatePassed,
+              config.verifierModelSHA256 == nil, policy.decode.mode == .span,
+              !policy.passthrough, policy.policyVersion == config.modelVersion else {
+            throw AdModelStoreError.invalidBundle
+        }
+        var material = Data()
+        for url in [configURL, policyURL, encoderURL, contextURL, vocabularyURL] {
+            material.append(Data(try AdModelReleaseLayout.contentSHA256(url, fileManager: fileManager).utf8))
+        }
+        let identity = "bundled-beta-" + SHA256.hash(data: material).map { String(format: "%02x", $0) }.joined()
+        let adapter = AdEpisodeAdapter(
+            encoder: CoreMLModelBox(try Self.loadModel(at: encoderURL, units: units)),
+            context: CoreMLModelBox(try Self.loadModel(at: contextURL, units: units)),
+            tokenizer: try WordPiece(vocabularyURL: vocabularyURL, bertCompatible: true), config: config)
+        let snapshot = AdDetectionReleaseSnapshot(policy: policy, adapter: adapter, identity: identity)
+        betaCache = (units, snapshot, config)
+        return (snapshot, config)
     }
 
     func activateRelease(from stagedDirectory: URL) throws {
@@ -317,6 +363,10 @@ actor AdModelStore {
 
     func availability() -> AdModelAvailability {
         do {
+            if AdModelSettings.refineBoundaries, validatedInstalledRelease() == nil {
+                let beta = try bundledBeta()
+                return .ready(version: beta.config.modelVersion, experimental: true)
+            }
             let loaded = try load()
             // A two-stage release is usable only when both models load.
             _ = try makeAdapter(from: loaded)

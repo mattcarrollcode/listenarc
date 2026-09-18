@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "id": "r006-mick-unplugged-1731755953",
+  "reviewer": "luna-a",
+  "model": "gpt-5.6-luna",
+  "basis": "transcript_only",
+  "audio_reviewed": false,
+  "complete_transcript_review": true,
+  "audio_sha256": "5591dd51e68a5647c23cc827ca459d84b178a24c7d20592940b17c58c614c800",
+  "transcript_sha256": "7cea461e19e7590793a42e4e9232e4887ee33d2d34a9a5a70d2406b3ca0002bc",
+  "reviewed_row_ranges": [[0, 525]],
+  "spans": [
+    {"start_row": 174, "end_row": 202, "category": "ambiguous", "start": 820.56, "end": 966.06, "note": "Extended guest-brand discussion includes an explicit show-notes link and product praise, but no paid sponsorship disclosure."},
+    {"start_row": 203, "end_row": 222, "category": "sponsorship", "start": 966.06, "end": 1038.72, "note": "Complete Chime sponsor read with benefits, URL, listener offer, and legal terms."},
+    {"start_row": 262, "end_row": 291, "category": "ambiguous", "start": 1253.58, "end": 1365.7199375, "note": "Guest-business giveaway, Instagram CTA, gift-card offer, and repeated product promotion without disclosure."},
+    {"start_row": 293, "end_row": 313, "category": "sponsorship", "start": 1368.18, "end": 1442.46, "note": "Complete Chime sponsor read with URL, listener offer, and legal terms."},
+    {"start_row": 497, "end_row": 516, "category": "ambiguous", "start": 2053.44, "end": 2123.1, "note": "Closing guest-business CTA to support, visit the online store, order cookbooks, and enter a product giveaway; no disclosure."}
+  ],
+  "notes": ["Transcript-only review; no audio listened to."]
+}

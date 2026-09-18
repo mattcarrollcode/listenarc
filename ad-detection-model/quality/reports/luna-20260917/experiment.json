@@ -1,0 +1,372 @@
+{
+  "schema": 1,
+  "gold": false,
+  "audio_reviewed": false,
+  "label_basis": "model_consensus",
+  "episodes": 40,
+  "hours": 24.75380703125,
+  "trained_candidate": "9fa4caec50c7d5c32e40e15da4adadd3be55b3b86acbe8b610610755070b9d97",
+  "selection": "Selected .8/.35 on development; among trained-head trials not exceeding shipped baseline content loss and false-event rates, maximize complete-break rate then ad recall. Verifiers rejected for recall collapse. No test feedback used in selection.",
+  "records": [
+    {
+      "id": "r046-tony-mantor-why-not-me-1688757384",
+      "split": "development",
+      "group": "iHeartPodcasts",
+      "audio_sha256": "59452aadb91859c43fdea272863b332539e1f20e88108595f369fd0a3b5ef8b9",
+      "transcript_sha256": "c567f54629f0f2ca8ac3dbcda5b004b255bfaec7439d9db4a091c139dd7ebab9",
+      "duration": 2240,
+      "unresolved_rows": 0
+    },
+    {
+      "id": "r076-live-free-with-josh-howerton-1669321198",
+      "split": "test",
+      "group": "Lakepointe Church",
+      "audio_sha256": "5f5f82b47ef3baee20cbcc887a8327924232211e58bf2069bacab92dd7453af7",
+      "transcript_sha256": "045c1288d96883e38250a3a8a933a53cc648737dcfbb5e84c3cbb3dc5f06c2f6",
+      "duration": 5889.28,
+      "unresolved_rows": 0
+    },
+    {
+      "id": "r019-real-af-with-andy-frisella-1012570406",
+      "split": "test",
+      "group": "Andy Frisella",
+      "audio_sha256": "b8e1f43bb369597d9b45a8531af6f84c22c3bf56242509d9878fbf7a4f1b4566",
+      "transcript_sha256": "9c7181215969cb507281c658ff421dd86a8d7ac71117009e3c57ebd10ca622b1",
+      "duration": 4546.92,
+      "unresolved_rows": 0
+    },
+    {
+      "id": "r008-dateline-nbc-1464919521",
+      "split": "train",
+      "group": "NBC News",
+      "audio_sha256": "2f60245409183b02a8d4ed74f730797fe0c8516ce0a72ce38e14692894664c8e",
+      "transcript_sha256": "ba378466b7f1a5456a08f91e80e7081c618dc85cbd3137a9890358a2f62adc92",
+      "duration": 256.9143125,
+      "unresolved_rows": 0
+    },
+    {
+      "id": "r077-rotten-mango-1517954480",
+      "split": "test",
+      "group": "Stephanie Soo",
+      "audio_sha256": "b2c46f38b06a04da975437e43eeb47a310ced39b4926b0d1a622e94933e0e54b",
+      "transcript_sha256": "6d950811781f345d41b66b50ab0145d82802daac3efcff911001d5e27851f3a2",
+      "duration": 2976.3135,
+      "unresolved_rows": 16
+    },
+    {
+      "id": "r051-tony-mantor-s-almost-live-nashville-1751194045",
+      "split": "train",
+      "group": "Tony Mantor",
+      "audio_sha256": "a35115e13481a29d99d224f3349cce9f030409d1569cd7ac387c3470d0c38567",
+      "transcript_sha256": "67859dadc337ff74146e29be889ec8e2bfe4aa80c78017eb7a4469e73160d5f8",
+      "duration": 1487.569,
+      "unresolved_rows": 0
+    },
+    {
+      "id": "r027-mrballen-podcast-strange-dark-mysterious-stories-1608813794",
+      "split": "development",
+      "group": "Ballen Studios",
+      "audio_sha256": "22afa2d7ea0c99d969a0d3cbc94882bf72e7151773c65b9a64d16d7d9b91a259",
+      "transcript_sha256": "058e0e07c4e0bf620b301ebbb605e6bbc9e398cb6edb26b682fac33291c5392c",
+      "duration": 2399.2163125,
+      "unresolved_rows": 0
+    },
+    {
+      "id": "r047-conan-obrien-needs-a-friend-1438054347",
+      "split": "test",
+      "group": "Team Coco & Earwolf",
+      "audio_sha256": "ea27523ada02708086f041c494d868901b38d67a70a4833e9cdc4a6851680eb8",
+      "transcript_sha256": "0d8a4fa8038009173e5384d49299b48f18607d52270765dddca4ccd88ab8a3b1",
+      "duration": 4449.5935,
+      "unresolved_rows": 10
+    },
+    {
+      "id": "r039-the-meidastouch-podcast-1510240831",
+      "split": "calibration",
+      "group": "MeidasTouch Network",
+      "audio_sha256": "14528baf259a9a04164a669baba91268cc47794f2972257223b6b93f23e666ee",
+      "transcript_sha256": "ffef314df9096896804b2f82f3263d067932f8072da7e262a78855ef30aaf42b",
+      "duration": 1156.8065625,
+      "unresolved_rows": 0
+    },
+    {
+      "id": "r053-world-war-ii-with-tom-hanks-1896760409",
+      "split": "train",
+      "group": "The HISTORY Channel | Back Pocket Studios | Audacy",
+      "audio_sha256": "d7e219ec7785e2c93d2f4300ac9bb293750a5aedb06f6e9571017cd3321c5417",
+      "transcript_sha256": "455cf83cbffe3294433c774fb6fc29b49077973211a73bcc1e91174fe74b8490",
+      "duration": 2389.0808125,
+      "unresolved_rows": 0
+    },
+    {
+      "id": "r041-my-favorite-murder-with-karen-kilgariff-and-geor-1074507850",
+      "split": "development",
+      "group": "Exactly Right and iHeartPodcasts",
+      "audio_sha256": "ff89c3be6f9c58b376b8dea9e1117d34e6708aefdf0db59fc4b079653b99d2e9",
+      "transcript_sha256": "155d6ce5b6a45592bd82757823f28965efc5249d799a98f8aa5c97bd27754797",
+      "duration": 1948.8914375,
+      "unresolved_rows": 0
+    },
+    {
+      "id": "r074-morning-wire-1576594336",
+      "split": "train",
+      "group": "The Daily Wire",
+      "audio_sha256": "ad3bc7bea8a9a62d0dbc454310c4d984b9520ddff054ef353058bd0312749335",
+      "transcript_sha256": "f75373ff08147c6c7e639ced9eb86afca3257cf164ba40cbc4db7eddfb118615",
+      "duration": 1402.3053125,
+      "unresolved_rows": 0
+    },
+    {
+      "id": "r090-founder-s-story-1505698509",
+      "split": "train",
+      "group": "IBH Media",
+      "audio_sha256": "06b426dc6948611044a96361053505ddfe9e49ab229d787a35bd5af5e5c374bd",
+      "transcript_sha256": "19084b45c0726450ccf4dfd08b5c4191eae976859833e042f022846654a13828",
+      "duration": 1435.4285625,
+      "unresolved_rows": 1
+    },
+    {
+      "id": "r042-the-level-up-podcast-w-paul-alex-1733135157",
+      "split": "calibration",
+      "group": "Paul Alex Espinoza",
+      "audio_sha256": "c29b9890217752d7b06c91618bcc28330b2cdce394ca58a9801386a1365506f2",
+      "transcript_sha256": "fbbb992075bcf30a48235975a115ae071847d0b2bd61117568ecea773829e51a",
+      "duration": 173.856,
+      "unresolved_rows": 0
+    },
+    {
+      "id": "r006-mick-unplugged-1731755953",
+      "split": "development",
+      "group": "Mick Hunt",
+      "audio_sha256": "5591dd51e68a5647c23cc827ca459d84b178a24c7d20592940b17c58c614c800",
+      "transcript_sha256": "7cea461e19e7590793a42e4e9232e4887ee33d2d34a9a5a70d2406b3ca0002bc",
+      "duration": 2145.9591875,
+      "unresolved_rows": 75
+    },
+    {
+      "id": "r012-pod-save-america-1192761536",
+      "split": "test",
+      "group": "Pod Save America",
+      "audio_sha256": "c1609427ef27d6872c3478a1a9b6d1cb7a29a65e91adaf100cd66c0e6d730f6b",
+      "transcript_sha256": "7821fe23a1fc121d7a927981ccd94842a37a7960656223a1426b99b57606c6a4",
+      "duration": 4800.072,
+      "unresolved_rows": 0
+    },
+    {
+      "id": "r049-dateline-originals-1721921086",
+      "split": "train",
+      "group": "NBC News",
+      "audio_sha256": "bc4c910901314556a38bf946308ea5dbe0124769c0a7eb35b077da52baab8510",
+      "transcript_sha256": "b9dfb3b0d2bea6201a3b0a295eb8d2460b98099c56571613814ee31a3c99c225",
+      "duration": 2351.36,
+      "unresolved_rows": 0
+    },
+    {
+      "id": "r100-modern-wisdom-1347973549",
+      "split": "test",
+      "group": "Chris Williamson",
+      "audio_sha256": "de1ba43f4405fb424d930d2dab04e04ef48be84b588f7473f184696580bbdbed",
+      "transcript_sha256": "c816eed9c35c647ca3c9de579cbbc32c18a3ad719b0d367fee7de7c16a509e7d",
+      "duration": 7563.1804375,
+      "unresolved_rows": 3
+    },
+    {
+      "id": "r030-the-megyn-kelly-show-1532976305",
+      "split": "train",
+      "group": "SiriusXM",
+      "audio_sha256": "9380b4985d3ff90262e5ca73ccabc4adf248f94e602c44aa6778296fd1a4ac08",
+      "transcript_sha256": "842ac586f4997c7801e1905794410733ce1fd7126c0ee4a24715e3c96f8ed709",
+      "duration": 1065.038375,
+      "unresolved_rows": 0
+    },
+    {
+      "id": "r054-love-trapped-1878220033",
+      "split": "test",
+      "group": "iHeartPodcasts and Glass Podcasts",
+      "audio_sha256": "7371994f24e45da50030ef79df90940c5235ca4512e23e006198c45aa3808a9e",
+      "transcript_sha256": "e2cb3e8a7b17dc72c6cc33df9b451529dc1b8edb60594a7c5b48a5a8afb4b048",
+      "duration": 1330.9649375,
+      "unresolved_rows": 1
+    },
+    {
+      "id": "r057-notes-from-the-edge-1896943121",
+      "split": "test",
+      "group": "Gamut Podcast Network",
+      "audio_sha256": "e64d5e9f2ac9920d3f7cf2f7f0a8222847e67baf5307503d0dd55c0f24fb1379",
+      "transcript_sha256": "8a4d6cbcf3a5f16175de748acc0b780acfa1814d4bdfb554fc25933573831fe2",
+      "duration": 1939.9053125,
+      "unresolved_rows": 0
+    },
+    {
+      "id": "r072-3-takeaways-1526080983",
+      "split": "test",
+      "group": "Lynn Thoman",
+      "audio_sha256": "bc46a34f0370dabfcf62681100235394d4590ac4fdc995a76c090d7879ae8155",
+      "transcript_sha256": "69cee33b0eb2fd7f57c2a852331885b63d89d4dddaf138155ddd4b546e37b987",
+      "duration": 1360.457125,
+      "unresolved_rows": 0
+    },
+    {
+      "id": "r032-the-bible-in-a-year-with-fr-mike-schmitz-1539568321",
+      "split": "train",
+      "group": "Ascension",
+      "audio_sha256": "f042c789faa4e7fa85518ef2e734bf01c5fc1f862bc9f18e333dd05b81ffb50f",
+      "transcript_sha256": "f66c193bffef22555f980c4cfa256ec7aef17a2333d4a7a4ef2646510eb0554e",
+      "duration": 1760.7053125,
+      "unresolved_rows": 0
+    },
+    {
+      "id": "r091-nothing-much-happens-bedtime-stories-to-help-you-1378040733",
+      "split": "train",
+      "group": "Wellness Loud",
+      "audio_sha256": "e32eb0a2146e82dc3ce8970510de1e08eaf6a30fd34629c563f82d7a2255d88b",
+      "transcript_sha256": "9078248396e918b060a1497cc26a787c6b97e6bc6eaac156aedff473d1305f50",
+      "duration": 2294.909375,
+      "unresolved_rows": 0
+    },
+    {
+      "id": "r001-the-daily-1200361736",
+      "split": "development",
+      "group": "The New York Times",
+      "audio_sha256": "64efd3ada8b55dfb3c845da4537b058b4744c897bcf276278fb8a46764e853c9",
+      "transcript_sha256": "f3965ea1ff75fdbd82a3bc7b3d79191636250798eefde8de952914dbac848f12",
+      "duration": 1621.3681875,
+      "unresolved_rows": 0
+    },
+    {
+      "id": "r024-habits-and-hustle-1451897026",
+      "split": "development",
+      "group": "Jen Cohen",
+      "audio_sha256": "bfa88f0ab20c0aab147d5159cb9275878207ebd99c5d2cebc66cba7ae9259d0a",
+      "transcript_sha256": "15ce9e942dc37e802ba254ad09dab27043530a6b32e73a21a634dce7b6eaa4c1",
+      "duration": 1099.128,
+      "unresolved_rows": 0
+    },
+    {
+      "id": "r033-right-about-now-legendary-business-advice-1346054199",
+      "split": "train",
+      "group": "The Radcast Network",
+      "audio_sha256": "f4d9f8aa8bcecb1819ec7cf4eae8d656e14eb7ce26ee6e0e7705d9272edf05fe",
+      "transcript_sha256": "ee829999cdde3a2cff949b9ae3f7a0b4f4b236e59d2420f33b28cc57735bd90d",
+      "duration": 2148.022875,
+      "unresolved_rows": 9
+    },
+    {
+      "id": "r014-the-dylan-gemelli-podcast-1780873400",
+      "split": "calibration",
+      "group": "Dylan Gemelli",
+      "audio_sha256": "d9602a2d0b35a3fd88797dc3aa9c06398d2a67ca792e34adf29be2b06f19d82e",
+      "transcript_sha256": "89c9c6158069720f5e13bbb480072705f8d2a8469f627ff8e218af207ce0921d",
+      "duration": 1281.149375,
+      "unresolved_rows": 0
+    },
+    {
+      "id": "r007-up-first-from-npr-1222114325",
+      "split": "test",
+      "group": "NPR",
+      "audio_sha256": "6d4761a59f5e0d68d50188299229abb96154df22cf1e4e1924cded03adece94d",
+      "transcript_sha256": "e7abd3b5d634fd660c15708cd623c680f0959a5a6d44c5695daaf5b6b93c1bf6",
+      "duration": 911.542875,
+      "unresolved_rows": 0
+    },
+    {
+      "id": "r068-npr-news-now-121493675",
+      "split": "test",
+      "group": "NPR",
+      "audio_sha256": "2e0cb56f4ae0517af8801c3b4d891870e617ae2675164f618d51b91a43a18326",
+      "transcript_sha256": "9e5fc2b7f4dafb846f18eae4ac6d74c218386a41802ee1bfde88f969496f257c",
+      "duration": 323.68325,
+      "unresolved_rows": 0
+    },
+    {
+      "id": "r063-the-code-to-winning-1743122445",
+      "split": "test",
+      "group": "Kagiso Dikane",
+      "audio_sha256": "74f97232c8707ee0e2da17b08c9f866aede6170d54c8c41468278ec4dcb299f6",
+      "transcript_sha256": "cb51865cef1eff2927b44f6c07a4d0ff67b0a680ed75eed239d867e0dbd97d7a",
+      "duration": 2988.1991875,
+      "unresolved_rows": 705
+    },
+    {
+      "id": "r059-snapped-women-who-murder-1145089790",
+      "split": "test",
+      "group": "Oxygen",
+      "audio_sha256": "399816bc033b4c8431ae55eb1399cd59fdbc8bc983419afd0454b57088f898b4",
+      "transcript_sha256": "a9667828e30e4309e00b14cca7659f09951507ea206a8ba41725e02c8bbdb930",
+      "duration": 2526.1191875,
+      "unresolved_rows": 0
+    },
+    {
+      "id": "r064-business-mvp-6788010464",
+      "split": "train",
+      "group": "Sammy Peterson",
+      "audio_sha256": "b9726fa05a08ab10890f2c6f6c197027e6541bff2a31abbddbad5e00cf1a71a2",
+      "transcript_sha256": "e8d494ca362935d8006709b2cccb6256074364ae57fa7d2a6d4b7fdc32a66e6b",
+      "duration": 2040.0849375,
+      "unresolved_rows": 38
+    },
+    {
+      "id": "r043-on-the-line-with-jim-pyne-6794668286",
+      "split": "test",
+      "group": "Jim",
+      "audio_sha256": "b619625ec1f71cc5208ee1dcf8ea1fc7f8e4d73927cf14253006da8dc01ac22e",
+      "transcript_sha256": "79f4d97ca24409b9315385cad640c34bb17247c960e9b4da9d09152855290bcc",
+      "duration": 2279.4188125,
+      "unresolved_rows": 2
+    },
+    {
+      "id": "r069-wait-wait-don-t-tell-me-121493804",
+      "split": "test",
+      "group": "NPR",
+      "audio_sha256": "9ef1d364eb2707291f98784075bf6bba3817f74bab48e8c30149f20bd7e1ed13",
+      "transcript_sha256": "46fb924982a287b7bd7f95b017d01266970f7efcd64b6a1392f2b185eeeb4249",
+      "duration": 3153.86775,
+      "unresolved_rows": 58
+    },
+    {
+      "id": "r085-the-bible-recap-1440833267",
+      "split": "train",
+      "group": "Tara-Leigh Cobble",
+      "audio_sha256": "844177d8d2a9c7d4aa0a2e336dc1596167b8f4383ec9879b26fd1c0bd1d1d9f2",
+      "transcript_sha256": "b70e19639ebcc109967ea7ddcc1b25313ef29c332d06e192369136f513bdeab3",
+      "duration": 413.02375,
+      "unresolved_rows": 0
+    },
+    {
+      "id": "r021-what-happened-to-the-mcstays-6791300569",
+      "split": "train",
+      "group": "ABC News",
+      "audio_sha256": "00122ebbfdf53621afdb60f92e680369ee32aa2e4ec3da77ccf02a5642dce6b0",
+      "transcript_sha256": "17eb95452b96bbc7fdcf9b5b158380c15e138388d7789d840a3fe1945ae08a03",
+      "duration": 1875.6701875,
+      "unresolved_rows": 0
+    },
+    {
+      "id": "r061-creating-confidence-with-heather-monahan-1462192400",
+      "split": "development",
+      "group": "Heather Monahan | YAP Media",
+      "audio_sha256": "f4ef40d09f773105b0826cbc5e2ca5229168635acbc9dbe92cb3ee1fc79efbfe",
+      "transcript_sha256": "98d402ce9c45392739c95606ec455585370a13bf07bf92b8e1bc301ee38921c7",
+      "duration": 2026.8669375,
+      "unresolved_rows": 0
+    },
+    {
+      "id": "r038-the-jamie-kern-lima-show-1728723635",
+      "split": "train",
+      "group": "Jamie Kern Lima",
+      "audio_sha256": "59a1e12f6d098f75d64a3f30e0eb341d1f2926d827bea36d34a9c2942ff17f0c",
+      "transcript_sha256": "622f7f4e44e91601be878f2dc5e29191fccb706e04e084c01654b45f5997f5f2",
+      "duration": 1828.96325,
+      "unresolved_rows": 33
+    },
+    {
+      "id": "r097-fresh-air-214089682",
+      "split": "test",
+      "group": "NPR",
+      "audio_sha256": "9ed79e7fec2ef9c184328c6b025d06debb31396fff470a6706d53c5d573fe2bd",
+      "transcript_sha256": "521cf34abea10c54629f0238a3d7f16903adc8ba78ca00a438f291c5a9bfa3e2",
+      "duration": 3231.869375,
+      "unresolved_rows": 1
+    }
+  ]
+}

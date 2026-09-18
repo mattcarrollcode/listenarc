@@ -1,0 +1,23 @@
+{
+  "schema": 1,
+  "id": "r091-nothing-much-happens-bedtime-stories-to-help-you-1378040733",
+  "reviewer": "luna-c",
+  "model": "gpt-5.6-luna",
+  "basis": "transcript_only",
+  "audio_reviewed": false,
+  "complete_transcript_review": true,
+  "audio_sha256": "e32eb0a2146e82dc3ce8970510de1e08eaf6a30fd34629c563f82d7a2255d88b",
+  "transcript_sha256": "9078248396e918b060a1497cc26a787c6b97e6bc6eaac156aedff473d1305f50",
+  "reviewed_row_ranges": [[0, 490]],
+  "spans": [
+    {"start_row": 0, "end_row": 1, "category": "self_promo", "start": 0, "end": 10.62, "note": "Premium subscription, bonus episode, and ad-free listening CTA."},
+    {"start_row": 2, "end_row": 13, "category": "host_read", "start": 10.62, "end": 88.62, "note": "Nature Sunshine host-read with first-person product use, discount code, and URL."},
+    {"start_row": 28, "end_row": 29, "category": "self_promo", "start": 160.38, "end": 173.58, "note": "Show merchandise, premium feed, and community-app CTA."},
+    {"start_row": 44, "end_row": 46, "category": "self_promo", "start": 222.84, "end": 237.3, "note": "Nothing Much Happens app promotion for the two-part story."},
+    {"start_row": 54, "end_row": 65, "category": "host_read", "start": 257.5199375, "end": 344.28, "note": "OneSkin host-read with first-person product use, discount code, URL, and request to credit the show."}
+  ],
+  "notes": [
+    "Transcript-only review; no audio reviewed.",
+    "Independent full-transcript review; the remaining rows are the bedtime story and its editorial framing."
+  ]
+}

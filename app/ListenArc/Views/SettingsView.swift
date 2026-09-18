@@ -159,6 +159,9 @@ struct AdvancedSettingsView: View {
                 Toggle("Skip ads found only by the model", isOn: Binding(
                     get: { app.skipModelBlocks },
                     set: { app.skipModelBlocks = $0 }))
+                Toggle("Refine ad boundaries (beta)", isOn: Binding(
+                    get: { app.refineAdBoundaries },
+                    set: { app.refineAdBoundaries = $0 }))
                 Toggle("Run the ad model on the Neural Engine", isOn: Binding(
                     get: { app.adModelUsesNeuralEngine },
                     set: { app.adModelUsesNeuralEngine = $0 }))
@@ -169,7 +172,7 @@ struct AdvancedSettingsView: View {
             } header: {
                 Text("Ad detection")
             } footer: {
-                Text("Takes effect when an episode is prepared or its ads are found again.")
+                Text("Takes effect when an episode is prepared or its ads are found again. Boundary refinement tries to include complete ads and reject brief dialogue mistakes. It is still being evaluated; turn it off to use the original detector.")
             }
 
             Section {
@@ -208,6 +211,9 @@ struct AdvancedSettingsView: View {
         .task {
             await refreshAdModelStatus()
             lastReadiness = PreparationScheduler.lastReadiness()
+        }
+        .onChange(of: app.refineAdBoundaries) { _, _ in
+            Task { await refreshAdModelStatus() }
         }
         .sheet(isPresented: $showingShare) {
             if let exportURL {
@@ -273,8 +279,8 @@ struct AdvancedSettingsView: View {
     private func refreshAdModelStatus() async {
         adModelAvailability = await AdModelStore.shared.availability()
         adModelConfiguration = try? await AdModelStore.shared.configuration()
-        if let policy = try? await AdEnginePolicyStore.shared.load() {
-            adEnginePolicyVersion = policy.policyVersion
+        if let snapshot = try? await AdModelStore.shared.detectionReleaseSnapshot() {
+            adEnginePolicyVersion = snapshot.policy.policyVersion
         } else if let bundled = try? AdEnginePolicy.loadBundled() {
             // Detection uses the same bundled fallback, so report the policy
             // that will actually run.

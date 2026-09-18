@@ -67,7 +67,7 @@ def validate(record, verify_files=False, require_gold=False):
             raise ValueError('Unordered/invalid transcript')
         previous = a
     review = record['review']
-    if review.get('status') not in {'draft', 'reviewed', 'adjudicated', 'legacy'}:
+    if review.get('status') not in {'draft', 'reviewed', 'adjudicated', 'legacy', 'machine_reviewed'}:
         raise ValueError('Unknown review status')
     ids = set()
     previous = 0
@@ -111,3 +111,20 @@ def check_splits(records):
             if key in owners and owners[key] != r['split']:
                 raise ValueError(f'Cross-split leakage: {key}')
             owners[key] = r['split']
+
+
+def validate_supervision(record, allow_machine=False):
+    if record['review']['status'] != 'machine_reviewed':
+        return validate(record, require_gold=True)
+    validate(record)
+    review = record['review']
+    if not allow_machine:
+        raise ValueError('Model-reviewed labels require explicit research opt-in')
+    provenance = review.get('model_reviews', [])
+    if (review.get('basis') != 'transcript_only' or review.get('audio_reviewed') is not False
+            or review.get('gold') is not False or review.get('complete') is not True
+            or review.get('reviewed_ranges') != [[0, record['audio']['duration']]]
+            or len({v.get('reviewer') for v in provenance}) < 2
+            or any(not v.get('model') or len(v.get('sha256','')) != 64 for v in provenance)):
+        raise ValueError('Missing independent model review provenance')
+    return record

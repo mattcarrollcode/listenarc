@@ -1,0 +1,190 @@
+{
+  "schema": 1,
+  "candidate_identity": "9fa4caec50c7d5c32e40e15da4adadd3be55b3b86acbe8b610610755070b9d97",
+  "passed": true,
+  "kind": "Swift CPU Core ML versus Python full transcript and decoded intervals",
+  "runner_sha256": "a5f283146e7922fcd0b8a53b533c2dfdb4fb5c3b82e466e44805c265bb28ff45",
+  "export_manifest_sha256": "cac75c776da5185fa649593b8e1a7920622d727cc6ae88fcb981765dccfb2c45",
+  "checks": [
+    {
+      "id": "r007-up-first-from-npr-1222114325",
+      "maximum_probability_error": {
+        "probabilities": 3.28193473875249e-06,
+        "starts": 1.1971553268153023e-06,
+        "ends": 1.256223723211658e-06
+      },
+      "elapsed_seconds": 0.8001079559326172,
+      "intervals_match": true
+    },
+    {
+      "id": "r012-pod-save-america-1192761536",
+      "maximum_probability_error": {
+        "probabilities": 3.3358706497677026e-06,
+        "starts": 2.626046352760536e-06,
+        "ends": 2.207061792103282e-06
+      },
+      "elapsed_seconds": 4.44426703453064,
+      "intervals_match": true
+    },
+    {
+      "id": "r019-real-af-with-andy-frisella-1012570406",
+      "maximum_probability_error": {
+        "probabilities": 1.9395506319630496e-06,
+        "starts": 2.1017386706706498e-07,
+        "ends": 3.164679426431727e-07
+      },
+      "elapsed_seconds": 3.9528229236602783,
+      "intervals_match": true
+    },
+    {
+      "id": "r043-on-the-line-with-jim-pyne-6794668286",
+      "maximum_probability_error": {
+        "probabilities": 4.907900682804556e-07,
+        "starts": 5.659250957266992e-07,
+        "ends": 6.81274855994507e-07
+      },
+      "elapsed_seconds": 2.167781949043274,
+      "intervals_match": true
+    },
+    {
+      "id": "r047-conan-obrien-needs-a-friend-1438054347",
+      "maximum_probability_error": {
+        "probabilities": 6.938266597367182e-06,
+        "starts": 2.300329648180499e-06,
+        "ends": 2.3387486692560966e-06
+      },
+      "elapsed_seconds": 4.155209898948669,
+      "intervals_match": true
+    },
+    {
+      "id": "r054-love-trapped-1878220033",
+      "maximum_probability_error": {
+        "probabilities": 4.3011362316214274e-06,
+        "starts": 1.112479979414882e-06,
+        "ends": 1.7643342679063423e-06
+      },
+      "elapsed_seconds": 0.9599659442901611,
+      "intervals_match": true
+    },
+    {
+      "id": "r057-notes-from-the-edge-1896943121",
+      "maximum_probability_error": {
+        "probabilities": 3.752836096382328e-06,
+        "starts": 1.0753967484844473e-06,
+        "ends": 1.5239532479838225e-06
+      },
+      "elapsed_seconds": 1.1036779880523682,
+      "intervals_match": true
+    },
+    {
+      "id": "r059-snapped-women-who-murder-1145089790",
+      "maximum_probability_error": {
+        "probabilities": 7.926771160710055e-07,
+        "starts": 2.426991850892901e-07,
+        "ends": 2.49470424325271e-07
+      },
+      "elapsed_seconds": 1.815140962600708,
+      "intervals_match": true
+    },
+    {
+      "id": "r063-the-code-to-winning-1743122445",
+      "maximum_probability_error": {
+        "probabilities": 3.3870354105847156e-06,
+        "starts": 8.728775349881035e-07,
+        "ends": 1.2773003133098593e-06
+      },
+      "elapsed_seconds": 3.41647207736969,
+      "intervals_match": true
+    },
+    {
+      "id": "r068-npr-news-now-121493675",
+      "maximum_probability_error": {
+        "probabilities": 5.376484416896865e-06,
+        "starts": 1.0952522360163641e-06,
+        "ends": 2.1604113650264267e-06
+      },
+      "elapsed_seconds": 0.39716804027557373,
+      "intervals_match": true
+    },
+    {
+      "id": "r069-wait-wait-don-t-tell-me-121493804",
+      "maximum_probability_error": {
+        "probabilities": 4.50921208206001e-06,
+        "starts": 2.4598376013040824e-06,
+        "ends": 2.1402535648751275e-06
+      },
+      "elapsed_seconds": 5.94591498374939,
+      "intervals_match": true
+    },
+    {
+      "id": "r072-3-takeaways-1526080983",
+      "maximum_probability_error": {
+        "probabilities": 4.418493701807691e-06,
+        "starts": 1.1804577492724455e-06,
+        "ends": 2.126518326678317e-06
+      },
+      "elapsed_seconds": 3.1874449253082275,
+      "intervals_match": true
+    },
+    {
+      "id": "r076-live-free-with-josh-howerton-1669321198",
+      "maximum_probability_error": {
+        "probabilities": 4.320100813859362e-06,
+        "starts": 6.372540181098785e-07,
+        "ends": 6.53886485457722e-07
+      },
+      "elapsed_seconds": 18.340404987335205,
+      "intervals_match": true
+    },
+    {
+      "id": "r077-rotten-mango-1517954480",
+      "maximum_probability_error": {
+        "probabilities": 7.462903093502504e-06,
+        "starts": 2.4859276820943244e-06,
+        "ends": 2.4901339210903206e-06
+      },
+      "elapsed_seconds": 8.317906022071838,
+      "intervals_match": true
+    },
+    {
+      "id": "r097-fresh-air-214089682",
+      "maximum_probability_error": {
+        "probabilities": 6.129920843200853e-06,
+        "starts": 1.4735938291821071e-06,
+        "ends": 3.2037327812317606e-06
+      },
+      "elapsed_seconds": 3.566029906272888,
+      "intervals_match": true
+    },
+    {
+      "id": "r100-modern-wisdom-1347973549",
+      "maximum_probability_error": {
+        "probabilities": 6.229707098903692e-06,
+        "starts": 1.6837912915623754e-06,
+        "ends": 2.298137191214522e-06
+      },
+      "elapsed_seconds": 6.8646320104599,
+      "intervals_match": true
+    }
+  ],
+  "records": {
+    "r076-live-free-with-josh-howerton-1669321198": "5863bc1a3f14a6a4a8b833817ad639fd30dc6da5dafae713bbb1f135c61b2b32",
+    "r019-real-af-with-andy-frisella-1012570406": "cd5f3c78fc5d3cee63b2879daf19fe0e0c16e700491471514981ad9228e575da",
+    "r077-rotten-mango-1517954480": "aa633bba1f8d71d3534d0f83384cb3e0cfb4bc74ea803b4851c6d9d0ad9a9f47",
+    "r047-conan-obrien-needs-a-friend-1438054347": "197fda3aa82f7a94d5721cbb265a4b673d57c729254c42a0711354fb99ee79c0",
+    "r012-pod-save-america-1192761536": "edbb3db811098a2aed67551750d8afbf038407d5b0204c6c4b6e56b6d810322f",
+    "r100-modern-wisdom-1347973549": "8dc3d9a3cdc6a2d9a12032d66e74ae9adc57ceb3f046bec81f6e30dc1aeafc4e",
+    "r054-love-trapped-1878220033": "c429f372c7d51c62567f9fd2e898d1ab2c8c0c88662633a4251513463d950f69",
+    "r057-notes-from-the-edge-1896943121": "ceddfc3908b47dbf84df5ff510029cba17e56b482d1c8b2d118d940d9f200158",
+    "r072-3-takeaways-1526080983": "cba6dae8452f3012520923637e63c71acf1213a312e4b8c6fa9cfc09473ecadb",
+    "r007-up-first-from-npr-1222114325": "e1abea655c29afea1fa889e22c1615621ce44a26c09bafc642cfe1d6cb13d988",
+    "r068-npr-news-now-121493675": "1897f848354459ab6121eb8a20e59c599c77102341e6cd4196c52a7d81984287",
+    "r063-the-code-to-winning-1743122445": "8828b4cbfb080649755269bc4cf2d24dad4ba067bfa4f1818251e3de1bf60b38",
+    "r059-snapped-women-who-murder-1145089790": "db54f3882e0562ea778b9dbe2645f9636dff3edb6e50f4cdf4dab085450b97a0",
+    "r043-on-the-line-with-jim-pyne-6794668286": "cb6bf7ec71f97544b8991e59e6edf2480f4a05b57c34a245794b39dffece122e",
+    "r069-wait-wait-don-t-tell-me-121493804": "b3aa6592eca885bca576b187939f984364b06907804717bc3659b04df72d51ff",
+    "r097-fresh-air-214089682": "eb4f1ec4a85d67a5b99593b60aa924effff18cd60ce7f0f5d4075571a2c746cf"
+  },
+  "physical_device": false,
+  "release_eligible": false
+}

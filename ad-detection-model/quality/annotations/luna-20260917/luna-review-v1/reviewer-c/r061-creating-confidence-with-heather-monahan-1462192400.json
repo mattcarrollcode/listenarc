@@ -1,0 +1,31 @@
+{
+  "schema": 1,
+  "id": "r061-creating-confidence-with-heather-monahan-1462192400",
+  "reviewer": "luna-c",
+  "model": "gpt-5.6-luna",
+  "basis": "transcript_only",
+  "audio_reviewed": false,
+  "complete_transcript_review": true,
+  "audio_sha256": "f4ef40d09f773105b0826cbc5e2ca5229168635acbc9dbe92cb3ee1fc79efbfe",
+  "transcript_sha256": "98d402ce9c45392739c95606ec455585370a13bf07bf92b8e1bc301ee38921c7",
+  "reviewed_row_ranges": [[0, 493]],
+  "spans": [
+    {"start_row": 0, "end_row": 4, "category": "host_read", "start": 0, "end": 23.58, "note": "Momentous creatine host-read with personal-use statement, discount code, and URL."},
+    {"start_row": 5, "end_row": 8, "category": "produced", "start": 23.58, "end": 43.14, "note": "NetSuite commercial with free-trial and business CTA."},
+    {"start_row": 9, "end_row": 12, "category": "produced", "start": 43.14, "end": 63, "note": "Square commercial with discount code and URL."},
+    {"start_row": 24, "end_row": 27, "category": "self_promo", "start": 111.18, "end": 127.6799375, "note": "Confidence bonus-episode and back-catalog promotion."},
+    {"start_row": 77, "end_row": 78, "category": "self_promo", "start": 445.62, "end": 451.74, "note": "Show transition promoting weekly guests and the Confidence brand."},
+    {"start_row": 79, "end_row": 94, "category": "host_read", "start": 451.74, "end": 528, "note": "Granola host-read with first-person product endorsement, free trial, and URL."},
+    {"start_row": 95, "end_row": 111, "category": "host_read", "start": 528, "end": 618.42, "note": "Momentous creatine host-read with first-person use, product benefits, discount code, and URL."},
+    {"start_row": 147, "end_row": 160, "category": "self_promo", "start": 764.04, "end": 821.46, "note": "Host's own book promotion with audiobook and purchase CTA."},
+    {"start_row": 236, "end_row": 237, "category": "self_promo", "start": 1079.76, "end": 1085.82, "note": "Show transition promoting weekly guests and the Confidence brand."},
+    {"start_row": 238, "end_row": 253, "category": "host_read", "start": 1085.82, "end": 1173.84, "note": "Repeated Momentous creatine host-read with personal endorsement, discount code, and URL."},
+    {"start_row": 254, "end_row": 263, "category": "host_read", "start": 1173.84, "end": 1254.42, "note": "Mindstone AI host-read with first-person event experience, product explanation, and URL; no sponsorship relationship is stated."},
+    {"start_row": 264, "end_row": 280, "category": "sponsorship", "start": 1254.42, "end": 1345.32, "note": "Square message explicitly says support for the episode comes from Square and includes product news and CTA."},
+    {"start_row": 462, "end_row": 469, "category": "self_promo", "start": 1960.2, "end": 1974, "note": "Show support CTA asking listeners for feedback, reviews, and shares."}
+  ],
+  "notes": [
+    "Transcript-only review; no audio reviewed.",
+    "Independent full-transcript review. The repeated Confidence transitions are self_promo, commercial first-person segments are host_read, and only the later Square segment is marked sponsorship because it explicitly says support comes from Square."
+  ]
+}

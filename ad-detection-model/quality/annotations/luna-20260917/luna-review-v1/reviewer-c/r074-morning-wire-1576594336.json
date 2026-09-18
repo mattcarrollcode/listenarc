@@ -1,0 +1,27 @@
+{
+  "schema": 1,
+  "id": "r074-morning-wire-1576594336",
+  "reviewer": "luna-c",
+  "model": "gpt-5.6-luna",
+  "basis": "transcript_only",
+  "audio_reviewed": false,
+  "complete_transcript_review": true,
+  "audio_sha256": "ad3bc7bea8a9a62d0dbc454310c4d984b9520ddff054ef353058bd0312749335",
+  "transcript_sha256": "f75373ff08147c6c7e639ced9eb86afca3257cf164ba40cbc4db7eddfb118615",
+  "reviewed_row_ranges": [[0, 292]],
+  "spans": [
+    {"start_row": 0, "end_row": 8, "category": "produced", "start": 0, "end": 45.5999375, "note": "Kalshi event-contract commercial with promotional code, risk warning, and regulatory URL."},
+    {"start_row": 24, "end_row": 34, "category": "produced", "start": 103.14, "end": 171.66, "note": "DeleteMe commercial with product explanation, discount code, and URL."},
+    {"start_row": 113, "end_row": 130, "category": "produced", "start": 527.94, "end": 590.52, "note": "Ethos life-insurance commercial with coverage pitch, quote CTA, and disclosures."},
+    {"start_row": 131, "end_row": 136, "category": "produced", "start": 590.52, "end": 625.14, "note": "My Patriot Supply preparedness commercial with giveaway and URL CTA."},
+    {"start_row": 247, "end_row": 248, "category": "network_promo", "start": 1191.96, "end": 1203.9, "note": "Daily Wire live all-access event promotion."},
+    {"start_row": 249, "end_row": 250, "category": "self_promo", "start": 1203.9, "end": 1214.8799375, "note": "Daily Wire subscriber membership and ad-free listening CTA."},
+    {"start_row": 251, "end_row": 252, "category": "network_promo", "start": 1214.88, "end": 1221.8999375, "note": "Daily Wire movie trailer and return-to-show promotion."},
+    {"start_row": 253, "end_row": 282, "category": "network_promo", "start": 1227.96, "end": 1343.1, "note": "Daily Wire movie trailer creative."},
+    {"start_row": 283, "end_row": 291, "category": "produced", "start": 1355.16, "end": 1401.96, "note": "Repeated Kalshi event-contract commercial with promotional code, risk warning, and regulatory URL."}
+  ],
+  "notes": [
+    "Transcript-only review; no audio reviewed.",
+    "Independent full-transcript review. Daily Wire's live event and movie material are network promotions; its subscription membership message is self_promo."
+  ]
+}

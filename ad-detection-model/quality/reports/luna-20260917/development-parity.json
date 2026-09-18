@@ -1,0 +1,91 @@
+{
+  "schema": 1,
+  "candidate_identity": "9fa4caec50c7d5c32e40e15da4adadd3be55b3b86acbe8b610610755070b9d97",
+  "passed": true,
+  "kind": "Swift CPU Core ML versus Python full transcript and decoded intervals",
+  "runner_sha256": "a5f283146e7922fcd0b8a53b533c2dfdb4fb5c3b82e466e44805c265bb28ff45",
+  "export_manifest_sha256": "cac75c776da5185fa649593b8e1a7920622d727cc6ae88fcb981765dccfb2c45",
+  "checks": [
+    {
+      "id": "r001-the-daily-1200361736",
+      "maximum_probability_error": {
+        "probabilities": 4.023979284117907e-06,
+        "starts": 1.9510726686211566e-06,
+        "ends": 3.523982387287905e-06
+      },
+      "elapsed_seconds": 1.2084609270095825,
+      "intervals_match": true
+    },
+    {
+      "id": "r006-mick-unplugged-1731755953",
+      "maximum_probability_error": {
+        "probabilities": 5.956485983005244e-06,
+        "starts": 2.563932576776784e-06,
+        "ends": 1.501500520306731e-06
+      },
+      "elapsed_seconds": 1.9008148908615112,
+      "intervals_match": true
+    },
+    {
+      "id": "r024-habits-and-hustle-1451897026",
+      "maximum_probability_error": {
+        "probabilities": 3.4499079582528402e-06,
+        "starts": 6.93805064864994e-07,
+        "ends": 1.1615566648942588e-06
+      },
+      "elapsed_seconds": 1.1281529664993286,
+      "intervals_match": true
+    },
+    {
+      "id": "r027-mrballen-podcast-strange-dark-mysterious-stories-1608813794",
+      "maximum_probability_error": {
+        "probabilities": 2.9206506801937593e-06,
+        "starts": 2.1509118444118513e-06,
+        "ends": 3.1609047712599647e-06
+      },
+      "elapsed_seconds": 1.9551589488983154,
+      "intervals_match": true
+    },
+    {
+      "id": "r041-my-favorite-murder-with-karen-kilgariff-and-geor-1074507850",
+      "maximum_probability_error": {
+        "probabilities": 2.9998940737629987e-06,
+        "starts": 1.2711918206398387e-06,
+        "ends": 1.83737634934511e-06
+      },
+      "elapsed_seconds": 1.8297029733657837,
+      "intervals_match": true
+    },
+    {
+      "id": "r046-tony-mantor-why-not-me-1688757384",
+      "maximum_probability_error": {
+        "probabilities": 3.4066982739222595e-06,
+        "starts": 2.4534031417555724e-06,
+        "ends": 2.3737335064777376e-06
+      },
+      "elapsed_seconds": 1.9110490083694458,
+      "intervals_match": true
+    },
+    {
+      "id": "r061-creating-confidence-with-heather-monahan-1462192400",
+      "maximum_probability_error": {
+        "probabilities": 7.552753813588886e-06,
+        "starts": 2.873380806289738e-06,
+        "ends": 3.540289763487303e-06
+      },
+      "elapsed_seconds": 2.00216805934906,
+      "intervals_match": true
+    }
+  ],
+  "records": {
+    "r046-tony-mantor-why-not-me-1688757384": "39323d231e114e093efc05d70e3df03a089dbd0e09450acd2f8232ffdf0f2f01",
+    "r027-mrballen-podcast-strange-dark-mysterious-stories-1608813794": "3c41576a7e5b3e4fd280d858706aa901819d8e5c371e2d2c22bd5c9b0f4d1f6c",
+    "r041-my-favorite-murder-with-karen-kilgariff-and-geor-1074507850": "2f72a081ee180b83150c3e298c40097b9181f11c19ecf96b051260e6c65760b2",
+    "r006-mick-unplugged-1731755953": "aa6ed95abcc84ef75d2cf53e721f4eb43aa838a146d248d034ab174b162c540e",
+    "r001-the-daily-1200361736": "d268b07a6c1a7c3e6e5ed01f2c189bb3f983308266aff737ec8737171f504cba",
+    "r024-habits-and-hustle-1451897026": "52a112b9b04734fbfdbee05765dead52a7e50c39d50310094cc5ef850da44be8",
+    "r061-creating-confidence-with-heather-monahan-1462192400": "f57fde30f77a8f1fefc214e0f60d449f93c7468aad6e00a0c2bebc3c15b1907a"
+  },
+  "physical_device": false,
+  "release_eligible": false
+}

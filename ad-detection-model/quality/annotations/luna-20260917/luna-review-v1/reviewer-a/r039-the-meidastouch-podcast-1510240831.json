@@ -1,0 +1,19 @@
+{
+  "schema": 1,
+  "id": "r039-the-meidastouch-podcast-1510240831",
+  "reviewer": "luna-a",
+  "model": "gpt-5.6-luna",
+  "basis": "transcript_only",
+  "audio_reviewed": false,
+  "complete_transcript_review": true,
+  "audio_sha256": "14528baf259a9a04164a669baba91268cc47794f2972257223b6b93f23e666ee",
+  "transcript_sha256": "ffef314df9096896804b2f82f3263d067932f8072da7e262a78855ef30aaf42b",
+  "reviewed_row_ranges": [[0, 276]],
+  "spans": [
+    {"start_row": 0, "end_row": 6, "category": "produced", "start": 0, "end": 23.1, "note": "Pepsi commercial with product pitch and purchase CTA."},
+    {"start_row": 125, "end_row": 141, "category": "sponsorship", "start": 576.84, "end": 659.76, "note": "Chapter Medicare sponsor read with phone CTA and consultation offer."},
+    {"start_row": 265, "end_row": 268, "category": "self_promo", "start": 1121.46, "end": 1128.54, "note": "Host subscribe CTA and subscriber goal."},
+    {"start_row": 270, "end_row": 275, "category": "self_promo", "start": 1129.32, "end": 1143.12, "note": "Host's book promotion with preorder and QR/link CTA."}
+  ],
+  "notes": ["Transcript-only review; no audio listened to."]
+}

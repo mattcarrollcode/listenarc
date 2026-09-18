@@ -51,10 +51,10 @@ class QualityLearningTests(unittest.TestCase):
         self.assertEqual(outputs[2].shape,(1,2100,2))
         self.assertTrue(torch.isfinite(outputs[2]).all())
         torch.testing.assert_close(outputs[0],legacy[0])
-    def test_verifier_rejects_content_and_partial_ads(self):
+    def test_verifier_rejects_dialogue_but_keeps_pure_partial_ads(self):
         r=self.record()
         self.assertEqual(proposal_target(r,20,40),1)
-        self.assertEqual(proposal_target(r,25,35),0)
+        self.assertEqual(proposal_target(r,25,35),1)
         self.assertEqual(proposal_target(r,0,40),0)
         self.assertEqual(proposal_target(r,0,5),0)
         x=torch.randn(20,768,requires_grad=True)

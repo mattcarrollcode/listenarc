@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 import torch
 from .dataset import DEFAULT
-from .schema import load,canonical_hash,atomic_json,digest
+from .schema import load,canonical_hash,atomic_json,digest,validate_supervision
 from .learning import gold_targets
 
 
@@ -29,21 +29,25 @@ def fit(probabilities,targets):
 def calibrate(args):
     bundle=json.loads(args.predictions.read_text())
     if bundle['identity']['split']!='calibration':raise ValueError('Fit calibration only on the calibration split')
+    allow_machine=getattr(args,'allow_machine_reviews',False)
+    machine=False
     values={k:[] for k in ('ad','start','end')};targets={k:[] for k in values};records={}
     if len({e['id'] for e in bundle['episodes']})!=len(bundle['episodes']):raise ValueError('Duplicate calibration episode')
     for e in bundle['episodes']:
-        record=load(args.dataset/'records'/f"{e['id']}.json",require_gold=True,verify_files=True)
+        record=load(args.dataset/'records'/f"{e['id']}.json",verify_files=True)
+        validate_supervision(record,allow_machine=allow_machine)
+        machine |= record['review']['status']=='machine_reviewed'
         if record['split']!='calibration' or canonical_hash(record)!=e['record_sha256']:raise ValueError('Calibration record mismatch')
         producer=Path(e['producer_manifest'])
         if digest(producer)!=e['producer_manifest_sha256']:raise ValueError('Changed producer manifest')
         metadata=json.loads(producer.read_text())
         if record['group'] in set(metadata['train_groups'])|set(metadata['development_groups']):raise ValueError('Calibration group leaked into fitting')
-        y,b=gold_targets(record)
+        y,b=gold_targets(record,allow_machine=allow_machine)
         for key,pred,label in [('ad',e['probabilities'],y.tolist()),('start',e['starts'],b[:,0].tolist()),('end',e['ends'],b[:,1].tolist())]:
             if len(pred)!=len(label):raise ValueError('Score length mismatch')
             values[key].extend(pred);targets[key].extend(label)
         records[e['id']]=e['record_sha256']
-    result={'schema':1,'gold':True,'model_identity':bundle['identity']['model'],
+    result={'schema':1,'gold':not machine,'label_basis':'model_consensus' if machine else 'audio_gold','model_identity':bundle['identity']['model'],
             'records':records,'calibration':{},'fit':{},'release_eligible':False}
     for key in values:result['calibration'][key],result['fit'][key]=fit(values[key],targets[key])
     atomic_json(args.output,result)
@@ -52,4 +56,5 @@ def calibrate(args):
 if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('--dataset',type=Path,default=DEFAULT)
     p.add_argument('--predictions',type=Path,required=True);p.add_argument('--output',type=Path,required=True)
+    p.add_argument('--allow-machine-reviews',action='store_true')
     calibrate(p.parse_args())

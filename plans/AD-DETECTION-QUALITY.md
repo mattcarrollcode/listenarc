@@ -1,17 +1,16 @@
 # Podcast ad detection: complete breaks, precise skips, preserved conversation
 
-Implementation status (2026-09-17): the [quality workflow](../ad-detection-model/quality/README.md)
-now provides the corpus/review/evaluation/training tools, experimental span decoder,
-versioned boundary-model and contextual-verifier app integration, measured word timing,
-train-only teacher/distillation tools, release gates and correction UI. A weak-label
-boundary training experiment completed and was rejected because edge error worsened. The full research program
-is **not complete**: the imported 103-episode corpus has zero independently audio-reviewed
-gold records, so supervised production training, E2–E7 results, physical-device
-qualification, comparative leadership and rollout remain outstanding. See the workflow
-status table for implemented capabilities and remaining work.
+Implementation status (2026-09-17): the workflow and app integration are implemented,
+and a Luna-reviewed boundary model has completed training, sealed evaluation and
+Mac Core ML validation. [The experiment report](../ad-detection-model/quality/LUNA-EXPERIMENT.md)
+records the 40-episode review effort, measured gains, rejected verifiers and limits.
+The improved model is a separate opt-in beta; V6 remains the default. All model
+labels remain nongold. Physical phone testing follows the user's TestFlight check.
 
-
-Date: 2026-09-17. Status: implementation in progress; research qualification blocked on reviewed data.
+The implementation and this experimental delivery are complete; the broader goal
+of benchmark leadership is not established. Human audio-grounded qualification,
+representative scale, rare-error guarantees, audio-model research and competitive
+comparisons remain research work, not reasons to block this requested beta release.
 
 This is the next quality program after the V6 first delivery described in
 `AD-DETECTION-TRAINING.md`. Preserve that document and the production delivery

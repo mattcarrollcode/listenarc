@@ -1,0 +1,111 @@
+{
+  "schema": 1,
+  "id": "r061-creating-confidence-with-heather-monahan-1462192400",
+  "reviewer": "luna-b",
+  "model": "gpt-5.6-luna",
+  "basis": "transcript_only",
+  "audio_reviewed": false,
+  "complete_transcript_review": true,
+  "audio_sha256": "f4ef40d09f773105b0826cbc5e2ca5229168635acbc9dbe92cb3ee1fc79efbfe",
+  "transcript_sha256": "98d402ce9c45392739c95606ec455585370a13bf07bf92b8e1bc301ee38921c7",
+  "reviewed_row_ranges": [
+    [
+      0,
+      493
+    ]
+  ],
+  "spans": [
+    {
+      "start_row": 0,
+      "end_row": 4,
+      "category": "host_read",
+      "start": 0,
+      "end": 23.58,
+      "note": "Momentous creatine offer with promo code and discount."
+    },
+    {
+      "start_row": 5,
+      "end_row": 8,
+      "category": "produced",
+      "start": 23.58,
+      "end": 43.14,
+      "note": "NetSuite free trial offer with URL."
+    },
+    {
+      "start_row": 9,
+      "end_row": 12,
+      "category": "produced",
+      "start": 43.14,
+      "end": 63,
+      "note": "Square hardware discount with URL and CTA."
+    },
+    {
+      "start_row": 24,
+      "end_row": 27,
+      "category": "self_promo",
+      "start": 111.18,
+      "end": 127.6799375,
+      "note": "Host promotes bonus podcast episodes."
+    },
+    {
+      "start_row": 61,
+      "end_row": 61,
+      "category": "self_promo",
+      "start": 352.56,
+      "end": 370.08,
+      "note": "Host directs listeners to the church YouTube message."
+    },
+    {
+      "start_row": 79,
+      "end_row": 94,
+      "category": "host_read",
+      "start": 451.74,
+      "end": 528,
+      "note": "Granola product pitch, free trial CTA, and promo URL."
+    },
+    {
+      "start_row": 95,
+      "end_row": 111,
+      "category": "host_read",
+      "start": 528,
+      "end": 618.42,
+      "note": "Momentous creatine pitch, discount code, and return-to-content tag."
+    },
+    {
+      "start_row": 147,
+      "end_row": 160,
+      "category": "self_promo",
+      "start": 764.04,
+      "end": 821.46,
+      "note": "Host promotes her book and audio version."
+    },
+    {
+      "start_row": 238,
+      "end_row": 253,
+      "category": "host_read",
+      "start": 1085.82,
+      "end": 1173.84,
+      "note": "Momentous creatine pitch, discount code, and return-to-content tag."
+    },
+    {
+      "start_row": 254,
+      "end_row": 263,
+      "category": "host_read",
+      "start": 1173.84,
+      "end": 1254.42,
+      "note": "Mindstone AI platform promotion with website CTA."
+    },
+    {
+      "start_row": 264,
+      "end_row": 280,
+      "category": "sponsorship",
+      "start": 1254.42,
+      "end": 1345.32,
+      "note": "Explicit Square episode sponsorship with product pitch, discount CTA, and return tag."
+    }
+  ],
+  "notes": [
+    "Transcript-only review; audio was not available.",
+    "Paid and self-promotional segments include their complete CTA/disclosure and return-to-content rows."
+  ]
+}

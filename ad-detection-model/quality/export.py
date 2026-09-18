@@ -88,6 +88,7 @@ def export_verifier(artifact,output):
 
 def export(args):
     torch.set_num_threads(1);torch.backends.mha.set_fastpath_enabled(False);torch.manual_seed(17)
+    checkpoint_sha=digest(args.run/'best.pt')
     manifest=json.loads((args.run/'manifest.json').read_text())
     candidate=json.loads(args.candidate.read_text());identity=candidate.pop('identity')
     calibration=json.loads(args.calibration.read_text())
@@ -111,7 +112,7 @@ def export(args):
     with torch.no_grad():trace=torch.jit.trace(encoder,(ids,mask))
     text_model=ct.convert(trace,inputs=[ct.TensorType(name='input_ids',shape=(1,512),dtype=np.int32),
         ct.TensorType(name='attention_mask',shape=(1,512),dtype=np.int32)],outputs=[ct.TensorType(name='hidden')],
-        minimum_deployment_target=ct.target.iOS18,compute_precision=ct.precision.FLOAT16,
+        minimum_deployment_target=ct.target.iOS18,compute_precision=ct.precision.FLOAT32 if getattr(args,'encoder_precision','fp16')=='fp32' else ct.precision.FLOAT16,
         compute_units=ct.ComputeUnit.CPU_ONLY)
     wrapper,context_model=convert_head(head)
     text_model.save(str(args.output/'AdClassifier.mlpackage'))
@@ -122,10 +123,12 @@ def export(args):
     passed=text_error<.1 and all(max(c['maximum_logit_error'].values())<.002 for c in checks)
     atomic_json(args.output/'component-parity.json',{'candidate_identity':identity,'passed':passed,
         'component_only':True,'text_embedding_max_error':text_error,'head':checks,
+        'encoder_precision':getattr(args,'encoder_precision','fp16'),
         'release_eligible':False,'missing':['Swift end-to-end transcript/interval parity','physical-device qualification','gold quality gates']})
     if not passed:raise ValueError('Component parity failed; incomplete research export retained for diagnosis')
-    version='gold-boundary-'+identity[:16]
+    version=('model-reviewed-boundary-' if manifest.get('label_basis')=='model_consensus' else 'gold-boundary-')+identity[:16]
     config={'schemaVersion':5,'modelVersion':version,'experimental':True,'gatePassed':False,
+        'labelBasis':manifest.get('label_basis','audio_gold'),
         'failedCriteria':['gold_quality','end_to_end_export_parity','physical_device','blind_joins'],
         'windowTokens':512,'strideTokens':384,'calibration':calibration['calibration']['ad'],
         'startCalibration':calibration['calibration']['start'],'endCalibration':calibration['calibration']['end'],
@@ -141,11 +144,12 @@ def export(args):
     atomic_json(args.output/'release.json',{'schemaVersion':1,'releaseID':version,
         'modelSHA256':package_hash(args.output/'AdClassifier.mlpackage'),'configSHA256':digest(args.output/'config.json'),
         'vocabularySHA256':digest(args.output/'tokenizer/vocab.txt'),'policySHA256':digest(args.output/'engine-policy.json')})
-    atomic_json(args.output/'research-manifest.json',{'candidate_identity':identity,'checkpoint_sha256':digest(args.run/'best.pt'),
+    atomic_json(args.output/'research-manifest.json',{'candidate_identity':identity,'checkpoint_sha256':checkpoint_sha,
         'files':{str(p.relative_to(args.output)):digest(p) for p in args.output.rglob('*') if p.is_file()},'release_eligible':False})
 
 
 if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__)
     for name in ('run','candidate','calibration','output'):p.add_argument('--'+name,type=Path,required=True)
+    p.add_argument('--encoder-precision',choices=['fp16','fp32'],default='fp16')
     export(p.parse_args())

@@ -35,8 +35,8 @@ def evaluate(records,predictions,spec):
             'ad_time_recall':sum(v[0] for v in groups.values())/denominator if denominator else None,
             'lower_95':lower,'target':target,'passed':len(groups)>=spec['minimum_groups'] and
                 count>=spec['minimum_ads'] and lower is not None and lower>=target}
-    free=[score_episode(r,predictions[r['id']]) for r in records.values()
-        if not any(s['category'] in PAID for s in r['review']['spans'])]
+    free=[score_episode(r,predictions[r['id']],gold=r['review']['status']!='machine_reviewed') for r in records.values()
+        if not any(s['category'] in PAID|{'ambiguous'} for s in r['review']['spans'])]
     if free:
         value=report(free,bootstrap=spec['bootstrap'],seed=spec['seed'])
         upper=max(value['show_cluster_bootstrap_95']['false_events_per_hour'][1] or 0,

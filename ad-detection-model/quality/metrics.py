@@ -51,6 +51,10 @@ def score_episode(record, predictions, gold=True):
     truth = union((s['start'], s['end']) for s in ads)
     uncertain = union(s.get(edge+'_uncertainty', [s[edge], s[edge]])
                       for s in record['review']['spans'] for edge in ('start', 'end'))
+    uncertain = union(uncertain + [[s['start'], s['end']] for s in record['review']['spans'] if s['category'] == 'ambiguous'])
+    if record['review']['status'] == 'machine_reviewed':
+        observed = union((r['start'], r['end']) for r in record['rows'])
+        uncertain = union(uncertain + subtract([[0, duration]], observed))
     certain_ads = subtract(truth, uncertain)
     content = subtract([[0, duration]], truth + uncertain)
     lost = intersect(predicted, content)

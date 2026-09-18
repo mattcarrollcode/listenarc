@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "id": "r014-the-dylan-gemelli-podcast-1780873400",
+  "reviewer": "luna-a",
+  "model": "gpt-5.6-luna",
+  "basis": "transcript_only",
+  "audio_reviewed": false,
+  "complete_transcript_review": true,
+  "audio_sha256": "d9602a2d0b35a3fd88797dc3aa9c06398d2a67ca792e34adf29be2b06f19d82e",
+  "transcript_sha256": "89c9c6158069720f5e13bbb480072705f8d2a8469f627ff8e218af207ce0921d",
+  "reviewed_row_ranges": [[0, 243]],
+  "spans": [
+    {"start_row": 0, "end_row": 7, "category": "sponsorship", "start": 12, "end": 73.14, "note": "Ginfinity sponsor intro with host partnership, product protocol pitch, show-notes CTA, and no-audio basis."}
+  ],
+  "notes": ["Transcript-only review; no audio listened to."]
+}

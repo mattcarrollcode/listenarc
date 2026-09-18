@@ -1,0 +1,23 @@
+{
+  "schema": 1,
+  "id": "r090-founder-s-story-1505698509",
+  "reviewer": "luna-c",
+  "model": "gpt-5.6-luna",
+  "basis": "transcript_only",
+  "audio_reviewed": false,
+  "complete_transcript_review": true,
+  "audio_sha256": "06b426dc6948611044a96361053505ddfe9e49ab229d787a35bd5af5e5c374bd",
+  "transcript_sha256": "19084b45c0726450ccf4dfd08b5c4191eae976859833e042f022846654a13828",
+  "reviewed_row_ranges": [[0, 210]],
+  "spans": [
+    {"start_row": 44, "end_row": 51, "category": "host_read", "start": 293.94, "end": 357.42, "note": "Storyblocks host-read with first-person workflow endorsement, discount, and URL."},
+    {"start_row": 84, "end_row": 96, "category": "host_read", "start": 599.16, "end": 659.76, "note": "Cash App host-read with Bitcoin product pitch, download CTA, and disclosures."},
+    {"start_row": 132, "end_row": 139, "category": "host_read", "start": 909.12, "end": 964.62, "note": "Factor host-read with first-person product use, discount code, and URL."},
+    {"start_row": 154, "end_row": 162, "category": "host_read", "start": 1080.72, "end": 1150.56, "note": "Upwork host-read with first-person testimonial, product description, and free-job-post CTA."},
+    {"start_row": 172, "end_row": 177, "category": "self_promo", "start": 1196.22, "end": 1222.74, "note": "Founder Story newsletter and related Fintech Media Group promotion."}
+  ],
+  "notes": [
+    "Transcript-only review; no audio reviewed.",
+    "Independent full-transcript review. The guest's Fintech TV and company discussion remains interview content; the five commercial or show-promotion segments are annotated separately."
+  ]
+}

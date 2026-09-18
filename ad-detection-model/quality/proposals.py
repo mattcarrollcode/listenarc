@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 import subprocess
 from .dataset import ROOT,DEFAULT
-from .schema import load,canonical_hash,atomic_json,digest
+from .schema import load,canonical_hash,atomic_json,digest,validate_supervision,PAID
 
 
 def generate(args):
@@ -13,7 +13,8 @@ def generate(args):
     if len({e['id'] for e in episodes})!=len(episodes):raise ValueError('Duplicate proposed episode')
     requests=[]
     for e in episodes:
-        r=load(args.dataset/'records'/f"{e['id']}.json",require_gold=True,verify_files=True)
+        r=load(args.dataset/'records'/f"{e['id']}.json",verify_files=True)
+        validate_supervision(r,allow_machine=getattr(args,'allow_machine_reviews',False))
         if r['split'] not in {'train','development'}:raise ValueError('Verifier proposal fitting accepts train/development only')
         if canonical_hash(r)!=e['record_sha256']:raise ValueError('Record changed since inference')
         producer=Path(e['producer_manifest'])
@@ -35,6 +36,22 @@ def generate(args):
         # silently dropped from the verifier's training distribution.
         e['intervals']=list(map(list,sorted(set(tuple(v) for v in result['intervals']+
             [[v['start'],v['end']] for v in result['rejected']]))))
+        if getattr(args,'augment',False):
+            r=load(args.dataset/'records'/f"{e['id']}.json")
+            augmented=[]
+            for s in r['review']['spans']:
+                if s['category'] not in PAID:continue
+                a,b=s['start'],s['end'];augmented.append([a,b])
+                rows=[v for v in r['rows'] if v['start']>=a and v['end']<=b]
+                if len(rows)>2:
+                    augmented.extend([[rows[1]['start'],b],[a,rows[-2]['end']]])
+            # Deterministic sentence and multi-sentence hard-negative coverage.
+            for i in range(0,len(r['rows']),5):
+                for width in (1,3,8):
+                    end=min(len(r['rows'])-1,i+width-1)
+                    augmented.append([r['rows'][i]['start'],r['rows'][end]['end']])
+            e['intervals']=list(map(list,sorted(set(map(tuple,e['intervals']+augmented)))))
+            e['augmentation']='Training-only labeled spans, clipped ads and deterministic transcript windows'
     atomic_json(args.output,{'schema':1,'policy_sha256':digest(args.policy),'episodes':episodes,
         'inputs':{str(p):digest(p) for p in args.predictions}})
 
@@ -43,4 +60,6 @@ if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('--dataset',type=Path,default=DEFAULT)
     p.add_argument('--predictions',type=Path,nargs='+',required=True)
     p.add_argument('--policy',type=Path,required=True);p.add_argument('--output',type=Path,required=True)
+    p.add_argument('--allow-machine-reviews',action='store_true')
+    p.add_argument('--augment',action='store_true',help='Include train/development positive spans and hard-negative windows; never calibration/test')
     generate(p.parse_args())

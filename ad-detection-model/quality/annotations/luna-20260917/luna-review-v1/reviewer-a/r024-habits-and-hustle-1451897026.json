@@ -1,0 +1,17 @@
+{
+  "schema": 1,
+  "id": "r024-habits-and-hustle-1451897026",
+  "reviewer": "luna-a",
+  "model": "gpt-5.6-luna",
+  "basis": "transcript_only",
+  "audio_reviewed": false,
+  "complete_transcript_review": true,
+  "audio_sha256": "bfa88f0ab20c0aab147d5159cb9275878207ebd99c5d2cebc66cba7ae9259d0a",
+  "transcript_sha256": "15ce9e942dc37e802ba254ad09dab27043530a6b32e73a21a634dce7b6eaa4c1",
+  "reviewed_row_ranges": [[0, 313]],
+  "spans": [
+    {"start_row": 3, "end_row": 15, "category": "sponsorship", "start": 5.16, "end": 85.44, "note": "Momentous sponsor read with product claims, discount code, URL, and repeated CTA."},
+    {"start_row": 19, "end_row": 28, "category": "self_promo", "start": 112.98, "end": 148.38, "note": "Host asks listeners to subscribe to the podcast across platforms."}
+  ],
+  "notes": ["Transcript-only review; no audio listened to."]
+}

@@ -4,12 +4,13 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+import torch
 from quality.schema import atomic_json,digest,canonical_hash
 from quality.review import ingest
 from quality.calibration import fit
 from quality.gates import assess
 from quality.metrics import report,score_episode
-from quality.candidate import select,evaluate
+from quality.candidate import select,evaluate,_combined_label_basis
 from test_quality import fixture
 
 
@@ -33,6 +34,15 @@ class WorkflowTests(unittest.TestCase):
         knots=mapping['knots']
         self.assertTrue(all(a[1]<=b[1] for a,b in zip(knots,knots[1:])))
         with self.assertRaises(ValueError):fit([.1,.2],[0,0])
+
+    def test_candidate_basis_combines_calibration_and_verifier_provenance(self):
+        records={'development':{'review':{'status':'reviewed'}}}
+        self.assertEqual(_combined_label_basis(records,{'label_basis':'audio_gold'}),'audio_gold')
+        self.assertEqual(_combined_label_basis(records,{'label_basis':'model_consensus'}),'model_consensus')
+        self.assertEqual(_combined_label_basis(records,{'label_basis':'audio_gold'},
+            {'label_basis':'model_consensus'}),'model_consensus')
+        self.assertEqual(_combined_label_basis(records,{'label_basis':'audio_gold'},
+            producers=['model_consensus']),'model_consensus')
 
     def test_perfect_tiny_or_legacy_report_cannot_pass_release(self):
         r=report([score_episode(fixture(),[[20,40]])],bootstrap=10)
@@ -64,9 +74,8 @@ class WorkflowTests(unittest.TestCase):
         from quality.dataset import ROOT
         if not RUNNER.exists():self.skipTest('Build ad-quality-replay first')
         with tempfile.TemporaryDirectory() as tmp:
-            root=Path(tmp);cal=root/'cal.json'
-            atomic_json(cal,{'gold':True,'model_identity':'model','calibration':{
-                k:{'knots':[[0,0],[1,1]]} for k in ('ad','start','end')}})
+            root=Path(tmp);cal=root/'cal.json';producer=root/'producer.json'
+            atomic_json(producer,{'schema':1,'producer':'synthetic'})
             def bundle(split):
                 r=fixture();r.update(id=split,group=split,split=split)
                 r['rows']=[{'start':i*5,'end':(i+1)*5,'text':'Today our sponsor brings this offer' if 4<=i<8 else 'The conversation continues'} for i in range(20)]
@@ -74,22 +83,43 @@ class WorkflowTests(unittest.TestCase):
                     path=root/(split+kind);path.write_text(split+kind)
                     r[kind].update(path=str(path),sha256=digest(path))
                 atomic_json(root/'records'/f'{split}.json',r)
-                return {'identity':{'split':split,'model':'model','records':{split:canonical_hash(r)}},
-                    'episodes':[{'id':split,'record_sha256':canonical_hash(r),
-                    'probabilities':[.99 if 4<=i<8 else .01 for i in range(20)],
-                    'starts':[.99 if i==4 else .01 for i in range(20)],
-                    'ends':[.99 if i==7 else .01 for i in range(20)]}]}
+                probabilities=[.99 if 4<=i<8 else .01 for i in range(20)]
+                starts=[.99 if i==4 else .01 for i in range(20)]
+                ends=[.99 if i==7 else .01 for i in range(20)]
+                features=root/(split+'.pt')
+                torch.save({'record_sha256':canonical_hash(r),'embeddings':torch.zeros((20,1)),
+                    'scores':torch.tensor(probabilities,dtype=torch.float64),'starts':torch.tensor(starts,dtype=torch.float64),
+                    'ends':torch.tensor(ends,dtype=torch.float64)},features)
+                return {'identity':{'split':split,'model':'model','manifest':digest(producer),
+                    'records':{split:canonical_hash(r)}},'episodes':[{'id':split,
+                    'record_sha256':canonical_hash(r),'audio_sha256':r['audio']['sha256'],
+                    'producer_manifest':str(producer),'producer_manifest_sha256':digest(producer),
+                    'features':str(features),'features_sha256':digest(features),
+                    'probabilities':probabilities,'starts':starts,'ends':ends}]}
+            calibration_bundle=bundle('calibration')
+            atomic_json(cal,{'gold':True,'label_basis':'audio_gold','model_identity':'model',
+                'records':{'calibration':calibration_bundle['episodes'][0]['record_sha256']},'calibration':{
+                k:{'knots':[[0,0],[1,1]]} for k in ('ad','start','end')}})
             pred=root/'dev.json';atomic_json(pred,bundle('development'))
             args=argparse.Namespace(dataset=root,predictions=pred,calibration=cal,
                 policy=ROOT/'app/ListenArc/Resources/AdModel/engine-policy.json',
                 enter=[.9],stay=[.5],output=root/'candidate.json')
+            bad_cal=root/'bad-cal.json';bad_manifest=json.loads(cal.read_text());bad_manifest['records']={'calibration':'0'*64}
+            atomic_json(bad_cal,bad_manifest)
+            bad_args=copy.copy(args);bad_args.calibration=bad_cal;bad_args.output=root/'bad-candidate.json'
+            with self.assertRaises(ValueError):select(bad_args)
             select(args);candidate=json.loads(args.output.read_text())
             test=bundle('test');test['identity']['candidate']=candidate['identity']
+            valid_test=copy.deepcopy(test)
             args.candidate=args.output;args.output=root/'report.json';args.predictions=root/'test.json'
             atomic_json(args.predictions,test);evaluate(args)
             result=json.loads(args.output.read_text())
             self.assertTrue(result['gold']);self.assertFalse(result['release_eligible'])
-            test['identity']['candidate']='changed';atomic_json(args.predictions,test)
-            with self.assertRaises(ValueError):evaluate(args)
+            for field in ('producer_manifest_sha256','features_sha256','probabilities'):
+                broken=copy.deepcopy(valid_test)
+                if field=='probabilities':broken['episodes'][0][field][0]=.5
+                else:broken['episodes'][0][field]='0'*64
+                atomic_json(args.predictions,broken)
+                with self.assertRaises(ValueError):evaluate(args)
 
 if __name__=='__main__':unittest.main()

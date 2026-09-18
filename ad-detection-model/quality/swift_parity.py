@@ -28,8 +28,13 @@ def run(args):
     for name,sha in provenance['files'].items():
         if digest(args.export/name)!=sha:raise ValueError('Export file changed: '+name)
     if digest(args.calibration)!=candidate['calibration_sha256']:raise ValueError('Calibration changed')
-    bundle,records,requests=inputs(args.dataset,args.predictions,args.calibration,'development')
+    split=getattr(args,'split','development')
+    bundle,records,requests=inputs(args.dataset,args.predictions,args.calibration,split,getattr(args,'allow_machine_reviews',False))
     if bundle['identity']['model']!=candidate['model_identity']:raise ValueError('Prediction model mismatch')
+    if split=='test':
+        receipt=json.loads((args.dataset/'sealed-evaluation-receipt.json').read_text())
+        if bundle['identity'].get('candidate')!=identity or receipt!={'candidate_identity':identity,'records':{k:canonical_hash(v) for k,v in records.items()}}:
+            raise ValueError('Test parity requires the already sealed candidate and exact records')
     cal=json.loads(args.calibration.read_text())['calibration']
     swift_requests=[];checks=[]
     verification=candidate.get('verifier');verifier=None
@@ -84,5 +89,7 @@ def run(args):
 
 if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('--dataset',type=Path,default=DEFAULT)
+    p.add_argument('--allow-machine-reviews',action='store_true')
+    p.add_argument('--split',choices=['development','test'],default='development')
     for name in ('export','candidate','calibration','predictions','output'):p.add_argument('--'+name,type=Path,required=True)
     run(p.parse_args())

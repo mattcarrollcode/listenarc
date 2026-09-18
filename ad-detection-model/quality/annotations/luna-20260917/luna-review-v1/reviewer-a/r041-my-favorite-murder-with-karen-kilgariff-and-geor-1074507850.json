@@ -1,0 +1,27 @@
+{
+  "schema": 1,
+  "id": "r041-my-favorite-murder-with-karen-kilgariff-and-geor-1074507850",
+  "reviewer": "luna-a",
+  "model": "gpt-5.6-luna",
+  "basis": "transcript_only",
+  "audio_reviewed": false,
+  "complete_transcript_review": true,
+  "audio_sha256": "ff89c3be6f9c58b376b8dea9e1117d34e6708aefdf0db59fc4b079653b99d2e9",
+  "transcript_sha256": "155d6ce5b6a45592bd82757823f28965efc5249d799a98f8aa5c97bd27754797",
+  "reviewed_row_ranges": [[0, 617]],
+  "spans": [
+    {"start_row": 0, "end_row": 12, "category": "host_read", "start": 0, "end": 36, "note": "Total Wine host-read with product examples, price claim, and alcohol disclosures."},
+    {"start_row": 13, "end_row": 21, "category": "produced", "start": 36, "end": 66, "note": "Sensodyne Clinical White commercial."},
+    {"start_row": 22, "end_row": 37, "category": "produced", "start": 66, "end": 96.36, "note": "LEGO Duplo commercial with URL."},
+    {"start_row": 38, "end_row": 52, "category": "self_promo", "start": 108.42, "end": 147.06, "note": "Podcast intro includes direct paid-subscription ask."},
+    {"start_row": 181, "end_row": 189, "category": "host_read", "start": 581.4, "end": 612.18, "note": "Total Wine host-read with seasonal product pitch and disclosures."},
+    {"start_row": 190, "end_row": 204, "category": "sponsorship", "start": 612.18, "end": 676.3199375, "note": "Hey Jonas/McDonald's sponsored drink read."},
+    {"start_row": 353, "end_row": 363, "category": "host_read", "start": 1132.44, "end": 1163.64, "note": "Total Wine host-read with product pitch and disclosures."},
+    {"start_row": 364, "end_row": 379, "category": "sponsorship", "start": 1163.64, "end": 1227.1799375, "note": "Hey Jonas/McDonald's sponsored drink read."},
+    {"start_row": 587, "end_row": 594, "category": "self_promo", "start": 1817.1, "end": 1853.22, "note": "Show listening and platform promotion."},
+    {"start_row": 595, "end_row": 603, "category": "host_read", "start": 1859.22, "end": 1888.62, "note": "Total Wine host-read with seasonal product pitch and disclosures."},
+    {"start_row": 604, "end_row": 612, "category": "produced", "start": 1888.62, "end": 1918.32, "note": "Safeway commercial with loyalty-point offer and terms."},
+    {"start_row": 613, "end_row": 616, "category": "produced", "start": 1918.32, "end": 1947.54, "note": "San Diego Zoo commercial with child admission offer and URL."}
+  ],
+  "notes": ["Transcript-only review; no audio listened to."]
+}

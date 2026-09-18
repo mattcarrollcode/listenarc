@@ -1,0 +1,24 @@
+{
+  "schema": 1,
+  "id": "r006-mick-unplugged-1731755953",
+  "reviewer": "luna-c",
+  "model": "gpt-5.6-luna",
+  "basis": "transcript_only",
+  "audio_reviewed": false,
+  "complete_transcript_review": true,
+  "audio_sha256": "5591dd51e68a5647c23cc827ca459d84b178a24c7d20592940b17c58c614c800",
+  "transcript_sha256": "7cea461e19e7590793a42e4e9232e4887ee33d2d34a9a5a70d2406b3ca0002bc",
+  "reviewed_row_ranges": [[0, 525]],
+  "spans": [
+    {"start_row": 176, "end_row": 202, "category": "ambiguous", "start": 825.9, "end": 966.06, "note": "Explicit guest-brand promotion, links/store CTA, and product praise, but transcript gives no sponsorship disclosure; retain as ambiguous between self-promotion and an ad."},
+    {"start_row": 203, "end_row": 222, "category": "host_read", "start": 966.06, "end": 1038.72, "note": "Chime first-person host-read with benefits, personalized URL/offer, and legal terms."},
+    {"start_row": 262, "end_row": 291, "category": "ambiguous", "start": 1253.58, "end": 1365.7199375, "note": "Jodzi gift-card giveaway and repeated product CTA are explicit promotion, but commercial status is undisclosed; retain as ambiguous."},
+    {"start_row": 293, "end_row": 313, "category": "host_read", "start": 1368.18, "end": 1442.46, "note": "Complete second Chime host-read with URL, listener offer, and legal terms; row 314 is the editorial return to the interview."},
+    {"start_row": 394, "end_row": 409, "category": "self_promo", "start": 1762.56, "end": 1851.3, "note": "Guest promotes the upcoming Sorella restaurant, reservations, and Jodzi product integration."},
+    {"start_row": 498, "end_row": 515, "category": "ambiguous", "start": 2056.62, "end": 2121.54, "note": "Closing links/store, cookbook, and giveaway CTA for the guest's products; explicit promotion without sponsorship disclosure, so retain as ambiguous and trim the surrounding sign-off rows."}
+  ],
+  "notes": [
+    "Transcript-only review; no audio reviewed.",
+    "Reviewer-a and reviewer-b disagree on self_promo versus ambiguous for the Jodzi blocks. Reviewer-c preserves ambiguous where a transcript cannot establish whether the promotion is paid, while retaining clear host-read Chime ads and the guest's explicit restaurant self-promotion."
+  ]
+}

@@ -20,6 +20,21 @@ def calibrate(value, knots):
 
 def infer(record, output):
     if record['split']=='test': raise ValueError('Use sealed evaluation for test inference; no development cache')
+    return _infer(record,output)
+
+
+def infer_sealed_baseline(record, output, candidate_path, receipt_path):
+    """Score the fixed shipped baseline only after candidate/holdout sealing."""
+    candidate=json.loads(candidate_path.read_text());identity=candidate.pop('identity')
+    receipt=json.loads(receipt_path.read_text())
+    if (canonical_hash(candidate)!=identity or receipt.get('candidate_identity')!=identity
+            or record['split']!='test'
+            or receipt.get('records',{}).get(record['id'])!=canonical_hash(record)):
+        raise ValueError('Baseline requires the exact sealed candidate and test record')
+    return _infer(record,output)
+
+
+def _infer(record, output):
     runner=ROOT/'ad-detection-model/data/production-training/parity-runner'
     release=ROOT/'app/ListenArc/Resources/AdModel'
     vocab=ROOT/'app/ListenArc/Resources/vocab.txt'

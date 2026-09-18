@@ -9,6 +9,7 @@ from .dataset import DEFAULT
 from .learning import SpanVerifier,proposal_features,proposal_target
 from .calibration import fit
 from .replay import calibrate
+from .feature_contract import producer_contract
 
 
 class Verifier:
@@ -25,6 +26,8 @@ class Verifier:
         self.model.load_state_dict(state['model'])
 
     def scores(self,record,item,intervals,calibrated=True):
+        if producer_contract(item)!=self.manifest['encoder_contract']:
+            raise ValueError('Verifier/base-model encoder contract mismatch')
         if record['split'] in {'calibration','test'} and record['group'] in set(self.manifest['train_groups'])|set(self.manifest['development_groups']):
             raise ValueError('Verifier evaluation group leaked into fitting')
         if canonical_hash(record)!=item['record_sha256']:raise ValueError('Changed verifier record')
@@ -72,7 +75,7 @@ def decode_verified(bundle,records,requests,policy,artifact=None,threshold=.8):
 
 def calibrate_verifier(args):
     from .candidate import inputs,decode
-    bundle,records,requests=inputs(args.dataset,args.predictions,args.calibration,'calibration')
+    bundle,records,requests=inputs(args.dataset,args.predictions,args.calibration,'calibration',getattr(args,'allow_machine_reviews',False))
     manifest=json.loads((args.run/'manifest.json').read_text())
     metadata={'schema':1,'run':str(args.run.resolve()),'checkpoint_sha256':digest(args.run/'best.pt'),
         'manifest_sha256':digest(args.run/'manifest.json'),'calibration':{'method':'isotonic','knots':[[0,0],[1,1]]},
@@ -88,10 +91,11 @@ def calibrate_verifier(args):
         for result in values:
             r=records[result['id']]
             for v in result['verification']:
-                predictions.append(v['probability']);targets.append(proposal_target(r,v['start'],v['end']))
+                predictions.append(v['probability']);targets.append(proposal_target(r,v['start'],v['end'],allow_machine=getattr(args,'allow_machine_reviews',False)))
         mapping,fit_report=fit(predictions,targets)
     metadata.update(calibration=mapping,fit=fit_report,records={k:canonical_hash(v) for k,v in records.items()},
-        proposal_policy_sha256=digest(args.policy),gold=True)
+        proposal_policy_sha256=digest(args.policy),gold=all(r['review']['status']!='machine_reviewed' for r in records.values()),
+        label_basis='model_consensus' if any(r['review']['status']=='machine_reviewed' for r in records.values()) else 'audio_gold')
     if args.output.exists():raise ValueError('Verifier artifact is immutable; use a new output path')
     atomic_json(args.output,metadata)
 
@@ -99,4 +103,5 @@ def calibrate_verifier(args):
 if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('--dataset',type=Path,default=DEFAULT)
     for name in ('run','predictions','calibration','policy','output'):p.add_argument('--'+name,type=Path,required=True)
+    p.add_argument('--allow-machine-reviews',action='store_true')
     calibrate_verifier(p.parse_args())

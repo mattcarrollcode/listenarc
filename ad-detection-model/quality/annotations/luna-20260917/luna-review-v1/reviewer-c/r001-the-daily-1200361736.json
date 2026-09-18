@@ -1,0 +1,24 @@
+{
+  "schema": 1,
+  "id": "r001-the-daily-1200361736",
+  "reviewer": "luna-c",
+  "model": "gpt-5.6-luna",
+  "basis": "transcript_only",
+  "audio_reviewed": false,
+  "complete_transcript_review": true,
+  "audio_sha256": "64efd3ada8b55dfb3c845da4537b058b4744c897bcf276278fb8a46764e853c9",
+  "transcript_sha256": "f3965ea1ff75fdbd82a3bc7b3d79191636250798eefde8de952914dbac848f12",
+  "reviewed_row_ranges": [[0, 282]],
+  "spans": [
+    {"start_row": 0, "end_row": 7, "category": "produced", "start": 0, "end": 29.7, "note": "YouTube Premium commercial with product benefits, free-trial CTA, and terms."},
+    {"start_row": 123, "end_row": 139, "category": "produced", "start": 766.56, "end": 828.66, "note": "Complete YouTube Premium creative; the preceding return bumper is editorial transition text."},
+    {"start_row": 140, "end_row": 147, "category": "self_promo", "start": 828.66, "end": 858.9, "note": "New York Times subscription pitch with paywall explanation and one-month app CTA; this span was missed by reviewer-b."},
+    {"start_row": 223, "end_row": 239, "category": "produced", "start": 1337.7, "end": 1397.16, "note": "Complete YouTube Premium testimonial-style creative with free-trial CTA and terms."},
+    {"start_row": 240, "end_row": 247, "category": "self_promo", "start": 1397.16, "end": 1438.32, "note": "New York Times app subscription promotion with free-month CTA."},
+    {"start_row": 273, "end_row": 281, "category": "produced", "start": 1585.44, "end": 1621.02, "note": "Closing YouTube Premium commercial with trial offer and terms."}
+  ],
+  "notes": [
+    "Transcript-only review; no audio reviewed.",
+    "Reviewer-a included return-bumper rows 122 and 222; reviewer-c starts at the paid creative rows 123 and 223. Reviewer-c adds the clear New York Times subscription promotion at rows 140-147."
+  ]
+}

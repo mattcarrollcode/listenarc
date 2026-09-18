@@ -3,14 +3,16 @@ import math
 import torch
 from torch import nn
 from torch.nn import functional as F
-from .schema import PAID, validate
+from .schema import PAID, validate, validate_supervision
 from .metrics import seconds, intersect, subtract
 
 
-def gold_targets(record):
+def gold_targets(record, allow_machine=False):
     validate(record)
     review=record['review']
-    if review['status'] not in {'reviewed','adjudicated'} or not review.get('audio_reviewed') or not review.get('reviewers'):
+    if review['status'] == 'machine_reviewed':
+        validate_supervision(record, allow_machine=allow_machine)
+    elif review['status'] not in {'reviewed','adjudicated'} or not review.get('audio_reviewed') or not review.get('reviewers'):
         raise ValueError('Training gold requires signed audio review')
     spans=review['spans']; ranges=review['reviewed_ranges']
     ads=[[s['start'],s['end']] for s in spans if s['category'] in PAID]
@@ -86,13 +88,20 @@ def proposal_features(embeddings,rows,scores,start,end,context=60):
     return torch.cat((pooled(max(0,start-context),start),pooled(start,end),pooled(end,end+context),numeric))
 
 
-def proposal_target(record,start,end):
-    """Positive only when the proposed skip preserves content and covers an ad."""
-    validate(record,require_gold=True)
+def proposal_target(record,start,end,allow_machine=False):
+    """Judge skip purity; incomplete but genuine ads are not dialogue negatives.
+
+    Boundary completeness is optimized by the boundary head and measured by
+    complete-break recall. Teaching a safety verifier that clipped genuine ads
+    are negatives makes it reject the very partial detections we need to extend.
+    """
+    validate_supervision(record,allow_machine=allow_machine)
+    unknown=[[s['start'],s['end']] for s in record['review']['spans'] if s['category']=='ambiguous']
+    unknown += [s.get(edge+'_uncertainty',[s[edge],s[edge]]) for s in record['review']['spans'] for edge in ('start','end')]
+    if seconds(intersect([[start,end]],unknown))>0:return -1.
     ads=[[s['start'],s['end']] for s in record['review']['spans'] if s['category'] in PAID]
     matched=[a for a in ads if seconds(intersect([[start,end]],[a]))>0]
     if not matched:return 0.
     retained=seconds(intersect([[start,end]],matched))
     lost=(end-start)-retained
-    covered=retained/seconds(matched)
-    return float(lost<=.5 and covered>=.95)
+    return float(lost<=.5 and retained/(end-start)>=.95)

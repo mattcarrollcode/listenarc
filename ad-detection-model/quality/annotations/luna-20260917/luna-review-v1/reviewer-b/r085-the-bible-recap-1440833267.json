@@ -1,0 +1,30 @@
+{
+  "schema": 1,
+  "id": "r085-the-bible-recap-1440833267",
+  "reviewer": "luna-b",
+  "model": "gpt-5.6-luna",
+  "basis": "transcript_only",
+  "audio_reviewed": false,
+  "complete_transcript_review": true,
+  "audio_sha256": "844177d8d2a9c7d4aa0a2e336dc1596167b8f4383ec9879b26fd1c0bd1d1d9f2",
+  "transcript_sha256": "b70e19639ebcc109967ea7ddcc1b25313ef29c332d06e192369136f513bdeab3",
+  "reviewed_row_ranges": [
+    [
+      0,
+      73
+    ]
+  ],
+  "spans": [
+    {
+      "start_row": 62,
+      "end_row": 72,
+      "category": "self_promo",
+      "start": 358.2,
+      "end": 405.96,
+      "note": "Host promotes the next episode and asks listeners to subscribe/follow."
+    }
+  ],
+  "notes": [
+    "Transcript-only review; audio was not available."
+  ]
+}

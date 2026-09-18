@@ -39,7 +39,9 @@ class VerificationTests(unittest.TestCase):
                 for kind in ('audio','transcript'):
                     p=root/(split+kind);p.write_text(split+kind);r[kind].update(path=str(p),sha256=digest(p))
                 atomic_json(root/'records'/f'{split}.json',r);records[split]=r
-                producer=root/(split+'-producer.json');atomic_json(producer,{'train_groups':['other'],'development_groups':['another']})
+                producer=root/(split+'-producer.json');atomic_json(producer,{'train_groups':['other'],'development_groups':['another'],
+                    'fine_tune':False,'backbone':{'weights':'fixture'},'window':512,'stride':384,'audio':False,
+                    'code':{'ad-detection-model/quality/train.py':'fixture'}})
                 x=torch.randn(20,4);x[4:8]+=2;p=root/(split+'.pt')
                 torch.save({'record_sha256':canonical_hash(r),'embeddings':x,'scores':torch.tensor([.99]*20)},p)
                 items.append({'id':split,'audio_sha256':r['audio']['sha256'],'record_sha256':canonical_hash(r),
@@ -71,6 +73,10 @@ class VerificationTests(unittest.TestCase):
             self.assertTrue(any(v['reason']=='span:contextualVerification' for v in rejected[0]['rejected']))
             changed=copy.deepcopy(r);changed['rows'][0]['text']='changed'
             with self.assertRaises(ValueError):verifier.scores(changed,items[1],[[20,40]])
+            producer=Path(items[1]['producer_manifest']);metadata=json.loads(producer.read_text())
+            metadata['backbone']={'weights':'different'};atomic_json(producer,metadata)
+            altered={**items[1],'producer_manifest_sha256':digest(producer)}
+            with self.assertRaisesRegex(ValueError,'encoder contract'):verifier.scores(r,altered,[[20,40]])
             (args.output/'manifest.json').write_text('{}')
             with self.assertRaises(ValueError):Verifier(artifact)
 

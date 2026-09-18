@@ -5,27 +5,30 @@ Run commands from `ad-detection-model/` using `.venv/bin/python`.
 
 ## Current status
 
-The shipped V6 weights and policy are unchanged. The new decoder is opt-in. The
-local dataset contains 103 exact audio/transcript pairs (111.69 audio hours),
-including four historical challenge episodes. **Zero records currently pass the
-independent audio-review requirements.** No new production model has been trained,
-qualified, or released. Local data and model artifacts remain ignored by Git.
+The original V6 detector remains the default. A separately bundled, opt-in
+boundary model is trained on independent Luna transcript reviews and evaluated
+on a sealed 16-episode holdout. It improves ad coverage and reduces false skips
+on this machine-reviewed benchmark. See the [full experiment report](LUNA-EXPERIMENT.md)
+and [preserved review passes](annotations/luna-20260917/).
 
-| Area | Implemented | Still required |
-| --- | --- | --- |
-| Corpus | SHA-256 identities, group splits, immutable review history, leakage audit, V6 snapshot | Representative sampling, campaign grouping, consented failure examples, independent human reviews |
-| Review | Local audio identity check, transcript navigation, edge playback, uncertainty, categories, review signing and import | Actual first/second reviews and adjudication; browser interactions and assistive-technology qualification |
-| Metrics | Ad/content seconds, complete breaks, false skips, residuals, short ads, edge errors, grouped confidence intervals and predeclared subtype/ad-free gates | Blind audible-join judgments, larger sealed holdout |
-| Decoding | Shared Swift replay, symmetric time-bounded expansion, content/gap stops, short-span guard, learned boundary inputs | Gold selection of thresholds and error analysis |
-| Training | Verified negatives, uncertainty masks, start/end losses, encoder fine-tuning, long-episode coverage, per-optimizer-step checkpoint/resume | Train and compare E2–E4 on reviewed data; throughput profiling |
-| Research | Out-of-group proposal generation, contextual verifier training/calibration/inference, measured audio features, train-only teacher ensemble and distillation, bounded observed-word refinement | E5–E7 training/evaluation; stronger audio encoder/alignment/fingerprint experiments and learning curves |
-| Deployment | Schema-5 start/end calibration, app adapter/pipeline wiring, experimental Core ML exporter, contextual Core ML verifier, parity commands, identity-bound release gates and atomic promotion | Full Swift/Python interval parity on a trained export, physical phone/background/thermal testing and rollout |
-| Corrections | App edge editor, preview, undo, immutable correction provenance, preservation through reanalysis | Real listener feedback and review before training |
+The local corpus has 103 exact audio/transcript pairs (111.69 hours). Forty episodes
+(24.75 hours) now have two independent model reviews; 24 also have a third review.
+There are still zero human audio-reviewed gold records. Machine supervision
+requires `--allow-machine-reviews` and never passes the production gold gates.
 
-This is an implemented research and integration foundation, not completion of the
-multi-week research/annotation/qualification program. No benchmark leadership
-claim is supported yet. Training and calibration refuse to substitute legacy or
-synthetic labels for reviewed audio.
+Implemented capabilities include exact-asset review/consensus, frozen and end-to-end
+training, start/end losses, shared Swift span decoding, out-of-group proposal and
+verifier training, calibration, sealed evaluation, observed-word refinement,
+Core ML export/parity, and the app correction editor. The trained verifier did
+not improve this candidate and is excluded from the beta. Learned audio features,
+teacher/distillation and gold promotion are research tools; this release does not
+claim they produced a qualified model.
+
+The opt-in beta is available under Settings → Advanced. It uses a full-precision
+encoder to satisfy numerical parity, so the app download and memory footprint
+increase. Physical-device performance and audible joins remain for phone testing.
+World-leading accuracy, rare-error guarantees and broad default rollout are not
+established by these results.
 
 ## Reproduce the baseline
 
@@ -83,7 +86,9 @@ do not migrate already inspected challenge episodes into that holdout.
 
 ## Train, calibrate, select, and evaluate
 
-These commands become runnable on real data only after the required reviews exist:
+The default commands below require audio-reviewed gold. For model-review research,
+use a consensus dataset and explicitly add `--allow-machine-reviews` to training,
+prediction, calibration, selection, evaluation and parity commands:
 
 ```sh
 .venv/bin/python -m quality.train --output data/quality/runs/boundary --epochs 8
