@@ -42,18 +42,12 @@ Physical acceptance checks after release:
 - Connect CarPlay with the phone app closed; browse each tab, play an episode,
   use transport controls, and disconnect while listening.
 
-## Release prerequisite
+## Release configuration
 
-CarPlay implementation ships dormant: the iPhone target omits both
-`com.apple.developer.carplay-audio` and the CarPlay scene registration while
-Apple reviews the request. Watch handoff remains enabled.
-
-After approval, restore the entitlement in `app/project.yml` and register
-`CPTemplateApplicationSceneSessionRoleApplication` with scene class
-`CPTemplateApplicationScene`, configuration name `CarPlay`, and delegate
-`$(PRODUCT_MODULE_NAME).CarPlaySceneDelegate`. Update the scene registration test,
-regenerate the project, and ensure development/distribution profiles include the
-capability before running `scripts/release.sh`.
+Apple granted the CarPlay audio capability. The iPhone target declares
+`com.apple.developer.carplay-audio` and registers the CarPlay template scene.
+Automatic signing must include the capability in development and distribution
+profiles. The release archive verifies signing before upload.
 
 Real WatchConnectivity delivery and vehicle behavior still require device
 acceptance testing.
