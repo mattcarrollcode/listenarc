@@ -11,6 +11,10 @@ struct SettingsView: View {
     @Environment(Pipeline.self) private var pipeline
     @State private var episodeCount = 0
     @State private var downloadedCount = 0
+    @Query(filter: #Predicate<Podcast> { $0.isFollowed }) private var subscriptions: [Podcast]
+    @State private var subscriptionExport: OPMLDocument?
+    @State private var showingSubscriptionExport = false
+    @State private var exportError: String?
 
     var body: some View {
         Form {
@@ -91,10 +95,15 @@ struct SettingsView: View {
 
             Section {
                 OPMLImportButton(title: "Import from another app")
+                Button("Export subscriptions (OPML)") {
+                    subscriptionExport = OPMLDocument(data: OPMLExport.data(for: subscriptions))
+                    showingSubscriptionExport = true
+                }
+                .disabled(subscriptions.isEmpty)
             } header: {
                 Text("Subscriptions")
             } footer: {
-                Text("Bring your shows from another podcast app with its OPML export. Each feed is checked before it is added.")
+                Text("Import shows from another podcast app, or export your followed shows as an OPML file to save or import elsewhere.")
             }
 
             Section("About") {
@@ -123,6 +132,20 @@ struct SettingsView: View {
         .background(Palette.ground)
         .navigationTitle("Settings")
         .task { refreshStorageCounts() }
+        .fileExporter(isPresented: $showingSubscriptionExport,
+                      document: subscriptionExport, contentType: .opml,
+                      defaultFilename: "ListenArc-Subscriptions.opml") { result in
+            if case .failure(let error) = result,
+               (error as NSError).code != NSUserCancelledError {
+                exportError = error.localizedDescription
+            }
+        }
+        .alert("Couldn’t export subscriptions", isPresented: Binding(
+            get: { exportError != nil }, set: { if !$0 { exportError = nil } })) {
+            Button("OK", role: .cancel) { exportError = nil }
+        } message: {
+            Text(exportError ?? "")
+        }
     }
 
     private func refreshStorageCounts() {
