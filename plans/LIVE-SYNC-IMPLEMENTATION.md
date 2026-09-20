@@ -108,7 +108,10 @@ The project declares CloudKit, APNs and remote-notification capabilities. Debug
 uses the development CloudKit environment; Release and App Store export select
 production explicitly. A development build was signed and its signature and
 CloudKit/push entitlements were checked. Nothing was installed on the physical
-phone or uploaded to App Store Connect.
+phone. At the user's request, implementation commit `56b6664` was pushed to
+GitHub `main`, and `scripts/release.sh` successfully archived and uploaded
+version **1.0 (97.984599564)** to App Store Connect. Upload does not establish
+CloudKit server readiness or physical-device qualification.
 
 Schema source: [app/CloudKit/Library.ckdb](../app/CloudKit/Library.ckdb).
 Tooling: [scripts/cloudkit-schema.sh](../scripts/cloudkit-schema.sh).
@@ -183,6 +186,11 @@ confirmed the expected CloudKit container, Development environment, and APNs.
 SDK compilation and native loopback tests do not establish real CloudKit
 delivery, Bonjour discovery/privacy prompts, or background behavior between
 phones.
+
+A standalone simulator UI check was inconclusive: the unsigned verification
+app could not access Keychain (`-34018`), and a separately ad-hoc signed copy
+failed to launch. The simulator test suite passed, but the settings UI still
+needs a smoke check in a normally signed installation.
 
 Remaining qualification follows [docs/TRANSFER-ACCEPTANCE.md](../docs/TRANSFER-ACCEPTANCE.md):
 
