@@ -29,23 +29,33 @@ struct ListenArcApp: App {
         DiagnosticContext.updateObservers()
         ArtworkCache.configure()
 
-        let schema = Schema([Podcast.self, Episode.self, AdSegment.self,
-                             Chapter.self, Annotation.self])
+        let schema = LibrarySchema.current
         do {
-            let openedContainer = try ModelContainer(for: schema)
+            let openedContainer = try ModelContainer(for: schema,
+                configurations: ModelConfiguration(schema: schema, cloudKitDatabase: .none))
             // Deliberately the *main* context, not a second one. `Pipeline` and
             // `BackgroundWork` are both @MainActor, so a private context buys no
             // concurrency — it only splits ownership: UI code hands `process(_:)`
             // episodes belonging to `mainContext`, so the mutations register
             // there while the pipeline saves a context that has none of them.
             let context = openedContainer.mainContext
+            try LibraryPeerKeys.ensureInstallationIdentity(in: context)
+            // Every writer explicitly saves through Persistence, where its
+            // portable state and pending replication are committed together.
+            context.autosaveEnabled = false
             Diagnostics.emit("store.open", outcome: "succeeded")
             try EpisodeRepository(context: context).migrateIdentities()
+            try LibraryTransferStore.replayPreferences(context: context)
+            try LibrarySyncStore.replaySharedPreferences(in: context)
+            AdModelSettings.skipModelBlocks = UserDefaults.standard.bool(forKey: AdModelSettings.skipModelBlocksKey)
+            PlayedRetention.current = PlayedRetention(rawValue: UserDefaults.standard.string(forKey: PlayedRetention.defaultsKey) ?? "") ?? .threeDays
+            player.reloadPreferencesAfterImport()
             container = openedContainer
             storeError = nil
             sharedContext = context
             let builtPipeline = Pipeline(context: context)
             pipeline = builtPipeline
+            LibrarySyncCoordinator.shared.configure(context: context, pipeline: builtPipeline, player: player)
             BackgroundWork.configure(
                 pipeline: { [weak builtPipeline] in builtPipeline },
                 context: { [weak context] in context })
@@ -89,11 +99,16 @@ struct ListenArcApp: App {
                         DiagnosticContext.snapshot(reason: "scene_\(phase)")
                         switch phase {
                         case .background:
+                            LibrarySyncCoordinator.shared.sceneChanged(active: false)
+                            if let sharedContext {
+                                Persistence.save(sharedContext, operation: "Checkpoint portable settings", pipeline: pipeline)
+                            }
                             // Running stages keep going through the leaving
                             // grace window instead of pausing here.
                             PreparationScheduler.sceneDidEnterBackground()
                             BackgroundWork.scheduleAll()
                         case .active:
+                            LibrarySyncCoordinator.shared.sceneChanged(active: true)
                             PreparationScheduler.sceneDidBecomeActive()
                         default:
                             break

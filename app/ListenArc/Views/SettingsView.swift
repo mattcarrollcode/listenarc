@@ -82,7 +82,12 @@ struct SettingsView: View {
             } header: {
                 Text("Storage")
             } footer: {
-                Text("Played episodes stay in Latest for this long. After that, their audio and transcript are removed to free space. Your ad corrections are kept.")
+                Text("Played episodes stay in Latest for this long. After that, their downloaded audio is removed to free space. Transcripts, chapters, and ad corrections are kept.")
+            }
+
+            Section("Your data") {
+                NavigationLink("Device sync") { LibrarySyncView() }
+                NavigationLink("Transfer & backup") { LibraryTransferView() }
             }
 
             Section("Appearance") {

@@ -106,7 +106,7 @@ def test_success_needs_no_filtered_console_lines(release_repo: tuple[Path, dict[
     assert "ListenArc.ipa" not in result.stderr
 
 
-@pytest.mark.parametrize("change", ["new", "modified", "deleted", "package", "Shared", "Widgets", "Watch"])
+@pytest.mark.parametrize("change", ["new", "modified", "deleted", "package", "transfer", "transfer_manifest", "Shared", "Widgets", "Watch"])
 def test_upload_rejects_every_dirty_app_input(
     release_repo: tuple[Path, dict[str, str]], change: str
 ) -> None:
@@ -122,6 +122,14 @@ def test_upload_rejects_every_dirty_app_input(
         package = repo / "app" / change
         package.mkdir(parents=True)
         (package / "New.swift").write_text("// new\n", encoding="utf-8")
+    elif change.startswith("transfer"):
+        package = repo / "app/Packages/LibraryTransferCore"
+        package.mkdir(parents=True)
+        if change == "transfer_manifest":
+            (package / "Package.swift").write_text("// manifest\n", encoding="utf-8")
+        else:
+            (package / "Sources/LibraryTransferCore").mkdir(parents=True)
+            (package / "Sources/LibraryTransferCore/Archive.swift").write_text("// archive\n", encoding="utf-8")
     else:
         package = repo / "app/Packages/AdDetectionCore/Sources/AdDetectionCore"
         package.mkdir(parents=True)
@@ -188,14 +196,14 @@ def test_mismatched_downloaded_key_is_rejected_before_archiving(release_repo) ->
     assert "Archiving" not in result.stdout
 
 
-@pytest.mark.parametrize("target", ["Shared", "Widgets", "Watch"])
+@pytest.mark.parametrize("target", ["Shared", "Widgets", "Watch", "Packages/LibraryTransferCore/Sources/LibraryTransferCore"])
 def test_companion_and_shared_sources_change_build_identity(release_repo, target):
     repo, env = release_repo
     def identity():
         return subprocess.check_output(["bash", "scripts/build-number.sh"], cwd=repo, env=env)
     before = identity()
     folder = repo / "app" / target
-    folder.mkdir()
+    folder.mkdir(parents=True)
     source = folder / "New.swift"
     source.write_text("// first\n")
     added = identity()

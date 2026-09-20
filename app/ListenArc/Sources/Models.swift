@@ -1,6 +1,17 @@
 import Foundation
 import SwiftData
 
+// Queue timestamps can coincide when devices enqueue while offline. Publisher
+// identity provides a stable tie-break even when their local UUIDs differ.
+extension Episode {
+    static func queuePrecedes(_ lhs: Episode, _ rhs: Episode) -> Bool {
+        let a = lhs.addedToQueueAt ?? .distantFuture, b = rhs.addedToQueueAt ?? .distantFuture
+        if a != b { return a < b }
+        let left = (lhs.podcast?.feedURL ?? "") + "\u{1f}" + lhs.guid
+        let right = (rhs.podcast?.feedURL ?? "") + "\u{1f}" + rhs.guid
+        return left < right
+    }
+}
 enum ProcessingState: Int, Codable, Sendable {
     // Raw values are durable SwiftData state. Keep the shipped cases fixed and
     // append paused so an existing library cannot reinterpret `ready` or
@@ -105,6 +116,8 @@ enum UserOverride: Int, Codable, Sendable { case none = 0, notAnAd, adjusted }
     /// must never overwrite it.
     var assetDurationMeasured: Bool?
     var localFileName: String?
+    /// Digest of the exact local audio, independent of enclosure URL or filename.
+    var audioSHA256: String?
     var playPosition: Double
     var isPlayed: Bool
     var playedAt: Date?
@@ -198,12 +211,19 @@ enum UserOverride: Int, Codable, Sendable { case none = 0, notAnAd, adjusted }
     /// keeping the live filter to the durable user override means playback,
     /// transcript snapshots, and exports all agree on the same result.
     var activeAdCount: Int {
-        adSegments.reduce(into: 0) { if $1.override != .notAnAd { $0 += 1 } }
+        guard analysisAssetIdentity == nil || analysisAssetIdentity == currentAssetIdentity else { return 0 }
+        return adSegments.reduce(into: 0) {
+            if $1.override != .notAnAd && ($1.assetIdentity == nil || $1.assetIdentity == currentAssetIdentity) { $0 += 1 }
+        }
     }
 
     var activeAdSegments: [AdSegment] {
-        adSegments
-            .filter { $0.override != .notAnAd }
+        // A newly downloaded/streamed dynamic enclosure may contain different
+        // ad timing. Retain the old results, but never skip using a known
+        // mismatched asset. Nil remains the legacy compatibility case.
+        guard analysisAssetIdentity == nil || analysisAssetIdentity == currentAssetIdentity else { return [] }
+        return adSegments
+            .filter { $0.override != .notAnAd && ($0.assetIdentity == nil || $0.assetIdentity == currentAssetIdentity) }
             .sorted { $0.start < $1.start }
     }
 
@@ -261,8 +281,7 @@ enum UserOverride: Int, Codable, Sendable { case none = 0, notAnAd, adjusted }
     var artifactState: EpisodeArtifactState {
         EpisodeArtifactState(
             hasAudio: localFileName != nil,
-            transcriptComplete: transcriptJSON?.isEmpty == false
-                && transcriptCompleteThrough == nil,
+            transcriptComplete: hasCompatibleCompleteTranscript,
             transcriptRevision: transcriptRevision,
             analysisRevision: analysisRevision,
             analysisTranscriptRevision: analysisTranscriptRevision,
@@ -273,10 +292,24 @@ enum UserOverride: Int, Codable, Sendable { case none = 0, notAnAd, adjusted }
     }
 
     var currentAssetIdentity: String {
+        if localFileName != nil, let audioSHA256 { return "sha256:\(audioSHA256)" }
         if let localFileName {
             return "file:\(localFileName):\(downloadedEnclosureURL ?? enclosureURL)"
         }
         return "remote:\(enclosureURL)"
+    }
+
+    /// Describes the retained analysis even when its audio is absent locally.
+    /// Playback still uses currentAssetIdentity: an enclosure URL may deliver
+    /// different bytes, so old skip times never become valid for a new stream.
+    var logicalAssetIdentity: String? {
+        audioSHA256.map { "sha256:\($0)" } ?? analysisAssetIdentity ?? transcriptCheckpointAsset
+    }
+
+    var hasCompatibleCompleteTranscript: Bool {
+        guard transcriptJSON?.isEmpty == false, transcriptCompleteThrough == nil else { return false }
+        guard let identity = transcriptCheckpointAsset ?? analysisAssetIdentity else { return false }
+        return identity == currentAssetIdentity
     }
 
     /// A durable played flag wins once it has been set. The position fallback
@@ -364,6 +397,8 @@ struct EpisodeArtifactState: Equatable, Sendable {
 }
 
 @Model final class AdSegment {
+    var transferID: String?
+    var assetIdentity: String?
     /// Used only after successful persistence; no UUID or diagnostic column
     /// is created for every detection while diagnostic capture is disabled.
     var diagnosticID: String { String(describing: persistentModelID) }
@@ -404,6 +439,7 @@ enum ChapterSource: Int, Codable, Sendable {
 }
 
 @Model final class Chapter {
+    var transferID: String?
     var start: Double
     var title: String
     /// Optional for lightweight migration. Every chapter written before this
@@ -426,6 +462,7 @@ enum ChapterSource: Int, Codable, Sendable {
 /// User ground truth. Deliberately separate from `AdSegment` so it survives
 /// reprocessing when the detector version changes (plans/MVP.md §5).
 @Model final class Annotation {
+    var transferID: String?
     var diagnosticID: String { String(describing: persistentModelID) }
     var start: Double
     var end: Double
@@ -501,7 +538,7 @@ struct AdBoundaryCorrection {
         annotation.episode = episode
         annotation.previousStart = segment.start
         annotation.previousEnd = segment.end
-        annotation.capturedAssetIdentity = episode.analysisAssetIdentity
+        annotation.capturedAssetIdentity = segment.assetIdentity ?? episode.analysisAssetIdentity
         annotation.capturedTranscriptRevision = episode.transcriptRevision
         annotation.capturedReleaseIdentity = episode.analysisReleaseIdentity
     }

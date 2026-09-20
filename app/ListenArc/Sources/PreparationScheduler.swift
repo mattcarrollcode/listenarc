@@ -92,6 +92,7 @@ enum PreparationScheduler {
     static func requested(in context: ModelContext, now: Date = .now) -> [Item] {
         var best: [String: (episode: Episode, tier: Tier, priority: Int)] = [:]
         func offer(_ episode: Episode, _ tier: Tier, _ order: Int) {
+            if tier != .playing, tier != .prepareNow, LibrarySyncCoordinator.shared.waitsForPreparedDownload(episode, now: now) { return }
             let id = episode.episodeID
             let priority = tier.rawValue * tierSpan + order
             if let existing = best[id], existing.priority <= priority { return }
@@ -119,7 +120,7 @@ enum PreparationScheduler {
             let queued = FetchDescriptor<Episode>(
                 predicate: #Predicate { $0.addedToQueueAt != nil },
                 sortBy: [SortDescriptor(\Episode.addedToQueueAt)])
-            for (order, episode) in ((try? context.fetch(queued)) ?? []).enumerated() {
+            for (order, episode) in ((try? context.fetch(queued)) ?? []).sorted(by: Episode.queuePrecedes).enumerated() {
                 offer(episode, .queue, order)
             }
         }
@@ -208,6 +209,7 @@ enum PreparationScheduler {
     /// continued-processing task (G4).
     static func reconcile(context: ModelContext, pipeline: Pipeline, reason: String,
                           now: Date = .now) {
+        guard !pipeline.libraryTransferSuspended else { return }
         let window = BackgroundRuntime.currentWindow(now: now)
         let items = plan(in: context, now: now)
         var started = 0

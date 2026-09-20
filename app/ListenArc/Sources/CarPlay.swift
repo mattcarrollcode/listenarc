@@ -24,7 +24,7 @@ final class CarPlayLibrary {
         switch collection {
         case .upNext:
             return episodes.filter { $0.addedToQueueAt != nil && !$0.isCompleted }
-                .sorted { ($0.addedToQueueAt ?? .distantFuture) < ($1.addedToQueueAt ?? .distantFuture) }
+                .sorted(by: Episode.queuePrecedes)
         case .downloads:
             return episodes.filter { !$0.isCompleted && $0.verifiedLocalURL != nil }
         }

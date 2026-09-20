@@ -64,6 +64,7 @@ final class PlayerService: NSObject {
     /// Sorted chapter starts of the current episode, for chapter stepping and
     /// Now Playing. Refreshed on load and when the episode's chapters change.
     private var chapterStarts: [Double] = []
+    private var loadedAssetIdentity: String?
     private var publishedChapterIndex: Int?
     private var skipSuppressedUntil: Double = -1
     private var skipToastTask: Task<Void, Never>?
@@ -164,6 +165,7 @@ final class PlayerService: NSObject {
     /// first ad with the skip toast up, for screenshots (`-debugScreen player`).
     func previewForScreenshot(_ episode: Episode) {
         current = episode
+        loadedAssetIdentity = episode.currentAssetIdentity
         ownsPosition = false
         handoffRequest = nil
         duration = Self.validDuration(episode.duration)
@@ -197,6 +199,7 @@ final class PlayerService: NSObject {
         positionPersistence.resetInterval()
 
         current = episode
+        loadedAssetIdentity = url.isFileURL ? episode.currentAssetIdentity : "remote:\(episode.enclosureURL)"
         ownsPosition = false
         handoffRequest = nil
         duration = Self.validDuration(episode.duration)
@@ -224,6 +227,7 @@ final class PlayerService: NSObject {
         interruptionPolicy.reset()
         skipToastTask?.cancel()
         current = nil
+        loadedAssetIdentity = nil
         lastSkip = nil
         playbackSegments = []
         chapterStarts = []
@@ -235,6 +239,11 @@ final class PlayerService: NSObject {
         publisher.setNextEnabled(false)
     }
 
+    func reloadPreferencesAfterImport() {
+        rate = Self.validRate(UserDefaults.standard.object(forKey: "defaultRate") as? Double ?? 1)
+        skipAdsEnabled = UserDefaults.standard.object(forKey: "skipAds") as? Bool ?? true
+    }
+
     func play() {
         guard let episode = current else { return }
         if playbackRequested { return }
@@ -244,9 +253,8 @@ final class PlayerService: NSObject {
             guard let self, self.handoffRequest == request, self.current?.episodeID == episode.episodeID else { return }
             self.handoffRequest = nil
             self.ownsPosition = true
+            let reopening = episode.isPlayed
             if episode.isPlayed {
-                episode.isPlayed = false
-                episode.playedAt = nil
                 self.time = 0
                 self.transport.seek(to: 0)
             }
@@ -254,7 +262,7 @@ final class PlayerService: NSObject {
             let safeRate = Self.validRate(self.rate)
             if safeRate != self.rate { self.rate = safeRate }
             self.transportState.requestPlay()
-            self.persistPosition(force: true)
+            self.persistPosition(force: true, reopening: reopening)
             self.transport.play(rate: safeRate)
             self.publishNowPlaying()
         }
@@ -288,14 +296,12 @@ final class PlayerService: NSObject {
         Diagnostics.emit("playback.seek", episode: current?.episodeID, fields: ["seconds": "\(seconds)"])
         guard current != nil, seconds.isFinite else { return }
         ownsPosition = true
-        current?.isPlayed = false
-        current?.playedAt = nil
         let clamped = PlaybackPositionPolicy.validTime(
             max(0, seconds), measuredDuration: assetDuration)
         skipSuppressedUntil = suppressionBoundary ?? (clamped + 1)
         transport.seek(to: clamped)
         time = clamped
-        persistPosition(force: true)
+        persistPosition(force: true, reopening: true)
         publishNowPlaying()
     }
 
@@ -340,6 +346,7 @@ final class PlayerService: NSObject {
 
     func refreshSegments() {
         guard let episode = current else { return }
+        guard loadedAssetIdentity == episode.currentAssetIdentity else { playbackSegments = []; return }
         playbackSegments = PlaybackSkipPolicy.validSegments(episode.activeAdSegments)
     }
 
@@ -449,8 +456,12 @@ final class PlayerService: NSObject {
         isAdvancing = true
         defer { isAdvancing = false }
 
-        positionPersistence.finish(
-            episode: finished, measuredDuration: assetDuration)
+        guard positionPersistence.finish(episode: finished, measuredDuration: assetDuration) else {
+            transport.pause()
+            transportState.fail("Playback progress could not be saved. Free some storage and try again.")
+            publishNowPlaying()
+            return
+        }
         time = finished.playPosition
 
         if sleepTimer == .endOfEpisode {
@@ -500,13 +511,13 @@ final class PlayerService: NSObject {
         }
     }
 
-    private func persistPosition(force: Bool = false) {
+    private func persistPosition(force: Bool = false, reopening: Bool = false) {
         guard let episode = current, ownsPosition else { return }
         positionPersistence.checkpoint(
             episode: episode,
             position: time,
             measuredDuration: assetDuration,
-            force: force)
+            force: force, reopening: reopening)
     }
 
     func persistPositionNow() { persistPosition(force: true) }

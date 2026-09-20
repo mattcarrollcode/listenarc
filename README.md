@@ -20,7 +20,7 @@ cd ad-detection-model
 uv sync --locked
 ```
 
-`pytest` is in the development dependency group and is installed by the default development sync. Ordinary verification never trains, exports, signs, uploads, downloads a corpus, or consumes a one-shot evaluation receipt.
+`pytest` is in the development dependency group and is installed by the default development sync. Ordinary verification never trains a production model, exports a release, signs, uploads, downloads a corpus, or consumes a one-shot evaluation receipt. Training-resume tests use small synthetic fixtures in temporary directories.
 
 ## Repository map
 
@@ -31,6 +31,7 @@ uv sync --locked
 | `app/Watch` | Apple Watch app, embedded in the iOS app: offline library, playback, and ad skipping. |
 | `app/Shared` | Code and assets the app, widgets, and watch app share: brand, formatting, skip rule, watch transfer format. |
 | `app/Packages/AdDetectionCore` | Pure detection library plus the shared `ad-engine-replay` executable. |
+| `app/Packages/LibraryTransferCore` | Portable library schema, encrypted streaming archives, and causal-register prototype. |
 | `app/Tests` | Hosted app, persistence, integration, migration, and behavior tests. |
 | `ad-detection-model` | Fresh, resumable top-100 YouTube podcast / SponsorBlock corpus collector. |
 | `benchmarks` | Historical fixtures, frozen parser snapshots, replay matrix, macOS/device experiments, and reports. |
@@ -61,19 +62,54 @@ For a physical install, set `LISTENARC_DEVICE_ID` or pass the identifier directl
 scripts/install_listenarc.sh <device-id>
 ```
 
+## Backup and transfer
+
+Full-library backup and restore is available under **Settings → Your data →
+Transfer & backup**. It transfers exact downloaded audio, preparation artifacts,
+queue/progress and portable settings in an encrypted `.listenarcbackup` file.
+Save the recovery key separately; it is required to import the file. Files,
+iCloud Drive and AirDrop can carry the archive.
+
+**Settings → Your data → Device sync** adds opt-in iCloud or encrypted nearby
+sync, including exact downloads and prepared results. Nearby pairing needs no
+account; iCloud uses the same Apple Account across devices. Production CloudKit
+schema deployment and two-phone qualification are still release gates; see the
+[live sync implementation and setup](plans/LIVE-SYNC-IMPLEMENTATION.md).
+
+Transfer-specific native checks (also usable without an installed iOS simulator):
+
+```sh
+swift test --package-path app/Packages/LibraryTransferCore
+scripts/test-library-transfer-native.sh
+```
+
 ## Verification tiers
+
+Run the complete local pre-merge workflow with retained logs and a JSON receipt:
+
+```sh
+python3 scripts/premerge.py --corpus
+```
+
+It requires an available iPhone simulator as well as the SDKs. An explicit
+`--without-simulator` run records partial verification. See the
+[implementation report](plans/REPOSITORY-REVIEW-IMPLEMENTATION.md) and
+[device acceptance procedure](docs/TRANSFER-ACCEPTANCE.md).
 
 The tiers are independent; `all` runs fast, corpus, and simulator, but never the device tier.
 
 ```bash
 scripts/verify.sh fast       # hermetic Python, shell/matrix/replay, Node, Swift, resources
 scripts/verify.sh corpus     # cached corpus tests, offline validation, stored evidence
+scripts/verify.sh sdk        # compile iPhone, Watch, widgets and hosted tests; no test execution
 scripts/verify.sh simulator  # discover an installed runtime, regenerate, test the app
 LISTENARC_DEVICE_ID=<uuid> scripts/verify.sh device
 scripts/verify.sh all
 ```
 
-The collector's fast Python tests use `python -m unittest -v`; the corpus tier audits locally acquired pairs without network access. The simulator tier discovers an available installed iPhone runtime, or accepts an explicit `LISTENARC_SIMULATOR_DESTINATION`. Run verification locally; this repository has no GitHub Actions CI workflows. Signing, TestFlight upload, expensive inference, corpus downloads, training, and Core ML export are separate operations.
+The fast tier includes the collector's Python tests, browser acquisition/review checks, both Swift packages, and native storage/feed/Watch contract tests. The native harnesses run actual app sources with small platform-boundary shims; they do not simulate iOS or WatchConnectivity. The corpus tier audits locally acquired pairs without network access. The simulator tier discovers an available installed iPhone runtime, or accepts an explicit `LISTENARC_SIMULATOR_DESTINATION`. The SDK tier needs the iOS and watchOS SDKs, but no simulator runtime. Run verification locally; this repository has no GitHub Actions CI workflows. Signing, TestFlight upload, expensive inference, corpus downloads, training, and Core ML export are separate operations.
+
+The latest [repository review](docs/2026-09-20-repository-review.md) records verified fixes, validation limits, and recommended next work.
 
 ## Data and model workflow
 
@@ -135,6 +171,6 @@ Simulator tests do not validate real audio routes, lock-screen controls, backgro
 
 The static website has automated no-JavaScript/accessibility checks, but browser interaction and visual inspection were not available in this implementation environment. Treat those checks as necessary, not as evidence of cross-browser visual approval.
 
-See `plans/previous/CODEBASE-SIMPLIFICATION-AND-RELIABILITY-IMPLEMENTATION.md` for the finding-by-finding completion and evidence matrix. The diagnostic logging plan is `plans/APP-DIAGNOSTIC-LOGGING.md`, with results in `plans/APP-DIAGNOSTIC-LOGGING-IMPLEMENTATION.md`.
+See [the earlier reliability implementation record](plans/previous/CODEBASE-SIMPLIFICATION-AND-RELIABILITY-IMPLEMENTATION.md) for its finding-by-finding evidence matrix. The [diagnostic logging plan](plans/previous/2026-09-12/APP-DIAGNOSTIC-LOGGING.md) and [implementation record](plans/previous/2026-09-12/APP-DIAGNOSTIC-LOGGING-IMPLEMENTATION.md) are archived.
 
 Diagnostic logging is available in Settings beside Developer, **off by default**. Enable it to reproduce a problem, then explicitly export and choose Save/Share. Captures stay local and are never uploaded automatically. See [diagnostic logging](docs/diagnostics.md) for privacy, annotation content, and the offline reader.

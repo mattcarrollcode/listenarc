@@ -1,5 +1,16 @@
 # Plans
 
+- [Live sync implementation](LIVE-SYNC-IMPLEMENTATION.md) — shared merge/application, resumable downloads, CloudKit, native paired-device sync, controls, verification, and remaining service/device qualification.
+- [Repository review implementation](REPOSITORY-REVIEW-IMPLEMENTATION.md) — the preceding storage recovery, retained artifacts, transactional journal, Watch reconciliation, and verification work.
+
+- [Repository review and next steps](../docs/2026-09-20-repository-review.md): verified
+  fixes from the September 20 review, test coverage, and priorities for transfer,
+  persistence, Watch reliability, and model qualification.
+- [Data transfer and sync](DATA-TRANSFER-AND-SYNC.md): full-library backup and
+  migration, iCloud and MeshSync evaluation, account-free alternatives, and the
+  identity/artifact/merge redesign needed for multiple devices.
+  The [implementation record](DATA-TRANSFER-AND-SYNC-IMPLEMENTATION.md) tracks
+  the delivered archive-transfer path and remaining automatic sync work.
 - [Silent background preparation](SILENT-BACKGROUND-PREPARATION.md): one scheduler for
   download, transcription, ads, and chapters; ready at open with no Live Activities or
   notifications, preparing only what the user asked for.

@@ -2,6 +2,7 @@ import AdDetectionCore
 import Foundation
 import SwiftData
 import Observation
+import LibraryTransferCore
 
 enum ReprocessStage: Equatable {
     case adDetection
@@ -35,6 +36,33 @@ enum PreparationResult: String {
 @Observable
 final class Pipeline {
     private(set) var lastError: String?
+    private(set) var libraryTransferSuspended = false
+
+    /// Quiesce every worker before changing existing episode artifacts. New
+    /// admissions remain disabled until the importer has committed or failed.
+    func suspendForLibraryTransfer() async {
+        libraryTransferSuspended = true
+        let running = Array(jobs.values)
+        let pendingIDs = admission.running.union(admission.waiting).union(redetecting)
+        for job in running { job.cancel() }
+        await BackgroundDownloader.shared.cancelForLibraryTransfer()
+        await chapterWork.suspendForLibraryTransfer()
+        for job in running { await job.value }
+        // finish() can promote a queued item while draining; start() deliberately
+        // refuses it during import. Rebuild admission from durable intent later.
+        admission = PreparationCoordinator()
+        for id in pendingIDs {
+            episodesByGUID.removeValue(forKey: id)
+            for waiter in (completionWaiters.removeValue(forKey: id) ?? [:]).values { waiter.resume() }
+            discardSuccessfulProgress(id)
+        }
+    }
+
+    func resumeAfterLibraryTransfer() {
+        libraryTransferSuspended = false
+        chapterWork.resume()
+        PreparationScheduler.reconcile(context: context, pipeline: self, reason: "library_transfer")
+    }
     @ObservationIgnored private let progressPresenter = PipelineProgressPresenter()
     @ObservationIgnored private var admission = PreparationCoordinator()
     @ObservationIgnored private var redetecting: Set<String> = []
@@ -196,6 +224,7 @@ final class Pipeline {
     /// `priority` orders the waiting line, lower first; see
     /// `PreparationScheduler`.
     func process(_ episode: Episode, priority: Int = .max) {
+        guard !libraryTransferSuspended else { return }
         Diagnostics.emit("preparation.request", episode: episode.episodeID,
                          fields: ["state": "\(episode.processing)", "generation": episode.preparationGeneration ?? "none"])
         let guid = episode.episodeID
@@ -237,6 +266,7 @@ final class Pipeline {
     }
 
     private func start(_ episode: Episode) {
+        guard !libraryTransferSuspended else { return }
         let guid = episode.episodeID
         let generation = generations.begin(guid)
         episode.preparationGeneration = generation
@@ -263,7 +293,9 @@ final class Pipeline {
                         // transfer or remain a durable successful reference.
                         let priorFileName = episode.localFileName
                         let priorEnclosureURL = episode.downloadedEnclosureURL
+                        let priorDigest = episode.audioSHA256
                         episode.localFileName = nil
+                        episode.audioSHA256 = nil
                         episode.downloadedEnclosureURL = nil
                         do {
                             try Persistence.saveRequired(
@@ -273,6 +305,7 @@ final class Pipeline {
                         } catch {
                             Diagnostics.emit("Pipeline.error", outcome: "failed", error: error)
                             episode.localFileName = priorFileName
+                            episode.audioSHA256 = priorDigest
                             episode.downloadedEnclosureURL = priorEnclosureURL
                             throw error
                         }
@@ -325,14 +358,18 @@ final class Pipeline {
                     throw PipelineError.missingAudio
                 }
                 try Task.checkCancellation()
+                if episode.audioSHA256 == nil {
+                    let hashing = Task.detached(priority: .utility) { try TransferFiles.digest(file: audioURL) }
+                    let digest = try await withTaskCancellationHandler { try await hashing.value } onCancel: { hashing.cancel() }
+                    try self.requireCurrentGeneration(generation, episodeID: guid)
+                    try EpisodeRepository(context: self.context, pipeline: self).bindAudioDigest(digest, to: episode)
+                }
 
                 // ── 2. Transcribe ──────────────────────────────────────────
                 let segments: [TranscriptSegment]
-                if episode.transcriptJSON?.isEmpty == false,
-                   episode.transcriptCompleteThrough == nil {
-                    // A nil checkpoint is the compatibility contract for
-                    // transcripts written before resumability existed: those
-                    // blobs are complete and must not be analyzed a second time.
+                if episode.hasCompatibleCompleteTranscript {
+                    // Completion and exact-asset provenance are both required;
+                    // eviction can leave a complete transcript of older bytes.
                     segments = transcriptSegments(episode)
                 } else {
                     let acquired = await self.transcriptionCapacity.acquire(guid) {
@@ -562,7 +599,7 @@ final class Pipeline {
         let waiters = completionWaiters.removeValue(forKey: guid) ?? [:]
         for waiter in waiters.values { waiter.resume() }
         let promoted = admission.cancel(guid, capacity: Self.maxConcurrentJobs)
-        if let episode = episodesByGUID[guid], episode.processing == .queued {
+        if !isForgotten(guid), let episode = episodesByGUID[guid], episode.processing == .queued {
             episode.processing = .none
             Persistence.save(context, operation: "Cancel queued pipeline job",
                              pipeline: self)
@@ -578,7 +615,7 @@ final class Pipeline {
             // task can still tear down bookkeeping for the same GUID.
             discardSuccessfulProgress(guid)
         }
-        if let promoted, let episode = episodesByGUID[promoted] {
+        if let promoted, !isForgotten(promoted), let episode = episodesByGUID[promoted] {
             start(episode)
         }
         renumberWaiting()
@@ -591,6 +628,7 @@ final class Pipeline {
     /// (7.21 s for its 783-line fixture under macOS Core ML; the physical-device
     /// release benchmark remains 0.862 s per 60 minutes of audio).
     func redetect(_ episode: Episode) {
+        guard !libraryTransferSuspended else { return }
         let diagnosticSpan = DiagnosticSpan.begin("Pipeline.redetect")
         defer { diagnosticSpan?.end() }
         guard let data = episode.transcriptJSON,
@@ -783,7 +821,7 @@ final class Pipeline {
         let waiters = completionWaiters.removeValue(forKey: guid) ?? [:]
         for waiter in waiters.values { waiter.resume() }
 
-        if let promoted, let episode = episodesByGUID[promoted] {
+        if let promoted, !isForgotten(promoted), let episode = episodesByGUID[promoted] {
             start(episode)
         }
         // Drop the finished job's bookkeeping. `episodesByGUID` holds a strong

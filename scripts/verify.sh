@@ -60,16 +60,23 @@ verify_fast() {
         UV_CACHE_DIR="$MODEL_ROOT/.uv-cache" uv run --offline --no-sync python -m pytest \
             ../scripts/tests ../benchmarks/scripts/test_benchmarks.py \
             ../benchmarks/scripts/test_replay_ad_engine.py \
+            ../benchmarks/scripts/test_cleanup_pcm.py \
             ../benchmarks/matrix/test_matrix.py \
             ../benchmarks/matrix/test_matrix_helpers.py \
             -k 'not LexicalEvaluatorTests and not ReplayCorpusTests' -q
     )
     node --test "$REPOSITORY_ROOT/website/tests/site.test.js"
+    node --test "$MODEL_ROOT/test_browser_adapter.mjs" "$MODEL_ROOT/review/test-review.cjs"
     local swift_module_cache="/private/tmp/listenarc-swift-module-cache"
     mkdir -p "$swift_module_cache"
     CLANG_MODULE_CACHE_PATH="$swift_module_cache" \
         SWIFTPM_MODULECACHE_OVERRIDE="$swift_module_cache" \
         swift test --disable-sandbox --package-path "$APP_ROOT/Packages/AdDetectionCore"
+    CLANG_MODULE_CACHE_PATH="$swift_module_cache" \
+        SWIFTPM_MODULECACHE_OVERRIDE="$swift_module_cache" \
+        swift test --disable-sandbox --package-path "$APP_ROOT/Packages/LibraryTransferCore"
+    "$REPOSITORY_ROOT/scripts/test-library-transfer-native.sh"
+    "$REPOSITORY_ROOT/scripts/test-shared-native.sh"
     verify_resources
 }
 
@@ -167,6 +174,19 @@ verify_simulator() {
     return $test_status
 }
 
+verify_sdk() {
+    require_command xcodebuild
+    generate_project
+    xcodebuild \
+        -project "$APP_ROOT/ListenArc.xcodeproj" \
+        -scheme ListenArc \
+        -configuration Debug \
+        -destination 'generic/platform=iOS' \
+        -derivedDataPath "$DERIVED_DATA" \
+        CODE_SIGNING_ALLOWED=NO \
+        build-for-testing
+}
+
 verify_device() {
     require_command xcodebuild
     if [[ -z "${LISTENARC_DEVICE_ID:-}" ]]; then
@@ -185,13 +205,14 @@ verify_device() {
 }
 
 usage() {
-    print "usage: $0 {fast|resources|corpus|simulator|device|all}"
+    print "usage: $0 {fast|resources|corpus|sdk|simulator|device|all}"
 }
 
 case "${1:-fast}" in
     fast) verify_fast ;;
     resources) verify_resources ;;
     corpus) verify_corpus ;;
+    sdk) verify_sdk ;;
     simulator) verify_simulator ;;
     device) verify_device ;;
     all)

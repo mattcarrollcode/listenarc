@@ -18,6 +18,19 @@ def fixture():
 
 
 class QualityTests(unittest.TestCase):
+    def test_record_identity_cannot_escape_review_or_feature_directories(self):
+        for identifier in ('../outside', '/absolute', 'nested/record', 'nested\\record', '.', '..', 'null\0id', 7):
+            with self.subTest(identifier=identifier):
+                record=fixture();record['id']=identifier
+                with self.assertRaises(ValueError):validate(record)
+    def test_duplicate_episode_ids_rejected_even_within_one_split(self):
+        record=fixture();duplicate=copy.deepcopy(record)
+        duplicate['audio']['sha256']='c'*64
+        with self.assertRaisesRegex(ValueError, 'Duplicate episode ID'):
+            check_splits([record,duplicate])
+    def test_boolean_audio_duration_is_not_a_numeric_duration(self):
+        record=fixture();record['audio']['duration']=True
+        with self.assertRaisesRegex(ValueError, 'Invalid audio duration'):validate(record)
     def test_perfect_skip(self):
         r=score_episode(fixture(),[[20,40]])
         self.assertEqual(r['complete_breaks'],1)

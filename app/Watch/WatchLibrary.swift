@@ -9,12 +9,32 @@ final class WatchLibrary {
     static let shared = WatchLibrary()
 
     private(set) var episodes: [WatchEpisode] = []
-    @ObservationIgnored private let directory = URL.documentsDirectory
-        .appending(path: "Episodes", directoryHint: .isDirectory)
+    private(set) var storageError: String?
+    @ObservationIgnored private let directory: URL
     private var indexURL: URL { directory.appending(path: "Library.json") }
+    private struct Index: Codable {
+        var episodes: [WatchEpisode]
+        var deletions: [String: WatchRemoval]
+    }
+    private(set) var deletions: [String: WatchRemoval] = [:]
 
-    init() {
+    init(directory: URL = URL.documentsDirectory.appending(path: "Episodes", directoryHint: .isDirectory)) {
+        self.directory = directory
         load()
+        cleanupOrphans()
+    }
+
+    func clearStorageError() { storageError = nil }
+    func reportStorageFailure(_ message: String) { storageError = message }
+
+    func applyRemoval(_ removal: WatchRemoval) -> Bool {
+        if let current = episode(removal.episodeID) {
+            guard removal.matches(current) else { return true }
+            return remove([current.id], recordDeletion: true)
+        }
+        // Cancellation can arrive before the associated file transfer.
+        var proposed = deletions; proposed[removal.episodeID] = removal
+        return commit(episodes, deletions: proposed)
     }
 
     func fileURL(for episode: WatchEpisode) -> URL {
@@ -27,31 +47,54 @@ final class WatchLibrary {
 
     /// Adopts a delivered file. A copy the watch already has keeps its own
     /// progress, since this watch is where it was listened to.
-    func add(_ episode: WatchEpisode, from staged: URL) {
-        guard episode.isValid else { return }
+    @discardableResult
+    func add(_ episode: WatchEpisode, from staged: URL) -> Bool {
         let manager = FileManager.default
-        try? manager.createDirectory(at: directory, withIntermediateDirectories: true)
-        let destination = fileURL(for: episode)
-        let existing = self.episode(episode.id)
-        if WatchPlayer.shared.current?.id == episode.id { WatchPlayer.shared.stop() }
-        do {
-            if manager.fileExists(atPath: destination.path) {
-                _ = try manager.replaceItemAt(destination, withItemAt: staged)
-            } else {
-                try manager.moveItem(at: staged, to: destination)
-            }
-        } catch {
+        guard episode.isValid else { return false }
+        if let removed = deletions[episode.id], removed.selection == episode.selection {
+            // A retry from the same selection cannot undo a Watch deletion.
             try? manager.removeItem(at: staged)
-            return
+            return true
         }
-        if let existing, existing.fileName != episode.fileName {
-            try? manager.removeItem(at: fileURL(for: existing))
+        let existing = self.episode(episode.id)
+        if let existing, let oldVersion = existing.metadataVersion,
+           episode.metadataVersion == nil || episode.metadataVersion?.isNewer(than: oldVersion) == false {
+            try? manager.removeItem(at: staged)
+            return true
         }
+        if WatchPlayer.shared.current?.id == episode.id { WatchPlayer.shared.stop() }
         var incoming = episode
-        if let existing = self.episode(episode.id) {
+        // Never replace an index-referenced recording before its new metadata
+        // is durable. A crash or full disk can leave only an unreferenced file,
+        // never old skip times paired with replacement audio.
+        incoming.fileName = WatchEpisode.fileName(for: episode.id + UUID().uuidString,
+            extension: URL(fileURLWithPath: episode.fileName).pathExtension)
+        let destination = fileURL(for: incoming)
+        do {
+            try manager.createDirectory(at: directory, withIntermediateDirectories: true)
+            do { try manager.linkItem(at: staged, to: destination) }
+            catch { try manager.copyItem(at: staged, to: destination) }
+        } catch {
+            storageError = "The episode could not be saved. Check available storage and try sending it again."
+            return false
+        }
+        if let existing = self.episode(episode.id), existing.assetIdentity == incoming.assetIdentity {
             incoming.position = existing.position
             incoming.played = existing.played
+            if existing.selection == incoming.selection, let incomingVersion = incoming.metadataVersion {
+                // File and small-message queues can arrive in either order.
+                if let version = existing.adsVersion, version.author == incomingVersion.author,
+                   version.isNewer(than: incomingVersion) {
+                    incoming.ads = existing.ads; incoming.adsVersion = version
+                }
+                if let version = existing.artworkVersion, version.author == incomingVersion.author,
+                   version.isNewer(than: incomingVersion) {
+                    incoming.artworkData = existing.artworkData; incoming.artworkVersion = version
+                }
+            }
         }
+        if incoming.adsVersion == nil { incoming.adsVersion = incoming.metadataVersion }
+        if incoming.artworkVersion == nil { incoming.artworkVersion = incoming.metadataVersion }
         if let update = incoming.playback {
             PlaybackHandoffStore.shared.accept(update, asset: incoming.assetIdentity, activelyPlaying: false)
         }
@@ -59,66 +102,108 @@ final class WatchLibrary {
             incoming.position = update.position
             incoming.played = update.played
         }
-        episodes.removeAll { $0.id == episode.id }
-        episodes.append(incoming)
-        episodes.sort { $0.published > $1.published }
-        save()
+        let updated = (episodes.filter { $0.id != episode.id } + [incoming]).sorted { $0.published > $1.published }
+        var remainingDeletions = deletions; remainingDeletions.removeValue(forKey: episode.id)
+        guard commit(updated, deletions: remainingDeletions) else {
+            try? manager.removeItem(at: destination)
+            return false
+        }
+        try? manager.removeItem(at: staged)
+        if let existing { try? manager.removeItem(at: fileURL(for: existing)) }
         publish()
+        return true
     }
 
-    func remove(_ ids: Set<String>) {
-        guard !ids.isEmpty else { return }
+    @discardableResult
+    func remove(_ ids: Set<String>, recordDeletion: Bool = false) -> Bool {
+        guard !ids.isEmpty else { return true }
         if let current = WatchPlayer.shared.current, ids.contains(current.id) {
             WatchPlayer.shared.stop()
         }
-        for episode in episodes where ids.contains(episode.id) {
+        let removed = episodes.filter { ids.contains($0.id) }
+        var proposedDeletions = deletions
+        if recordDeletion {
+            for episode in removed {
+                proposedDeletions[episode.id] = WatchRemoval(episodeID: episode.id, assetIdentity: episode.assetIdentity, selection: episode.selection)
+            }
+        }
+        guard commit(episodes.filter { !ids.contains($0.id) }, deletions: proposedDeletions) else { return false }
+        for episode in removed {
             try? FileManager.default.removeItem(at: fileURL(for: episode))
         }
-        episodes.removeAll { ids.contains($0.id) }
-        save()
         publish()
+        return true
     }
 
     /// Deleted here by hand, as opposed to removed by the iPhone.
     func delete(_ ids: Set<String>) {
-        remove(ids)
+        guard remove(ids, recordDeletion: true) else { return }
         WatchSession.shared.reportDeleted(Array(ids))
     }
 
     /// Ads corrected on iPhone after the episode was sent.
-    func updateAds(_ corrections: [String: [Double]]) {
-        for (id, values) in corrections {
-            guard let index = episodes.firstIndex(where: { $0.id == id }) else { continue }
-            episodes[index].ads = WatchEpisode.ads(flattened: values)
-            WatchPlayer.shared.updateAds(episodes[index].ads, for: id)
+    @discardableResult func updateAds(_ corrections: [WatchAdCorrection], version: WatchFieldVersion? = nil) -> Bool {
+        var proposed = episodes
+        var changed = Set<String>()
+        for correction in corrections {
+            guard let index = proposed.firstIndex(where: { $0.id == correction.episodeID }),
+                  let updated = correction.applying(to: proposed[index]) else { continue }
+            if let version, !version.isNewer(than: proposed[index].adsVersion ?? proposed[index].metadataVersion) { continue }
+            proposed[index] = updated; changed.insert(updated.id)
+            proposed[index].adsVersion = version
         }
-        save()
+        guard !changed.isEmpty else { return true }
+        guard commit(proposed) else { return false }
+        for episode in episodes where changed.contains(episode.id) {
+            WatchPlayer.shared.updateAds(episode.ads, for: episode.id)
+        }
+        return true
     }
 
-    func updateArtwork(_ artwork: [String: Data]) {
+    @discardableResult func updateArtwork(_ artwork: [String: Data], version: WatchFieldVersion? = nil) -> Bool {
+        var proposed = episodes
+        var changed = Set<String>()
         for (id, data) in artwork where data.count <= 64_000 {
-            guard let index = episodes.firstIndex(where: { $0.id == id }) else { continue }
-            episodes[index].artworkData = data
-            WatchPlayer.shared.updateArtwork(data, for: id)
+            guard let index = proposed.firstIndex(where: { $0.id == id }) else { continue }
+            if let version, !version.isNewer(than: proposed[index].artworkVersion ?? proposed[index].metadataVersion) { continue }
+            proposed[index].artworkData = data
+            proposed[index].artworkVersion = version
+            changed.insert(id)
         }
-        save()
+        guard !changed.isEmpty else { return true }
+        guard commit(proposed) else { return false }
+        for episode in episodes where changed.contains(episode.id) {
+            if let data = episode.artworkData { WatchPlayer.shared.updateArtwork(data, for: episode.id) }
+        }
+        return true
     }
 
     func updatePlayback(_ id: String, position: Double, played: Bool) {
-        guard let index = episodes.firstIndex(where: { $0.id == id }) else { return }
-        episodes[index].position = position
-        episodes[index].played = played
-        save()
+        guard position.isFinite, position >= 0,
+              let index = episodes.firstIndex(where: { $0.id == id }) else { return }
+        var proposed = episodes
+        proposed[index].position = position
+        proposed[index].played = played
+        _ = commit(proposed)
     }
 
-    func applyPlayback(_ updates: [PlaybackHandoff]) {
+    @discardableResult func applyPlayback(_ updates: [PlaybackHandoff]) -> Bool {
+        var succeeded = true
         for update in updates {
             let existing = episode(update.episodeID)
             let active = WatchPlayer.shared.current?.id == update.episodeID && WatchPlayer.shared.isPlaying
-            guard PlaybackHandoffStore.shared.accept(update, asset: existing?.assetIdentity, activelyPlaying: active) else { continue }
-            updatePlayback(update.episodeID, position: update.position, played: update.played)
+            guard update.isValid, update.matches(asset: existing?.assetIdentity),
+                  update.isNewer(than: PlaybackHandoffStore.shared.values[update.episodeID]) else { continue }
+            if active { succeeded = false; continue }
+            if let index = episodes.firstIndex(where: { $0.id == update.episodeID }) {
+                var proposed = episodes
+                proposed[index].position = update.position; proposed[index].played = update.played
+                guard commit(proposed) else { succeeded = false; continue }
+            }
+            PlaybackHandoffStore.shared.accept(update, asset: existing?.assetIdentity, activelyPlaying: false)
             WatchPlayer.shared.applyRemotePlayback(update)
         }
+        return succeeded
     }
 
     var storageBytes: Int64 {
@@ -136,10 +221,17 @@ final class WatchLibrary {
     }
 
     private func load() {
-        guard let data = try? Data(contentsOf: indexURL),
-              let decoded = try? JSONDecoder().decode([WatchEpisode].self, from: data) else {
+        guard FileManager.default.fileExists(atPath: indexURL.path) else { return }
+        guard let data = try? Data(contentsOf: indexURL) else {
+            storageError = "The Watch library index could not be read. Its audio has been kept."
             return
         }
+        let index = try? JSONDecoder().decode(Index.self, from: data)
+        guard let decoded = index?.episodes ?? (try? JSONDecoder().decode([WatchEpisode].self, from: data)) else {
+            storageError = "The Watch library index could not be read. Its audio has been kept."
+            return
+        }
+        deletions = index?.deletions ?? [:]
         episodes = decoded.filter { $0.isValid && FileManager.default.fileExists(atPath: fileURL(for: $0).path) }
         // Recover a received handoff even if the process stopped before the
         // separate library index finished writing.
@@ -152,9 +244,38 @@ final class WatchLibrary {
         }
     }
 
-    private func save() {
-        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        guard let data = try? JSONEncoder().encode(episodes) else { return }
-        try? data.write(to: indexURL, options: .atomic)
+    private func commit(_ proposed: [WatchEpisode], deletions proposedDeletions: [String: WatchRemoval]? = nil) -> Bool {
+        do {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            let pending = proposedDeletions ?? deletions
+            let data = try JSONEncoder().encode(Index(episodes: proposed, deletions: pending))
+            try data.write(to: indexURL, options: .atomic)
+            episodes = proposed
+            deletions = pending
+            storageError = nil
+            return true
+        } catch {
+            storageError = "Your library changes could not be saved. Check available storage and try again."
+            return false
+        }
+    }
+
+    /// Only old, unreferenced generated audio names are eligible. A corrupt
+    /// index disables cleanup so recovery bytes can never be mistaken for junk.
+    func cleanupOrphans(now: Date = .now, limit: Int = 32) {
+        guard storageError == nil, limit > 0 else { return }
+        let referenced = Set(episodes.map(\.fileName))
+        let candidates = (try? FileManager.default.contentsOfDirectory(at: directory,
+            includingPropertiesForKeys: [.isRegularFileKey, .isSymbolicLinkKey, .contentModificationDateKey])) ?? []
+        var removed = 0
+        for file in candidates where !referenced.contains(file.lastPathComponent) {
+            guard removed < limit else { return }
+            let stem = file.deletingPathExtension().lastPathComponent
+            guard stem.count == 64, stem.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }),
+                  let values = try? file.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .contentModificationDateKey]),
+                  values.isRegularFile == true, values.isSymbolicLink != true,
+                  let date = values.contentModificationDate, now.timeIntervalSince(date) > 86_400 else { continue }
+            if (try? FileManager.default.removeItem(at: file)) != nil { removed += 1 }
+        }
     }
 }

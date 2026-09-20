@@ -105,6 +105,14 @@ extension LockedPreference where Value == Bool {
 @MainActor
 @Observable
 final class AppModel {
+    func reloadAfterLibraryImport() {
+        autoPrepareQueuedEpisodes = defaults.bool(forKey: AppDefaults.autoPrepareQueuedEpisodesKey)
+        prepareOnlyWhileCharging = defaults.bool(forKey: AppDefaults.prepareOnlyWhileChargingKey)
+        addsToQueueTop = defaults.bool(forKey: AppDefaults.addToQueueTopKey)
+        skipModelBlocks = defaults.object(forKey: AdModelSettings.skipModelBlocksKey) as? Bool ?? true
+        playedRetention = PlayedRetention(rawValue: defaults.string(forKey: PlayedRetention.defaultsKey) ?? "") ?? .threeDays
+        hasSeenWelcome = defaults.bool(forKey: AppDefaults.hasSeenWelcomeKey)
+    }
     @ObservationIgnored private let defaults: UserDefaults
 
     var showingPlayer = false

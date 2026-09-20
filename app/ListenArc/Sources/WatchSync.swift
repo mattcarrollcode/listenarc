@@ -14,6 +14,8 @@ import UIKit
 @Observable
 final class WatchSync: NSObject {
     static let shared = WatchSync()
+    @ObservationIgnored private let channel = WatchDeliveryChannel()
+    @ObservationIgnored private let reconciliationRequest = UUID().uuidString
 
     enum State: Equatable {
         case unavailable
@@ -50,6 +52,7 @@ final class WatchSync: NSObject {
         var ads: [Double]
         var assetIdentity: String?
         var modifiedAt: Date?
+        var selection: Double?
     }
 
     /// The file and ads each episode went to the watch with, so an ad
@@ -80,6 +83,7 @@ final class WatchSync: NSObject {
         pipelineProvider = pipeline
         isPlayingOnPhone = isPlaying
         self.player = player
+        channel.reportError = { [weak self] message in self?.pipelineProvider()?.reportPersistenceFailure(message) }
         player?.didCheckpoint = { [weak self] episode in self?.reportPlayback(episode) }
         player?.beforePlay = { [weak self] id, completion in
             guard let self else { completion(); return }
@@ -158,7 +162,7 @@ final class WatchSync: NSObject {
         outstanding(id)?.cancel()
         failed.remove(id)
         awaitingReceipt.remove(id)
-        session?.transferUserInfo([WatchMessage.removeKey: [id]])
+        queueRemovals([id])
         onWatch.remove(id)
         managed.remove(id)
         declined.insert(id)
@@ -172,36 +176,40 @@ final class WatchSync: NSObject {
         let descriptor = FetchDescriptor<Episode>(
             predicate: #Predicate { $0.addedToQueueAt != nil },
             sortBy: [SortDescriptor(\Episode.addedToQueueAt)])
-        guard let queued = try? context.fetch(descriptor) else { return }
+        guard let queued = try? context.fetch(descriptor).sorted(by: Episode.queuePrecedes) else { return }
         let plan = WatchSyncPlan.make(
             queue: queued.map { (id: $0.episodeID, ready: canSend($0)) },
             selected: Set(queued.filter { $0.watchRequestedAt != nil && !declined.contains($0.episodeID) }.map(\.episodeID)),
             onWatch: onWatch, sending: sendingIDs.union(awaitingReceipt))
         let obsolete = Set(plan.remove)
+        let requests = FetchDescriptor<Episode>(predicate: #Predicate {
+            $0.watchRequestedAt != nil && $0.addedToQueueAt == nil
+        })
+        do {
+            let orphaned = try context.fetch(requests)
+            try Persistence.transaction(context, operation: "Reconcile Apple Watch selection", pipeline: pipelineProvider()) {
+                for id in obsolete { storedEpisode(id, in: context)?.watchRequestedAt = nil }
+                for episode in orphaned { episode.watchRequestedAt = nil }
+            }
+        } catch { return }
         for id in obsolete {
             artworkTasks.removeValue(forKey: id)?.cancel()
             outstanding(id)?.cancel()
-            if let episode = storedEpisode(id, in: context) { episode.watchRequestedAt = nil }
         }
         if !obsolete.isEmpty {
-            session?.transferUserInfo([WatchMessage.removeKey: Array(obsolete)])
+            queueRemovals(obsolete)
             onWatch.subtract(obsolete)
             awaitingReceipt.subtract(obsolete)
             managed.subtract(obsolete)
             failed.subtract(obsolete)
             declined.formUnion(obsolete)
         }
-        let requests = FetchDescriptor<Episode>(predicate: #Predicate {
-            $0.watchRequestedAt != nil && $0.addedToQueueAt == nil
-        })
-        for episode in (try? context.fetch(requests)) ?? [] { episode.watchRequestedAt = nil }
         for episode in queued where plan.send.contains(episode.episodeID) {
             let id = episode.episodeID
             guard canSend(episode), !onWatch.contains(id), !awaitingReceipt.contains(id),
                   outstanding(id) == nil, !failed.contains(id) else { continue }
             send(episode, managed: true)
         }
-        Persistence.save(context, operation: "Reconcile Apple Watch selection", pipeline: pipelineProvider())
         // Upgrade already-downloaded episodes with artwork without resending audio.
         for episode in queued where onWatch.contains(episode.episodeID)
             && !artworkSent.contains(episode.episodeID) {
@@ -211,11 +219,15 @@ final class WatchSync: NSObject {
         persist()
     }
 
+    func reloadTransferPreferences() {
+        declined = Set(UserDefaults.standard.stringArray(forKey: Self.declinedKey) ?? [])
+    }
+
     /// Ads marked, unmarked, or found again here since an episode went to
     /// the watch. Only while this iPhone still has the same file: after
     /// Download again, the new ads belong to a different recording.
     private func sendAdCorrections(in context: ModelContext) {
-        var corrected: [String: [Double]] = [:]
+        var corrected = 0
         for id in onWatch {
             guard var copy = sent[id], let episode = storedEpisode(id, in: context),
                   let url = episode.verifiedLocalURL, fileSize(url) == copy.bytes,
@@ -225,15 +237,16 @@ final class WatchSync: NSObject {
             else { continue }
             let ads = WatchEpisode.flatten(watchAds(episode))
             guard ads != copy.ads else { continue }
-            corrected[id] = ads
+            let correction = WatchAdCorrection(episodeID: id,
+                assetIdentity: episode.currentAssetIdentity, ads: watchAds(episode))
+            guard channel.enqueue(correction, kind: "ads", key: "ads:\(id)") else { continue }
+            corrected += 1
             copy.ads = ads
             sent[id] = copy
         }
         let sending = sendingIDs
         sent = sent.filter { onWatch.contains($0.key) || sending.contains($0.key) || awaitingReceipt.contains($0.key) }
-        guard !corrected.isEmpty else { return }
-        session?.transferUserInfo([WatchMessage.adsKey: corrected])
-        Diagnostics.emit("watch.ads_corrected", fields: ["episodes": "\(corrected.count)"])
+        if corrected > 0 { Diagnostics.emit("watch.ads_corrected", fields: ["episodes": "\(corrected)"]) }
     }
 
     private func watchAds(_ episode: Episode) -> [WatchEpisode.Ad] {
@@ -259,9 +272,10 @@ final class WatchSync: NSObject {
             guard let self, !Task.isCancelled else { return }
             self.artworkTasks[id] = nil
             guard self.onWatch.contains(id), !self.declined.contains(id),
-                  let data = image?.jpegData(compressionQuality: 0.65), data.count <= 64_000,
-                  let session = self.session else { return }
-            session.transferUserInfo([WatchMessage.artworkKey: [id: data]])
+                  let data = image?.jpegData(compressionQuality: 0.65), data.count <= 28_000,
+                  let copy = self.sent[id] else { return }
+            let update = WatchArtworkUpdate(copy: WatchRemoval(episodeID: id, assetIdentity: copy.assetIdentity, selection: copy.selection), data: data)
+            guard self.channel.enqueue(update, kind: "artwork", key: "artwork:\(id)") else { return }
             self.artworkSent.insert(id)
             self.persist()
         }
@@ -288,6 +302,9 @@ final class WatchSync: NSObject {
 
     private func enqueueTransfer(_ episode: Episode, managed: Bool, artworkData: Data?) {
         guard let session, let url = episode.verifiedLocalURL else { return }
+        let version: WatchFieldVersion
+        do { version = WatchFieldVersion(author: channel.store.installationID, sequence: try channel.store.reserveSequence()) }
+        catch { pipelineProvider()?.reportPersistenceFailure(error.localizedDescription); return }
         let payload = WatchEpisode(
             id: episode.episodeID,
             title: episode.title,
@@ -304,15 +321,25 @@ final class WatchSync: NSObject {
             fileName: WatchEpisode.fileName(for: episode.episodeID, extension: url.pathExtension),
             artworkData: artworkData,
             assetIdentity: episode.currentAssetIdentity,
-            playback: PlaybackHandoffStore.shared.values[episode.episodeID])
+            playback: PlaybackHandoffStore.shared.values[episode.episodeID],
+            selection: episode.watchRequestedAt?.timeIntervalSince1970, metadataVersion: version)
         failed.remove(episode.episodeID)
-        session.transferFile(url, metadata: payload.metadata())
+        do {
+            let pinned = try WatchTransferFiles.shared.pin(url)
+            session.transferFile(pinned, metadata: payload.metadata())
+        } catch {
+            failed.insert(episode.episodeID)
+            pipelineProvider()?.reportPersistenceFailure("Stage Apple Watch audio: \(error.localizedDescription)")
+            persist()
+            return
+        }
         if artworkData != nil { artworkSent.insert(episode.episodeID) }
         if managed { self.managed.insert(episode.episodeID) }
         if let bytes = fileSize(url) {
             sent[episode.episodeID] = SentCopy(bytes: bytes, ads: WatchEpisode.flatten(payload.ads),
                 assetIdentity: episode.currentAssetIdentity,
-                modifiedAt: (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate)
+                modifiedAt: (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate,
+                selection: episode.watchRequestedAt?.timeIntervalSince1970)
         }
         persist()
         Diagnostics.emit("watch.send", outcome: "started", episode: episode.episodeID,
@@ -321,14 +348,15 @@ final class WatchSync: NSObject {
 
     /// What the watch has. A copy missing from it without being deleted
     /// there, such as after reinstalling the watch app, is sent again.
-    fileprivate func receiveLibrary(_ ids: Set<String>, managed watchManaged: Set<String>) {
+    fileprivate func receiveLibrary(_ ids: Set<String>, managed watchManaged: Set<String>, complete: Bool = false) {
         // An in-flight library snapshot can still mention a just-removed
         // episode. Keep that stale acknowledgment from undoing the selection.
         let rejected = ids.intersection(declined)
-        if !rejected.isEmpty { session?.transferUserInfo([WatchMessage.removeKey: Array(rejected)]) }
+        if !rejected.isEmpty { queueRemovals(rejected) }
         onWatch = ids.subtracting(declined)
         artworkSent.formIntersection(onWatch.union(sendingIDs).union(awaitingReceipt))
         awaitingReceipt.subtract(ids)
+        if complete { awaitingReceipt.formIntersection(sendingIDs) }
         failed.subtract(ids)
         managed = watchManaged.union(managed.intersection(sendingIDs))
         persist()
@@ -337,17 +365,20 @@ final class WatchSync: NSObject {
 
     /// Up Next episodes deleted on the watch stay off it until they leave
     /// Up Next, rather than coming straight back with the next sync.
-    fileprivate func deletedOnWatch(_ ids: Set<String>) {
+    @discardableResult fileprivate func deletedOnWatch(_ ids: Set<String>) -> Bool {
+        guard let context = contextProvider() else { return false }
+        do {
+            try Persistence.transaction(context, operation: "Apply Watch removals", pipeline: pipelineProvider()) {
+                for id in ids { storedEpisode(id, in: context)?.watchRequestedAt = nil }
+            }
+        } catch { return false }
         declined.formUnion(ids)
         awaitingReceipt.subtract(ids)
-        if let context = contextProvider() {
-            for id in ids { storedEpisode(id, in: context)?.watchRequestedAt = nil }
-            Persistence.save(context, operation: "Apply Watch removals", pipeline: pipelineProvider())
-        }
         onWatch.subtract(ids)
         managed.subtract(ids)
         persist()
         Diagnostics.emit("watch.deleted_on_watch", fields: ["episodes": "\(ids.count)"])
+        return true
     }
 
     fileprivate func transferFinished(_ id: String, error: String?) {
@@ -360,7 +391,7 @@ final class WatchSync: NSObject {
         } else {
             // A removal may race the transport completion callback.
             if declined.contains(id) {
-                session?.transferUserInfo([WatchMessage.removeKey: [id]])
+                queueRemovals([id])
                 return
             }
             if !onWatch.contains(id) { awaitingReceipt.insert(id) }
@@ -371,8 +402,9 @@ final class WatchSync: NSObject {
     }
 
     func reportPlayback(_ episode: Episode) {
-        guard PlaybackHandoffStore.shared.record(id: episode.episodeID, position: episode.playPosition,
-            played: episode.isPlayed, asset: episode.currentAssetIdentity) != nil else { return }
+        guard let update = PlaybackHandoffStore.shared.record(id: episode.episodeID, position: episode.playPosition,
+            played: episode.isPlayed, asset: episode.currentAssetIdentity) else { return }
+        _ = channel.enqueue(update, kind: "playback", key: "playback:\(episode.episodeID)")
         publishPlayback()
     }
 
@@ -381,6 +413,8 @@ final class WatchSync: NSObject {
         let message = PlaybackHandoffStore.shared.message
         var context = session.applicationContext
         context.merge(message) { _, new in new }
+        context[WatchDeliveryPacket.peerKey] = channel.store.installationID
+        context[WatchDeliveryPacket.requestKey] = reconciliationRequest
         do { try session.updateApplicationContext(context) }
         catch { Diagnostics.emit("watch.playback_context", outcome: "failed", error: error) }
         if session.isReachable { session.sendMessage(message, replyHandler: nil, errorHandler: nil) }
@@ -427,10 +461,69 @@ final class WatchSync: NSObject {
             "activated": "\(activated)", "paired": "\(paired)", "installed": "\(installed)"])
         isAvailable = activated && paired && installed
         if isAvailable {
+            WatchTransferFiles.shared.cleanup(keeping: Set(WCSession.default.outstandingFileTransfers.map(\.file.fileURL)))
+            channel.reconcile(peer: WCSession.default.receivedApplicationContext[WatchDeliveryPacket.peerKey] as? String)
             applyPlayback(PlaybackHandoff.decode(WCSession.default.receivedApplicationContext))
             sync()
             publishPlayback()
         }
+    }
+
+    private func queueRemovals(_ ids: Set<String>) {
+        for id in ids {
+            guard let copy = sent[id] else { continue }
+            let removal = WatchRemoval(episodeID: id, assetIdentity: copy.assetIdentity, selection: copy.selection)
+            _ = channel.enqueue(removal, kind: "remove", key: "remove:\(id)")
+        }
+    }
+
+    fileprivate func receive(_ packet: WatchDeliveryPacket) {
+        channel.receive(packet) { record in
+            let decoder = JSONDecoder()
+            switch record.kind {
+            case "playback":
+                let update = try decoder.decode(PlaybackHandoff.self, from: record.payload)
+                guard update.isValid else { return false }
+                if let context = self.contextProvider(), let episode = self.storedEpisode(update.episodeID, in: context),
+                   !update.matches(asset: episode.currentAssetIdentity) { return true }
+                self.applyPlayback([update])
+                if let context = self.contextProvider(), self.storedEpisode(update.episodeID, in: context) == nil {
+                    PlaybackHandoffStore.shared.accept(update, asset: update.assetIdentity, activelyPlaying: false)
+                }
+                let known = PlaybackHandoffStore.shared.values[update.episodeID]
+                return !update.isNewer(than: known)
+            case "deleted":
+                let removal = try decoder.decode(WatchRemoval.self, from: record.payload)
+                guard let context = self.contextProvider() else { return false }
+                if let episode = self.storedEpisode(removal.episodeID, in: context),
+                   let selection = episode.watchRequestedAt?.timeIntervalSince1970,
+                   selection != removal.selection { return true }
+                return self.deletedOnWatch([removal.episodeID])
+            case "library":
+                let page = try decoder.decode(WatchLibraryPage.self, from: record.payload)
+                return try self.channel.store.receiveLibrary(page) { copies in self.receiveCopies(copies) }
+            default: return false
+            }
+        }
+    }
+
+    private func receiveCopies(_ copies: [WatchCopyReceipt]) -> Bool {
+        guard let context = contextProvider() else { return false }
+        var accepted: [WatchCopyReceipt] = []
+        for copy in copies {
+            if let episode = storedEpisode(copy.episodeID, in: context),
+               episode.watchRequestedAt != nil,
+               episode.watchRequestedAt?.timeIntervalSince1970 == copy.selection,
+               (episode.logicalAssetIdentity ?? episode.currentAssetIdentity) == copy.assetIdentity,
+               !declined.contains(copy.episodeID) {
+                accepted.append(copy)
+            } else {
+                guard channel.enqueue(WatchRemoval(episodeID: copy.episodeID, assetIdentity: copy.assetIdentity, selection: copy.selection),
+                                      kind: "remove", key: "remove:\(copy.episodeID)") else { return false }
+            }
+        }
+        receiveLibrary(Set(accepted.map(\.episodeID)), managed: Set(accepted.filter(\.managed).map(\.episodeID)), complete: true)
+        return true
     }
 
     private func persist() {
@@ -487,19 +580,29 @@ extension WatchSync: WCSessionDelegate {
         let ids = applicationContext[WatchMessage.libraryKey] as? [String]
         let managed = Set(applicationContext[WatchMessage.managedKey] as? [String] ?? [])
         let updates = PlaybackHandoff.decode(applicationContext)
+        let peer = applicationContext[WatchDeliveryPacket.peerKey] as? String
         Task { @MainActor in
+            self.channel.observePeer(peer)
             self.applyPlayback(updates)
-            if let ids { self.receiveLibrary(Set(ids), managed: managed) }
+            if peer == nil, let ids { self.receiveLibrary(Set(ids), managed: managed) }
         }
     }
 
     nonisolated func session(_ session: WCSession,
                              didReceiveUserInfo userInfo: [String: Any] = [:]) {
+        if let packet = WatchDeliveryPacket.decode(userInfo) {
+            Task { @MainActor in self.receive(packet) }
+            return
+        }
         if let deleted = userInfo[WatchMessage.deletedKey] as? [String] {
-            Task { @MainActor in self.deletedOnWatch(Set(deleted)) }
+            Task { @MainActor in self.deletedOnWatch(Set(deleted.filter { self.sent[$0]?.selection == nil })) }
         }
         let updates = PlaybackHandoff.decode(userInfo)
         Task { @MainActor in self.applyPlayback(updates) }
+    }
+
+    nonisolated func sessionReachabilityDidChange(_ session: WCSession) {
+        Task { @MainActor in self.channel.resume() }
     }
 
     nonisolated func session(_ session: WCSession, didReceiveMessage message: [String: Any]) {
@@ -520,6 +623,7 @@ extension WatchSync: WCSessionDelegate {
 
     nonisolated func session(_ session: WCSession, didFinish fileTransfer: WCSessionFileTransfer,
                              error: Error?) {
+        WatchTransferFiles.shared.release(fileTransfer.file.fileURL)
         guard let id = WatchEpisode(metadata: fileTransfer.file.metadata)?.id else { return }
         let message = error?.localizedDescription
         Task { @MainActor in self.transferFinished(id, error: message) }

@@ -15,6 +15,10 @@ struct RootView: View {
     @State private var openedImportProgress: String?
     @State private var openedImportMessage: String?
     @State private var returningFromBackground = false
+    @State private var openedBackupURL: URL?
+    @State private var showingBackupImport = false
+    @State private var pairingCode: String?
+    @State private var showingDeviceSync = false
     #if DEBUG
     @State private var debugScreen: DebugScreen?
     #endif
@@ -125,6 +129,17 @@ struct RootView: View {
                 .tint(Palette.tint)
         }
         .onOpenURL { url in open(url) }
+        .onReceive(NotificationCenter.default.publisher(for: .librarySyncPreferencesChanged)) { _ in app.reloadAfterLibraryImport() }
+        .sheet(isPresented: $showingDeviceSync) {
+            NavigationStack { LibrarySyncView(initialPairingCode: pairingCode) }
+                .environment(app).environment(player).environment(pipeline)
+        }
+        .sheet(isPresented: $showingBackupImport) {
+            NavigationStack { LibraryTransferView(sourceURL: openedBackupURL) }
+                .environment(app)
+                .environment(player)
+                .environment(pipeline)
+        }
         #if DEBUG
         .sheet(item: $debugScreen) { screen in
             NavigationStack { debugView(screen) }
@@ -187,6 +202,14 @@ struct RootView: View {
     /// `listenarc://up-next` opens Up Next; `listenarc://up-next/play` also
     /// resumes or starts the next episode. Anything else is an OPML file.
     private func open(_ url: URL) {
+        if url.scheme == "listenarc-pair" {
+            pairingCode = url.absoluteString; showingDeviceSync = true; return
+        }
+        if url.isFileURL, url.pathExtension.lowercased() == "listenarcbackup" {
+            openedBackupURL = url
+            showingBackupImport = true
+            return
+        }
         guard url.scheme == "listenarc" else {
             importSharedOPML(url)
             return
@@ -199,11 +222,10 @@ struct RootView: View {
             app.showingPlayer = true
             return
         }
-        var descriptor = FetchDescriptor<Episode>(
+        let descriptor = FetchDescriptor<Episode>(
             predicate: #Predicate { $0.addedToQueueAt != nil },
             sortBy: [SortDescriptor(\Episode.addedToQueueAt)])
-        descriptor.fetchLimit = 1
-        if let next = try? context.fetch(descriptor).first, player.load(next) {
+        if let next = try? context.fetch(descriptor).sorted(by: Episode.queuePrecedes).first, player.load(next) {
             app.showingPlayer = true
         }
     }
@@ -287,6 +309,7 @@ enum DebugScreen: Identifiable {
     case transcript(Episode)
     case episode(Episode)
     case settings
+    case deviceSync
     case welcome
 
     var id: String {
@@ -294,13 +317,14 @@ enum DebugScreen: Identifiable {
         case .transcript: "transcript"
         case .episode: "episode"
         case .settings: "settings"
+        case .deviceSync: "sync"
         case .welcome: "welcome"
         }
     }
 }
 
 extension RootView {
-    /// Debug hook: `-debugScreen player|transcript|episode|settings|welcome`.
+    /// Debug hook: `-debugScreen player|transcript|episode|settings|sync|welcome`.
     /// Uses an episode with a transcript when there is one; never plays audio.
     func presentDebugScreenIfRequested() {
         guard let screen = UserDefaults.standard.string(forKey: "debugScreen") else { return }
@@ -323,6 +347,8 @@ extension RootView {
             if let sample { debugScreen = .episode(sample) }
         case "settings":
             debugScreen = .settings
+        case "sync":
+            debugScreen = .deviceSync
         case "welcome":
             debugScreen = .welcome
         default:
@@ -336,6 +362,7 @@ extension RootView {
         case .transcript(let episode): TranscriptView(episode: episode)
         case .episode(let episode): EpisodeDetailView(episode: episode)
         case .settings: SettingsView()
+        case .deviceSync: LibrarySyncView()
         case .welcome: WelcomeView()
         }
     }

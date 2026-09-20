@@ -36,6 +36,10 @@ struct WatchEpisode: Codable, Equatable, Identifiable, Sendable {
     var artworkData: Data? = nil
     var assetIdentity: String? = nil
     var playback: PlaybackHandoff? = nil
+    var selection: Double? = nil
+    var metadataVersion: WatchFieldVersion? = nil
+    var adsVersion: WatchFieldVersion? = nil
+    var artworkVersion: WatchFieldVersion? = nil
 
     var adSeconds: Double { ads.reduce(0) { $0 + max(0, $1.end - $1.start) } }
 
@@ -76,6 +80,8 @@ struct WatchEpisode: Codable, Equatable, Identifiable, Sendable {
         && published.timeIntervalSince1970.isFinite
         && !fileName.isEmpty && fileName != "." && fileName != ".."
         && !fileName.contains("/") && !fileName.contains("\\")
+        && !fileName.contains("\0") && (selection == nil || (selection!.isFinite && selection! >= 0))
+        && (metadataVersion?.isValid ?? true) && (adsVersion?.isValid ?? true) && (artworkVersion?.isValid ?? true)
         && ads.allSatisfy { $0.start.isFinite && $0.end.isFinite && $0.start >= 0 && $0.end > $0.start }
         && chapters.allSatisfy { $0.start.isFinite && $0.start >= 0 }
     }
@@ -87,6 +93,24 @@ extension WatchEpisode {
               let episode = try? PropertyListDecoder().decode(WatchEpisode.self, from: data), episode.isValid
         else { return nil }
         self = episode
+    }
+}
+
+/// A queued correction can arrive after replacement audio. Bind the message
+/// itself to the analyzed recording so delivery order cannot change skip times
+/// on another recording of the same episode.
+struct WatchAdCorrection: Codable, Equatable, Sendable {
+    var episodeID: String
+    var assetIdentity: String
+    var ads: [WatchEpisode.Ad]
+
+    func applying(to episode: WatchEpisode) -> WatchEpisode? {
+        guard episode.id == episodeID, !assetIdentity.isEmpty,
+              episode.assetIdentity == assetIdentity,
+              ads.allSatisfy({ $0.start.isFinite && $0.end.isFinite && $0.start >= 0 && $0.end > $0.start }) else { return nil }
+        var result = episode
+        result.ads = ads
+        return result
     }
 }
 
@@ -105,6 +129,8 @@ enum WatchMessage {
     /// iPhone to watch, user info: `[episodeID: [start, end, …]]`, the ads
     /// after a correction made since the episode was sent.
     static let adsKey = "ads"
+    /// iPhone to Watch: encoded `[WatchAdCorrection]`, bound to exact audio.
+    static let boundAdsKey = "adCorrectionsV2"
     /// iPhone to Watch: offline artwork thumbnails for existing downloads.
     static let artworkKey = "artwork"
     /// Watch to iPhone, user info: `[episodeID: ["position": Double, "played": Bool]]`.

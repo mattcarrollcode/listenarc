@@ -89,7 +89,7 @@ final class PlaybackHandoffStore {
         // locally and the newest listening actions get delivery priority.
         var latest = Array(values.values.sorted { $0.updatedAt > $1.updatedAt }.prefix(100))
         while let data = try? JSONEncoder().encode(latest) {
-            if data.count <= 60_000 { return [PlaybackHandoff.contextKey: data] }
+            if data.count <= 40_000 { return [PlaybackHandoff.contextKey: data] }
             guard !latest.isEmpty else { break }
             latest.removeLast()
         }

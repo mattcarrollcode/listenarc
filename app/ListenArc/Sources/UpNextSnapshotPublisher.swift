@@ -8,11 +8,10 @@ extension UpNextSnapshot {
     @MainActor
     static func publish(from context: ModelContext) {
         guard let url = fileURL else { return }
-        var descriptor = FetchDescriptor<Episode>(
+        let descriptor = FetchDescriptor<Episode>(
             predicate: #Predicate { $0.addedToQueueAt != nil },
             sortBy: [SortDescriptor(\Episode.addedToQueueAt)])
-        descriptor.fetchLimit = 50
-        let queued = (try? context.fetch(descriptor)) ?? []
+        let queued = ((try? context.fetch(descriptor)) ?? []).sorted(by: Episode.queuePrecedes)
         let ready = queued.filter { Pipeline.forecast(for: $0).isComplete }
         let snapshot = UpNextSnapshot(
             items: queued.prefix(3).map { episode in

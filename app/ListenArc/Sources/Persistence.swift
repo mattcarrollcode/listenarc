@@ -9,20 +9,43 @@ enum Persistence {
     static var requiredSaveOverride:
         (@MainActor (ModelContext) throws -> Void)?
 
+    /// A synchronous mutation with an explicit rollback boundary. Checkpoint
+    /// unrelated pending edits first; never roll them back with this operation.
+    static func transaction<Value>(_ context: ModelContext, operation: String,
+                                   pipeline: Pipeline? = nil,
+                                   _ mutate: () throws -> Value) throws -> Value {
+        if context.hasChanges {
+            try saveRequired(context, operation: "Save library before \(operation)", pipeline: pipeline)
+        }
+        do {
+            let value = try mutate()
+            try saveRequired(context, operation: operation, pipeline: pipeline)
+            return value
+        } catch {
+            context.rollback()
+            throw error
+        }
+    }
+
     static func saveRequired(
         _ context: ModelContext,
         operation: String,
-        pipeline: Pipeline? = nil
+        pipeline: Pipeline? = nil,
+        journalModels: [any PersistentModel] = []
     ) throws {
         Diagnostics.emit("persistence.save", outcome: "started", fields: ["operation_name": operation])
+        var journal: LibrarySyncJournal.Staged?
         do {
+            journal = try LibrarySyncJournal.stage(context, seeding: journalModels)
             if let requiredSaveOverride {
                 try requiredSaveOverride(context)
             } else {
                 try context.save()
             }
             Diagnostics.emit("persistence.save", outcome: "succeeded", fields: ["operation_name": operation])
+            if !LibrarySyncJournal.applyingRemote, journal?.portableChanges == true { LibrarySyncJournal.didCommit?() }
         } catch {
+            journal?.rollback()
             Diagnostics.emit("persistence.save", outcome: "failed", fields: ["operation_name": operation], error: error)
             let message = "\(operation): \(error.localizedDescription)"
             pipeline?.reportPersistenceFailure(message)
@@ -35,15 +58,10 @@ enum Persistence {
     static func save(_ context: ModelContext,
                      operation: String,
                      pipeline: Pipeline? = nil) -> Bool {
-        Diagnostics.emit("persistence.save", outcome: "started", fields: ["operation_name": operation])
         do {
-            try context.save()
-            Diagnostics.emit("persistence.save", outcome: "succeeded", fields: ["operation_name": operation])
+            try saveRequired(context, operation: operation, pipeline: pipeline)
             return true
         } catch {
-            let message = "\(operation): \(error.localizedDescription)"
-            Diagnostics.emit("persistence.save", outcome: "failed", fields: ["operation_name": operation], error: error)
-            pipeline?.reportPersistenceFailure(message)
             return false
         }
     }

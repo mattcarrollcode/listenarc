@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import sys
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -45,24 +47,29 @@ def import_admodel() -> None:
 
 
 def read_json(path: Path) -> Any:
-    import_admodel()
-    from admodel.artifacts import read_json as read_artifact
-
-    return read_artifact(path)
+    with Path(path).open(encoding="utf-8") as handle:
+        return json.load(handle)
 
 
 def write_json(path: Path, value: Any) -> None:
-    import_admodel()
-    from admodel.artifacts import atomic_write_json
-
-    atomic_write_json(path, value)
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    descriptor, temporary = tempfile.mkstemp(dir=path.parent, prefix=path.name, suffix=".tmp")
+    try:
+        with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+            json.dump(value, handle, indent=2, sort_keys=True, allow_nan=False)
+            handle.write("\n")
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temporary, path)
+    finally:
+        if os.path.exists(temporary):
+            os.unlink(temporary)
 
 
 def sha256(path: Path) -> str:
-    import_admodel()
-    from admodel.artifacts import file_sha256
-
-    return file_sha256(path)
+    with Path(path).open("rb") as handle:
+        return hashlib.file_digest(handle, "sha256").hexdigest()
 
 
 def stable_hash(value: Any) -> str:
@@ -71,7 +78,8 @@ def stable_hash(value: Any) -> str:
 
 
 def relative(path: Path) -> str:
-    import_admodel()
-    from admodel.paths import display_path
-
-    return display_path(path, REPOSITORY)
+    resolved = Path(path).resolve()
+    try:
+        return str(resolved.relative_to(REPOSITORY.resolve()))
+    except ValueError:
+        return str(resolved)

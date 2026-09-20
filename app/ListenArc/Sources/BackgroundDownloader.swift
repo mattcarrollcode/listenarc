@@ -180,6 +180,42 @@ final class BackgroundDownloader: NSObject, URLSessionDownloadDelegate, @uncheck
         }
     }
 
+    /// Import is a stronger boundary than ordinary background cancellation:
+    /// release pipeline continuations and ignore all later delegate deliveries
+    /// from these task IDs before restored artifacts become visible.
+    @MainActor
+    func cancelForLibraryTransfer() async {
+        let tasks = await session.allTasks
+        let identifiers = Set(tasks.compactMap(\.taskDescription)).union(Self.inFlightGUIDs)
+        let waiters = cancelTransferState(tasks: tasks, identifiers: identifiers)
+        for identifier in identifiers {
+            Self.clearInFlight(identifier)
+            BackgroundDownloadStartGate.release(identifier)
+        }
+        for task in tasks { task.cancel() }
+        for waiter in waiters { waiter.resume(throwing: CancellationError()) }
+    }
+
+    private var ignoredTransferIDs: Set<Int> = []
+
+    private func cancelTransferState(tasks: [URLSessionTask], identifiers: Set<String>) -> [CheckedContinuation<String, Error>] {
+        lock.lock()
+        defer { lock.unlock() }
+        ignoredTransferIDs.formUnion(tasks.map(\.taskIdentifier))
+        return identifiers.compactMap { id in
+            progressHandlers.removeValue(forKey: id)
+            return continuations.removeValue(forKey: id)
+        }
+    }
+
+    private func ignoresTransfer(_ task: URLSessionTask, completed: Bool = false) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        let ignored = ignoredTransferIDs.contains(task.taskIdentifier)
+        if completed { ignoredTransferIDs.remove(task.taskIdentifier) }
+        return ignored
+    }
+
     /// Wake the session so downloads that finished while we were dead are
     /// delivered, and re-attach any files already on disk.
     func activate() { _ = session }
@@ -208,6 +244,11 @@ final class BackgroundDownloader: NSObject, URLSessionDownloadDelegate, @uncheck
         let existing = await session.allTasks.first {
             Self.taskDescription($0.taskDescription, matches: guid,
                                  legacyGUID: legacyGUID) && $0.state == .running
+        }
+
+        if Task.isCancelled {
+            if ownsStart { BackgroundDownloadStartGate.release(guid) }
+            throw CancellationError()
         }
 
         // A task created by an older build is described by the publisher GUID.
@@ -308,6 +349,7 @@ final class BackgroundDownloader: NSObject, URLSessionDownloadDelegate, @uncheck
     func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask,
                     didWriteData bytesWritten: Int64, totalBytesWritten: Int64,
                     totalBytesExpectedToWrite: Int64) {
+        guard !ignoresTransfer(downloadTask) else { return }
         guard let guid = downloadTask.taskDescription else { return }
         lock.lock()
         let handler = progressHandlers[guid]
@@ -321,6 +363,7 @@ final class BackgroundDownloader: NSObject, URLSessionDownloadDelegate, @uncheck
 
     func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask,
                     didFinishDownloadingTo location: URL) {
+        guard !ignoresTransfer(downloadTask) else { return }
         guard let guid = downloadTask.taskDescription,
               let source = downloadTask.originalRequest?.url else { return }
         let name = Self.fileName(for: guid, url: source)
@@ -339,6 +382,7 @@ final class BackgroundDownloader: NSObject, URLSessionDownloadDelegate, @uncheck
 
     func urlSession(_ session: URLSession, task: URLSessionTask,
                     didCompleteWithError error: Error?) {
+        guard !ignoresTransfer(task, completed: true) else { return }
         guard let guid = task.taskDescription else { return }
         if let error {
             let code = (error as? URLError)?.code ?? .unknown

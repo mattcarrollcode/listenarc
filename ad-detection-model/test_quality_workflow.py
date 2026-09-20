@@ -69,6 +69,17 @@ class WorkflowTests(unittest.TestCase):
         r['show_cluster_bootstrap_95']['ad_time_recall']=[float('nan'),1]
         self.assertIn('ad_time_recall',assess(r,evidence,evidence,evidence)['failed_criteria'])
 
+    def test_missing_and_malformed_qualification_evidence_cannot_pass(self):
+        for report_value in ({}, None, {'summary': [], 'show_cluster_bootstrap_95': 'missing'}):
+            result = assess(report_value, {}, {}, {})
+            self.assertFalse(result['passed'])
+            self.assertIn('evaluation_hours', result['failed_criteria'])
+            self.assertIn('ad_time_recall', result['failed_criteria'])
+        result = assess({}, {'physical_device': True, 'oldest_supported': 'false', 'background_passed': 1}, {},
+                        {'blind_review': 'yes', 'reviewers': 'someone'})
+        self.assertIn('device_coverage', result['failed_criteria'])
+        self.assertIn('blind_audible_join_review', result['failed_criteria'])
+
     def test_candidate_selection_and_sealed_evaluation_use_real_swift(self):
         from quality.candidate import RUNNER
         from quality.dataset import ROOT

@@ -8,52 +8,65 @@ import SwiftData
 final class PlaybackPositionPersistence {
     private var modelContext: ModelContext?
     private var lastWrite = Date.distantPast
+    private var retryReopening = false
     var didCheckpoint: ((Episode) -> Void)?
 
     func attach(modelContext: ModelContext) {
         self.modelContext = modelContext
     }
 
-    func resetInterval() { lastWrite = .distantPast }
+    func resetInterval() { lastWrite = .distantPast; retryReopening = false }
 
     func checkpoint(
         episode: Episode,
         position: Double,
         measuredDuration: Double?,
         force: Bool = false,
+        reopening: Bool = false,
         now: Date = .now
     ) {
-        guard PlaybackPositionPolicy.shouldWrite(
+        guard position.isFinite, position >= 0, PlaybackPositionPolicy.shouldWrite(
             lastWrite: lastWrite, now: now, force: force) else { return }
-
-        episode.playPosition = position
         let bestKnownDuration = measuredDuration ?? episode.duration
-        if !episode.isPlayed,
-           PlaybackQueuePolicy.shouldComplete(
-            position: position, duration: bestKnownDuration) {
-            episode.isPlayed = true
-            episode.playedAt = now
+        let reopen = reopening || retryReopening
+        let saved = write(episode, operation: "Checkpoint playback position", now: now) {
+            episode.playPosition = position
+            if reopen { episode.isPlayed = false; episode.playedAt = nil }
+            if !episode.isPlayed, PlaybackQueuePolicy.shouldComplete(position: position, duration: bestKnownDuration) {
+                episode.isPlayed = true
+                episode.playedAt = now
+            }
         }
-        lastWrite = now
-        if let modelContext {
-            let saved = Persistence.save(modelContext, operation: "Checkpoint playback position")
-            if saved { didCheckpoint?(episode) } else { lastWrite = .distantPast }
-            Diagnostics.emit("playback.checkpoint", outcome: saved ? "succeeded" : "failed", episode: episode.episodeID,
-                             fields: ["position_seconds": "\(position)", "duration": "\(bestKnownDuration)"])
-        } else { didCheckpoint?(episode) }
+        retryReopening = !saved && reopen
+        Diagnostics.emit("playback.checkpoint", outcome: saved ? "succeeded" : "failed", episode: episode.episodeID,
+                         fields: ["position_seconds": "\(position)", "duration": "\(bestKnownDuration)"])
     }
 
-    func finish(episode: Episode, measuredDuration: Double?, now: Date = .now) {
+    @discardableResult
+    func finish(episode: Episode, measuredDuration: Double?, now: Date = .now) -> Bool {
         let diagnosticSpan = DiagnosticSpan.begin("PlaybackPersistence.finish")
         defer { diagnosticSpan?.end() }
-        episode.isPlayed = true
-        if episode.playedAt == nil { episode.playedAt = now }
-        episode.playPosition = measuredDuration ?? episode.duration
-        episode.addedToQueueAt = nil
-        lastWrite = now
-        if let modelContext {
-            if Persistence.save(modelContext, operation: "Finish episode playback") { didCheckpoint?(episode) }
-        } else { didCheckpoint?(episode) }
+        let duration = measuredDuration ?? episode.duration
+        guard duration.isFinite, duration >= 0 else { return false }
+        return write(episode, operation: "Finish episode playback", now: now) {
+            episode.isPlayed = true
+            if episode.playedAt == nil { episode.playedAt = now }
+            episode.playPosition = duration
+            episode.addedToQueueAt = nil
+        }
+    }
+
+    private func write(_ episode: Episode, operation: String, now: Date, mutate: () -> Void) -> Bool {
+        do {
+            if let modelContext { try Persistence.transaction(modelContext, operation: operation, mutate) }
+            else { mutate() }
+            lastWrite = now
+            didCheckpoint?(episode)
+            return true
+        } catch {
+            lastWrite = .distantPast
+            return false
+        }
     }
 }
 
@@ -74,7 +87,7 @@ final class PlaybackQueueStore {
         let descriptor = FetchDescriptor<Episode>(
             predicate: #Predicate { $0.addedToQueueAt != nil },
             sortBy: [SortDescriptor(\Episode.addedToQueueAt)])
-        let episodes = (try? modelContext.fetch(descriptor)) ?? []
+        let episodes = ((try? modelContext.fetch(descriptor)) ?? []).sorted(by: Episode.queuePrecedes)
         return PlaybackQueuePolicy.eligible(episodes, excluding: episodeID)
     }
 }

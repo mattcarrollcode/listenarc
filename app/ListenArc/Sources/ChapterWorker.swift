@@ -151,6 +151,12 @@ final class ChapterWorker {
         running?.task.cancel()
     }
 
+    func suspendForLibraryTransfer() async {
+        pause()
+        let task = running?.task
+        await task?.value
+    }
+
     /// The system is taking a window back: stop at the last checkpoint and
     /// start nothing more until `resume`.
     func yieldWindow() {
@@ -223,6 +229,7 @@ final class ChapterWorker {
     }
 
     private func startIfNeeded() {
+        guard pipeline?.libraryTransferSuspended != true else { return }
         guard running == nil, !paused, !held, !queue.isEmpty else { return }
         // Outside the foreground, ads come first: chapters wait for the
         // pipeline, which calls `pipelineDidAdvance` as it finishes.

@@ -1,5 +1,6 @@
 import Foundation
 import UIKit
+import CloudKit
 
 // MARK: - App delegate
 
@@ -35,6 +36,19 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
 
     func applicationProtectedDataDidBecomeAvailable(_ application: UIApplication) {
         DiagnosticContext.snapshot(reason: "protected_data_available")
+        LibrarySyncCoordinator.shared.requestSync()
+    }
+
+    func application(_ application: UIApplication, didReceiveRemoteNotification userInfo: [AnyHashable: Any],
+                     fetchCompletionHandler completionHandler: @escaping (UIBackgroundFetchResult) -> Void) {
+        guard CKNotification(fromRemoteNotificationDictionary: userInfo)?.containerIdentifier == CloudLibrarySync.containerIdentifier else {
+            completionHandler(.noData); return
+        }
+        let callback = UncheckedBox(completionHandler)
+        Task { @MainActor in
+            let completed = await LibrarySyncCoordinator.shared.backgroundSync()
+            callback.value(completed ? .newData : .noData)
+        }
     }
 
     func applicationProtectedDataWillBecomeUnavailable(_ application: UIApplication) {

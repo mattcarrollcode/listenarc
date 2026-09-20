@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Reproducible parser × model benchmark for the production Swift ad engine."""
+"""Archived parser × model matrix. Historical reports remain readable."""
 
 from __future__ import annotations
 
@@ -75,7 +75,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "command",
         choices=("w0", "parsers", "models", "run", "score", "curves", "report", "all"),
         nargs="?",
-        default="all",
+        default="report",
     )
     parser.add_argument(
         "--device", choices=("cpu", "mps", "cuda"),
@@ -88,6 +88,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         default=True,
     )
     args = parser.parse_args(argv)
+
+    if args.command != "report":
+        parser.error("This matrix's acquisition/inference stages are archived: their admodel package and corpus were retired. "
+                     "Read benchmarks/matrix/README.md; use the current quality evaluation and replay workflows.")
 
     if args.command in {"w0", "all"}:
         print(json.dumps(w0_parity(), indent=2, sort_keys=True))

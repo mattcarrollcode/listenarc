@@ -1,0 +1,30 @@
+// Both record types are used exclusively in the current user's private database.
+// Metadata: ListenArcLibrary-v1. Immutable content: ListenArcContent-v1.
+DEFINE SCHEMA
+
+    RECORD TYPE LASyncField (
+        "___createTime" TIMESTAMP,
+        "___createdBy" REFERENCE,
+        "___etag" STRING,
+        "___modTime" TIMESTAMP,
+        "___modifiedBy" REFERENCE,
+        "___recordID" REFERENCE QUERYABLE,
+        payload BYTES,
+        GRANT READ TO "_creator",
+        GRANT WRITE TO "_creator",
+        GRANT CREATE TO "_icloud"
+    );
+
+    RECORD TYPE LASyncChunk (
+        "___createTime" TIMESTAMP,
+        "___createdBy" REFERENCE,
+        "___etag" STRING,
+        "___modTime" TIMESTAMP,
+        "___modifiedBy" REFERENCE,
+        "___recordID" REFERENCE QUERYABLE,
+        bytes ASSET,
+        size INT64,
+        GRANT READ TO "_creator",
+        GRANT WRITE TO "_creator",
+        GRANT CREATE TO "_icloud"
+    );

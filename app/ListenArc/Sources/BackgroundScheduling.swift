@@ -352,6 +352,7 @@ enum BackgroundWork {
 
         let work = Task { @MainActor in
             let startedAt = Date.now
+            _ = await LibrarySyncCoordinator.shared.backgroundSync()
             let podcasts = (try? context.fetch(FetchDescriptor<Podcast>())) ?? []
             let ordered = BackgroundRefreshPass.ordered(podcasts)
             let pipeline = pipelineProvider?()
@@ -380,6 +381,7 @@ enum BackgroundWork {
         task.expirationHandler = {
             Diagnostics.emit("scheduler.expired", outcome: "canceled", fields: ["identifier": task.identifier, "reason": "not_provided"])
             work.cancel()
+            Task { @MainActor in LibrarySyncCoordinator.shared.cancelBackgroundSync() }
         }
 
         Task { @MainActor in
@@ -434,6 +436,7 @@ enum BackgroundWork {
     @discardableResult
     static func reconcileDownloads(in context: ModelContext,
                                    pipeline: Pipeline? = nil) -> Bool {
+        guard pipeline?.libraryTransferSuspended != true else { return false }
         // Only a transfer this app actually started can deliver a file, so ask
         // about those episodes rather than reading the library. The old form
         // fetched every episode and probed the filesystem per row — 677 ms on
@@ -453,7 +456,7 @@ enum BackgroundWork {
         let resolvedMappings = BackgroundDownloader.resolvedEpisodeMappings
         var changed = false
         var reconciledTransfers: [String] = []
-        var staged: [(Episode, String?, String?)] = []
+        var staged: [EpisodeAudioAttachment] = []
         for transferID in transferIDs {
             let resolvedEpisode: Episode?
             if let current = episode(withInternalID: transferID, context: context) {
@@ -481,10 +484,9 @@ enum BackgroundWork {
                     BackgroundDownloader.audioDirectory.appending(path: name)) else {
                 continue
             }
-            staged.append((episode, episode.localFileName,
-                           episode.downloadedEnclosureURL))
-            episode.localFileName = name
-            episode.downloadedEnclosureURL = episode.enclosureURL
+            let attachment = EpisodeAudioAttachment(episode)
+            staged.append(attachment)
+            attachment.apply(fileName: name, enclosureURL: episode.enclosureURL)
             changed = true
             reconciledTransfers.append(transferID)
         }
@@ -499,10 +501,7 @@ enum BackgroundWork {
                     BackgroundDownloader.clearInFlight(transferID)
                 }
             } catch {
-                for (episode, localFileName, downloadedEnclosureURL) in staged {
-                    episode.localFileName = localFileName
-                    episode.downloadedEnclosureURL = downloadedEnclosureURL
-                }
+                for attachment in staged { attachment.restore() }
                 return false
             }
         }

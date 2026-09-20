@@ -448,19 +448,24 @@ struct TranscriptView: View {
         let start = document.lines[low].start
         let end = document.lines[high].end
 
-        let annotation = Annotation(start: start, end: end, kind: "missed_ad")
-        annotation.episode = episode
-        context.insert(annotation)
-
-        let segment = AdSegment(start: start, end: end, evidence: ["user annotation"],
-                                source: .user)
-        segment.episode = episode
-        context.insert(segment)
-
-        if Persistence.save(context, operation: "Save ad annotation", pipeline: pipeline) {
+        do {
+            let annotation = try Persistence.transaction(context, operation: "Save ad annotation", pipeline: pipeline) {
+                let identity = episode.transcriptCheckpointAsset ?? episode.analysisAssetIdentity ?? episode.currentAssetIdentity
+                let annotation = Annotation(start: start, end: end, kind: "missed_ad")
+                annotation.capturedAssetIdentity = identity
+                annotation.capturedTranscriptRevision = episode.transcriptRevision
+                annotation.capturedReleaseIdentity = episode.analysisReleaseIdentity
+                annotation.episode = episode
+                context.insert(annotation)
+                let segment = AdSegment(start: start, end: end, evidence: ["user annotation"], source: .user)
+                segment.assetIdentity = identity
+                segment.episode = episode
+                context.insert(segment)
+                return annotation
+            }
             DiagnosticTraining.capture(episode: episode, subject: annotation.diagnosticID,
                 action: "create", start: start, end: end, review: "missed_ad")
-        }
+        } catch { return }
         player.refreshSegments()
         NotificationCenter.default.post(
             name: .listenArcEpisodeSegmentsDidChange, object: episode.episodeID)
@@ -477,23 +482,27 @@ struct TranscriptView: View {
 
     private func toggle(_ segment: AdSegment) {
         let restoring = segment.override == .notAnAd
-        if restoring {
-            segment.override = episode.annotations.contains {
-                $0.kind == "boundary_adjust" && $0.start == segment.start && $0.end == segment.end
-            } ? .adjusted : .none
-        } else {
-            segment.override = .notAnAd
-            let annotation = Annotation(start: segment.start, end: segment.end,
-                                        kind: "not_an_ad")
-            annotation.episode = episode
-            context.insert(annotation)
-        }
-        if Persistence.save(context, operation: "Save not-an-ad annotation", pipeline: pipeline) {
+        do {
+            try Persistence.transaction(context, operation: "Save not-an-ad annotation", pipeline: pipeline) {
+                if restoring {
+                    segment.override = episode.annotations.contains {
+                        $0.kind == "boundary_adjust" && $0.start == segment.start && $0.end == segment.end
+                    } ? .adjusted : .none
+                } else {
+                    segment.override = .notAnAd
+                    let annotation = Annotation(start: segment.start, end: segment.end, kind: "not_an_ad")
+                    annotation.capturedAssetIdentity = segment.assetIdentity ?? episode.analysisAssetIdentity
+                    annotation.capturedTranscriptRevision = episode.transcriptRevision
+                    annotation.capturedReleaseIdentity = episode.analysisReleaseIdentity
+                    annotation.episode = episode
+                    context.insert(annotation)
+                }
+            }
             DiagnosticTraining.capture(episode: episode, subject: segment.diagnosticID,
                 action: restoring ? "revert" : "reject",
                 start: segment.start, end: segment.end,
                 review: restoring ? (segment.override == .adjusted ? "adjusted" : "untouched") : "not_an_ad")
-        }
+        } catch { return }
         player.refreshSegments()
         NotificationCenter.default.post(
             name: .listenArcEpisodeSegmentsDidChange, object: episode.episodeID)

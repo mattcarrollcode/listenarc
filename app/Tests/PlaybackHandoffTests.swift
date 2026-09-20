@@ -1,5 +1,9 @@
 import XCTest
+#if canImport(ListenArc)
 @testable import ListenArc
+#else
+@testable import ListenArcSharedHarness
+#endif
 
 @MainActor
 final class PlaybackHandoffTests: XCTestCase {

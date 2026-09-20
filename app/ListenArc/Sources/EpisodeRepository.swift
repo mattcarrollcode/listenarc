@@ -1,5 +1,6 @@
 import Foundation
 import SwiftData
+import LibraryTransferCore
 
 struct DetectionSegmentCommit: Sendable {
     let start: Double
@@ -44,20 +45,13 @@ struct EpisodeRepository {
     func commitDownload(
         _ episode: Episode, fileName: String, enclosureURL: String
     ) throws {
-        let priorName = episode.localFileName
-        let priorEnclosure = episode.downloadedEnclosureURL
-        let priorProcessing = episode.processing
-        episode.localFileName = fileName
-        episode.downloadedEnclosureURL = enclosureURL
-        if episode.processing == .downloading { episode.processing = .queued }
+        let attachment = EpisodeAudioAttachment(episode)
+        attachment.apply(fileName: fileName, enclosureURL: enclosureURL)
         do {
             try saveRequired("Save downloaded episode")
             Diagnostics.emit("download.attach", outcome: "succeeded", episode: episode.episodeID)
-        }
-        catch {
-            episode.localFileName = priorName
-            episode.downloadedEnclosureURL = priorEnclosure
-            episode.processing = priorProcessing
+        } catch {
+            attachment.restore()
             throw error
         }
     }
@@ -83,6 +77,41 @@ struct EpisodeRepository {
             episode.transcriptCompleteThrough = priorCheckpoint
             episode.transcriptTimebaseVersion = priorVersion
             episode.transcriptCheckpointAsset = priorAsset
+            throw error
+        }
+    }
+
+    func bindAudioDigest(_ digest: String, to episode: Episode) throws {
+        let previous = PortableEpisode(episode)
+        let previousIdentity = episode.currentAssetIdentity
+        let annotationIdentities = episode.annotations.map { ($0, $0.capturedAssetIdentity) }
+        let adIdentities = episode.adSegments.map { ($0, $0.assetIdentity) }
+        var rebound = previous
+        if rebound.transcriptCheckpointAsset == nil, rebound.transcriptJSON != nil {
+            rebound.transcriptCheckpointAsset = previous.analysisAssetIdentity ?? previousIdentity
+        }
+        try rebound.bindAudioDigest(digest, previousIdentity: previousIdentity)
+        episode.audioSHA256 = rebound.audioSHA256
+        episode.analysisAssetIdentity = rebound.analysisAssetIdentity
+        episode.transcriptCheckpointAsset = rebound.transcriptCheckpointAsset
+        episode.chapterLedgerJSON = rebound.chapterLedgerJSON
+        for (annotation, identity) in annotationIdentities where identity == previousIdentity {
+            annotation.capturedAssetIdentity = "sha256:\(digest)"
+        }
+        for (segment, identity) in adIdentities where identity == previousIdentity
+            || (identity == nil && (previous.analysisAssetIdentity == nil || previous.analysisAssetIdentity == previousIdentity)) {
+            segment.assetIdentity = "sha256:\(digest)"
+        }
+        do { try saveRequired("Bind prepared audio identity") }
+        catch {
+            episode.audioSHA256 = previous.audioSHA256
+            episode.analysisAssetIdentity = previous.analysisAssetIdentity
+            episode.transcriptCheckpointAsset = previous.transcriptCheckpointAsset
+            episode.chapterLedgerJSON = previous.chapterLedgerJSON
+            for (annotation, identity) in annotationIdentities {
+                annotation.capturedAssetIdentity = identity
+            }
+            for (segment, identity) in adIdentities { segment.assetIdentity = identity }
             throw error
         }
     }
@@ -297,6 +326,10 @@ struct EpisodeRepository {
         defer { diagnosticSpan?.end() }
         precondition(stage != .adDetection)
         let oldAudioURL = episode.localURL
+        let retainedAdIdentities = episode.adSegments.filter { $0.source == .user || $0.override != .none }.map { ($0, $0.assetIdentity) }
+        for (segment, identity) in retainedAdIdentities where identity == nil {
+            segment.assetIdentity = episode.analysisAssetIdentity ?? episode.currentAssetIdentity
+        }
         let oldSegments = episode.adSegments.compactMap { segment -> DetectionSegmentCommit? in
             guard (segment.source == .detector || segment.source == .model),
                   segment.override == .none else { return nil }
@@ -328,6 +361,7 @@ struct EpisodeRepository {
         let oldChapterRevision = episode.chapterInputRevision
         let oldProcessing = episode.processing
         let oldLocalName = episode.localFileName
+        let oldAudioDigest = episode.audioSHA256
         let oldDownloadedEnclosure = episode.downloadedEnclosureURL
         let oldEnclosure = episode.enclosureURL
         let oldReplacement = episode.replacementEnclosureURL
@@ -362,6 +396,7 @@ struct EpisodeRepository {
 
         if stage == .download {
             episode.localFileName = nil
+            episode.audioSHA256 = nil
             episode.downloadedEnclosureURL = nil
             episode.assetDurationMeasured = false
             if let replacement = episode.replacementEnclosureURL {
@@ -402,81 +437,14 @@ struct EpisodeRepository {
             episode.chapterInputRevision = oldChapterRevision
             episode.processing = oldProcessing
             episode.localFileName = oldLocalName
+            episode.audioSHA256 = oldAudioDigest
             episode.downloadedEnclosureURL = oldDownloadedEnclosure
             episode.enclosureURL = oldEnclosure
             episode.replacementEnclosureURL = oldReplacement
             episode.assetDurationMeasured = oldMeasured
+            for (segment, identity) in retainedAdIdentities { segment.assetIdentity = identity }
             throw error
         }
-    }
-
-    /// Frees a played episode's audio and transcript and returns the audio
-    /// file to delete once the change is saved. User-created segments and
-    /// explicit overrides are ground truth and stay, so corrections survive a
-    /// later re-preparation. Detector output and generated chapters go with
-    /// the transcript they came from; publisher and embedded chapters describe
-    /// the episode itself and stay.
-    func releaseLocalArtifacts(_ episode: Episode) -> URL? {
-        let audio = episode.localURL
-        for segment in Array(episode.adSegments)
-        where (segment.source == .detector || segment.source == .model)
-            && segment.override == .none {
-            context.delete(segment)
-        }
-        for chapter in Array(episode.chapters) where chapter.source == .generated {
-            context.delete(chapter)
-        }
-        if episode.chapterLedger?.origin == .generated { episode.chapterLedgerJSON = nil }
-        episode.localFileName = nil
-        episode.downloadedEnclosureURL = nil
-        episode.transcriptJSON = nil
-        episode.transcriptCompleteThrough = nil
-        episode.transcriptTimebaseVersion = nil
-        episode.transcriptCheckpointAsset = nil
-        episode.transcriptRevision = nil
-        episode.analysisRevision = nil
-        episode.analysisTranscriptRevision = nil
-        episode.analysisPolicyVersion = nil
-        episode.analysisModelVersion = nil
-        episode.analysisAssetIdentity = nil
-        episode.analysisBuildIdentity = nil
-        episode.analysisReleaseIdentity = nil
-        episode.analysisGeneratedAt = nil
-        episode.analysisDegradation = nil
-        episode.analysisRetryAfter = nil
-        episode.analysisRetryCount = nil
-        episode.chapterInputRevision = nil
-        episode.chapterAttemptRevision = nil
-        episode.chapterOutcome = nil
-        episode.chapterFailureCount = nil
-        episode.chapterRetryAfter = nil
-        episode.processing = .none
-        episode.addedToQueueAt = nil
-        episode.preparationRequestedAt = nil
-        episode.explicitPreparationAt = nil
-        return audio
-    }
-
-    /// Deletes a show and everything derived from it. Work for its episodes
-    /// stops first, so no delayed callback reads a deleted model, and audio is
-    /// removed only once the deletion is durable. A failed save leaves the
-    /// files for the launch-time orphan sweep rather than deleting audio for a
-    /// show that still exists.
-    func unsubscribe(_ podcast: Podcast, player: PlayerService?) throws {
-        let episodes = Array(podcast.episodes)
-        let ids = Set(episodes.map(\.episodeID))
-        let audio = episodes.compactMap(\.localURL)
-        Diagnostics.emit("library.delete_show", fields: [
-            "episodes": "\(episodes.count)", "downloaded": "\(audio.count)"])
-        if let current = player?.current, ids.contains(current.episodeID) {
-            player?.stop()
-        }
-        pipeline?.forget(ids)
-        BackgroundDownloader.shared.cancelTransfers(for: ids.union(episodes.map(\.guid)))
-        for id in ids { DiagnosticRecorder.shared.eraseTraining(episode: id) }
-        context.delete(podcast)
-        try saveRequired("Unsubscribe podcast")
-        for url in audio { try? FileManager.default.removeItem(at: url) }
     }
 
     private func restore(_ chapters: [ChapterCommit], to episode: Episode) {

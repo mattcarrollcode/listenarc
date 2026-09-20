@@ -90,12 +90,15 @@ enum FeedService {
             throw FeedServiceError.httpStatus(http.statusCode)
         }
 
+        // Relative enclosures, artwork and chapter links belong to the final
+        // document location after redirects, not the subscription's old URL.
+        let documentURL = http.url ?? url
         let parsed = try await withThrowingTaskGroup(
             of: ParsedFeed?.self, returning: ParsedFeed?.self
         ) { group in
             group.addTask(priority: .utility) {
                 try Task.checkCancellation()
-                let parsed = FeedParser.parse(data, baseURL: url)
+                let parsed = FeedParser.parse(data, baseURL: documentURL)
                 try Task.checkCancellation()
                 return parsed
             }

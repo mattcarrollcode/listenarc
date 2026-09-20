@@ -56,8 +56,7 @@ struct PodcastSettingsView: View {
                 Toggle("Add new episodes to Up Next", isOn: Binding(
                     get: { podcast.queuesNewEpisodes },
                     set: { value in
-                        podcast.autoQueueNewEpisodes = value
-                        save()
+                        save { podcast.autoQueueNewEpisodes = value }
                     }))
             } header: {
                 Text("Up Next")
@@ -69,8 +68,7 @@ struct PodcastSettingsView: View {
                 Picker("Prepare latest episodes", selection: Binding(
                     get: { podcast.preparesLatestCount },
                     set: { value in
-                        podcast.autoPrepareEpisodeCount = value == 0 ? nil : value
-                        save()
+                        guard save({ podcast.autoPrepareEpisodeCount = value == 0 ? nil : value }) else { return }
                         EpisodeAutomation.applyPodcastRules(
                             to: podcast, newEpisodes: [], context: context,
                             app: app, pipeline: pipeline)
@@ -93,9 +91,7 @@ struct PodcastSettingsView: View {
                             for: podcast.transcriptLanguageCode)
                     },
                     set: { value in
-                        podcast.transcriptLanguageCode =
-                            TranscriptLanguagePreference.storedCode(for: value)
-                        save()
+                        save { podcast.transcriptLanguageCode = TranscriptLanguagePreference.storedCode(for: value) }
                     })) {
                     ForEach(TranscriptLanguagePreference.options) { option in
                         Text(option.title).tag(option.selection)
@@ -120,13 +116,17 @@ struct PodcastSettingsView: View {
         .task { refreshEpisodeCount() }
     }
 
-    private func save() {
-        let saved = Persistence.save(
-            context, operation: "Save podcast settings", pipeline: pipeline)
+    @discardableResult private func save(_ mutate: () -> Void) -> Bool {
+        let saved: Bool
+        do {
+            try Persistence.transaction(context, operation: "Save podcast settings", pipeline: pipeline, mutate)
+            saved = true
+        } catch { saved = false }
         Diagnostics.emit("settings.podcast", outcome: saved ? "succeeded" : "failed", fields: [
             "feed_ref": DiagnosticRecorder.shared.reference(podcast.feedURL),
             "auto_queue": "\(podcast.queuesNewEpisodes)", "latest_count": "\(podcast.preparesLatestCount)",
             "locale": podcast.transcriptLanguageCode ?? "device"])
+        return saved
     }
 
     private func refreshEpisodeCount() {

@@ -49,11 +49,16 @@ def interval(value, duration):
 def validate(record, verify_files=False, require_gold=False):
     if record.get('schema') != 1 or not record.get('id') or not record.get('show'):
         raise ValueError('Missing schema, episode ID or show')
+    # Review history and feature caches use this ID as one path component.
+    identifier = record['id']
+    if (not isinstance(identifier, str) or identifier in {'.', '..'}
+            or any(c in identifier for c in ('/', '\\', '\0'))):
+        raise ValueError('Episode ID must be a single safe path component')
     if record.get('split') not in SPLITS or not record.get('group'):
         raise ValueError('Missing valid split/group')
     audio = record['audio']
     duration = audio['duration']
-    if not isinstance(duration, (float, int)) or not math.isfinite(duration) or duration <= 0:
+    if isinstance(duration, bool) or not isinstance(duration, (float, int)) or not math.isfinite(duration) or duration <= 0:
         raise ValueError('Invalid audio duration')
     for asset in (audio, record['transcript']):
         if len(asset.get('sha256', '')) != 64 or any(c not in '0123456789abcdef' for c in asset['sha256']):
@@ -102,8 +107,12 @@ def load(path, **kwargs):
 def check_splits(records):
     """Reject duplicate assets, related shows and declared campaign leakage."""
     owners = {}
+    identifiers = set()
     for r in records:
         validate(r)
+        if r['id'] in identifiers:
+            raise ValueError('Duplicate episode ID: ' + r['id'])
+        identifiers.add(r['id'])
         keys = [('audio', r['audio']['sha256']), ('text', r['transcript']['sha256']),
                 ('group', r['group'])]
         keys += [('campaign', c) for c in r.get('campaigns', [])]

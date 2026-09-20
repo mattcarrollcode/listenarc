@@ -88,7 +88,7 @@ final class AppAuditBehaviorTests: XCTestCase {
             episode, now: now, retention: .threeDays))
     }
 
-    func testCleanupPlayedDeletesDerivedDataButKeepsCurrentEpisode() throws {
+    func testCleanupPlayedEvictsAudioPreservesArtifactsAndKeepsCurrentEpisode() throws {
         let previousRetention = PlayedRetention.current
         PlayedRetention.current = .immediately
         defer { PlayedRetention.current = previousRetention }
@@ -106,12 +106,19 @@ final class AppAuditBehaviorTests: XCTestCase {
         let current = Episode(
             guid: "cleanup-current", title: "Current", pubDate: .now,
             duration: 100, enclosureURL: "https://example.com/current.mp3")
+        var audioFiles: [URL] = []
+        defer { for file in audioFiles { try? FileManager.default.removeItem(at: file) } }
         for episode in [stale, current] {
             episode.isPlayed = true
             episode.playedAt = .distantPast
             episode.transcriptJSON = Data("transcript".utf8)
             episode.processing = .ready
             episode.addedToQueueAt = .now
+            episode.localFileName = "retention-test-\(UUID().uuidString).mp3"
+            let audio = try XCTUnwrap(episode.localURL)
+            try FileManager.default.createDirectory(at: audio.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data("synthetic audio".utf8).write(to: audio)
+            audioFiles.append(audio)
             context.insert(episode)
 
             let segment = AdSegment(start: 10, end: 20)
@@ -121,7 +128,8 @@ final class AppAuditBehaviorTests: XCTestCase {
             chapter.episode = episode
             context.insert(chapter)
         }
-        // Ground truth and exact chapters outlive the released transcript.
+        // Every logical artifact survives audio eviction, including generated
+        // results. Current playback retains both its file and runtime state.
         let correction = AdSegment(start: 30, end: 40, source: .user)
         correction.episode = stale
         context.insert(correction)
@@ -137,12 +145,14 @@ final class AppAuditBehaviorTests: XCTestCase {
         EpisodeAutomation.cleanupPlayed(
             context: context, keeping: current.episodeID)
 
-        XCTAssertNil(stale.transcriptJSON)
+        XCTAssertNil(stale.localFileName)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: audioFiles[0].path))
+        XCTAssertEqual(stale.transcriptJSON, Data("transcript".utf8))
         XCTAssertEqual(stale.processing, .none)
-        XCTAssertNil(stale.addedToQueueAt)
-        XCTAssertEqual(Set(stale.adSegments.map(\.start)), [30, 50],
-                       "user segments and overrides survive retention cleanup")
-        XCTAssertEqual(stale.chapters.map(\.source), [.publisher])
+        XCTAssertNotNil(stale.addedToQueueAt)
+        XCTAssertEqual(Set(stale.adSegments.map(\.start)), [10, 30, 50])
+        XCTAssertEqual(Set(stale.chapters.map(\.source)), [.publisher, .generated])
+        XCTAssertTrue(FileManager.default.fileExists(atPath: audioFiles[1].path))
         XCTAssertNotNil(current.transcriptJSON)
         XCTAssertEqual(current.processing, .ready)
         XCTAssertFalse(current.adSegments.isEmpty)

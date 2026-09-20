@@ -36,6 +36,8 @@ settings:
     DEVELOPMENT_TEAM: DDVFBD62K8
     CODE_SIGN_STYLE: Automatic
 packages:
+  LibraryTransferCore:
+    path: Packages/LibraryTransferCore
   AdDetectionCore:
     path: Packages/AdDetectionCore
 schemes:
@@ -54,6 +56,7 @@ targets:
       - path: ListenArc
       - path: Shared
     dependencies:
+      - package: LibraryTransferCore
       - package: AdDetectionCore
       - target: ListenArcWidgets
       - target: ListenArcWatch
@@ -64,6 +67,10 @@ targets:
         com.apple.security.application-groups:
           - group.app.listenarc
         com.apple.developer.carplay-audio: true
+        com.apple.developer.icloud-container-identifiers: [iCloud.app.listenarc]
+        com.apple.developer.icloud-services: [CloudKit]
+        com.apple.developer.icloud-container-environment: $(LISTENARC_CLOUD_ENVIRONMENT)
+        aps-environment: development
     info:
       path: ListenArc/Info.plist
       properties:
@@ -90,7 +97,7 @@ targets:
         # Widgets and links open the app at a screen: listenarc://up-next/play
         CFBundleURLTypes:
           - CFBundleURLName: app.listenarc
-            CFBundleURLSchemes: [listenarc]
+            CFBundleURLSchemes: [listenarc, listenarc-pair]
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: true
           UISceneConfigurations:
@@ -98,7 +105,9 @@ targets:
               - UISceneClassName: CPTemplateApplicationScene
                 UISceneConfigurationName: CarPlay
                 UISceneDelegateClassName: $(PRODUCT_MODULE_NAME).CarPlaySceneDelegate
-        UIBackgroundModes: [audio, fetch, processing]
+        UIBackgroundModes: [audio, fetch, processing, remote-notification]
+        NSLocalNetworkUsageDescription: Syncs your library with devices you pair, including downloaded audio and prepared results.
+        NSBonjourServices: [_listenarc-sync._tcp]
         # Required whenever UIBackgroundModes contains `processing` or `fetch`;
         # App Store Connect rejects the upload without it (error 90771).
         # Every identifier here must be registered with BGTaskScheduler at
@@ -152,6 +161,13 @@ targets:
         # once the bytes are in memory. Omitting the key entirely is a build
         # warning, not a default.
         LSSupportsOpeningDocumentsInPlace: false
+        UTExportedTypeDeclarations:
+          - UTTypeIdentifier: app.listenarc.backup
+            UTTypeDescription: ListenArc Encrypted Library Backup
+            UTTypeConformsTo: [public.data]
+            UTTypeTagSpecification:
+              public.filename-extension: [listenarcbackup]
+              public.mime-type: [application/vnd.listenarc.backup]
         UTImportedTypeDeclarations:
           - UTTypeIdentifier: org.opml.opml
             UTTypeDescription: OPML Subscription List
@@ -160,6 +176,10 @@ targets:
               public.filename-extension: [opml]
               public.mime-type: [text/x-opml, text/x-opml+xml]
         CFBundleDocumentTypes:
+          - CFBundleTypeName: ListenArc Library Backup
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Owner
+            LSItemContentTypes: [app.listenarc.backup]
           - CFBundleTypeName: OPML Subscription List
             CFBundleTypeRole: Viewer
             # Alternate, not Owner: ListenArc consumes these files, it does
@@ -172,6 +192,7 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.listenarc
+        LISTENARC_CLOUD_ENVIRONMENT: Development
         DEVELOPMENT_TEAM: DDVFBD62K8
         CODE_SIGN_STYLE: Automatic
         CODE_SIGN_IDENTITY: "Apple Development"
@@ -184,6 +205,7 @@ targets:
         TARGETED_DEVICE_FAMILY: "1"
       configs:
         Release:
+          LISTENARC_CLOUD_ENVIRONMENT: Production
           EXCLUDED_SOURCE_FILE_NAMES: "SampleData.swift SampleTranscript.json SampleTranscriptLarge.json"
 
   # Home Screen and Lock Screen widgets for Up Next. They share the brand

@@ -18,6 +18,18 @@
 	<array>
 		<dict>
 			<key>CFBundleTypeName</key>
+			<string>ListenArc Library Backup</string>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>LSHandlerRank</key>
+			<string>Owner</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>app.listenarc.backup</string>
+			</array>
+		</dict>
+		<dict>
+			<key>CFBundleTypeName</key>
 			<string>OPML Subscription List</string>
 			<key>CFBundleTypeRole</key>
 			<string>Viewer</string>
@@ -52,6 +64,7 @@
 			<key>CFBundleURLSchemes</key>
 			<array>
 				<string>listenarc</string>
+				<string>listenarc-pair</string>
 			</array>
 		</dict>
 	</array>
@@ -82,6 +95,12 @@
 			</dict>
 		</dict>
 	</dict>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_listenarc-sync._tcp</string>
+	</array>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Syncs your library with devices you pair, including downloaded audio and prepared results.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
 	<string>Transcribes episodes on your device to find ads.</string>
 	<key>UIAppFonts</key>
@@ -115,6 +134,7 @@
 		<string>audio</string>
 		<string>fetch</string>
 		<string>processing</string>
+		<string>remote-notification</string>
 	</array>
 	<key>UILaunchScreen</key>
 	<dict>
@@ -124,6 +144,30 @@
 	<key>UISupportedInterfaceOrientations</key>
 	<array>
 		<string>UIInterfaceOrientationPortrait</string>
+	</array>
+	<key>UTExportedTypeDeclarations</key>
+	<array>
+		<dict>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.data</string>
+			</array>
+			<key>UTTypeDescription</key>
+			<string>ListenArc Encrypted Library Backup</string>
+			<key>UTTypeIdentifier</key>
+			<string>app.listenarc.backup</string>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>listenarcbackup</string>
+				</array>
+				<key>public.mime-type</key>
+				<array>
+					<string>application/vnd.listenarc.backup</string>
+				</array>
+			</dict>
+		</dict>
 	</array>
 	<key>UTImportedTypeDeclarations</key>
 	<array>

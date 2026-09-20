@@ -9,7 +9,8 @@ struct UpNextView: View {
     @Environment(PlayerService.self) private var player
     @Environment(AppModel.self) private var app
     @Query(filter: #Predicate<Episode> { $0.addedToQueueAt != nil },
-           sort: \Episode.addedToQueueAt) private var queued: [Episode]
+           sort: \Episode.addedToQueueAt) private var queuedRows: [Episode]
+    private var queued: [Episode] { queuedRows.sorted(by: Episode.queuePrecedes) }
     @State private var savedThisWeek: Double = 0
 
     var body: some View {
@@ -127,12 +128,14 @@ struct UpNextView: View {
         var reordered = queued
         reordered.move(fromOffsets: source, toOffset: destination)
         let base = Date.now
-        for (index, episode) in reordered.enumerated() {
-            episode.addedToQueueAt = base.addingTimeInterval(Double(index - reordered.count))
-        }
-        if Persistence.save(context, operation: "Reorder queue", pipeline: pipeline) {
-            WatchSync.shared.sync()
-        }
+        do {
+            try Persistence.transaction(context, operation: "Reorder queue", pipeline: pipeline) {
+                for (index, episode) in reordered.enumerated() {
+                    episode.addedToQueueAt = base.addingTimeInterval(Double(index - reordered.count))
+                }
+            }
+        } catch { return }
+        WatchSync.shared.sync()
     }
 
     private func retryFailed() {

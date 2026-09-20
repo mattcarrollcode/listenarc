@@ -38,6 +38,13 @@ struct WatchLibraryView: View {
             }
         }
         .fullScreenCover(isPresented: $showingPlayer) { WatchNowPlayingView() }
+        .alert("Couldn’t save library", isPresented: Binding(
+            get: { library.storageError != nil },
+            set: { if !$0 { library.clearStorageError() } })) {
+                Button("OK") { library.clearStorageError() }
+            } message: {
+                Text(library.storageError ?? "")
+            }
         .task {
             player.restoreLastEpisode()
             #if DEBUG

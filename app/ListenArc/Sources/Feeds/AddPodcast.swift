@@ -10,7 +10,8 @@ func addPodcast(
     artworkFallback: String? = nil,
     app: AppModel? = nil,
     pipeline: Pipeline? = nil,
-    follow: Bool = true
+    follow: Bool = true,
+    validators: FeedValidators? = nil
 ) throws -> Podcast {
     Diagnostics.emit("feed.merge", outcome: "started", fields: ["feed_ref": DiagnosticRecorder.shared.reference(feed), "items": "\(parsed.items.count)"])
     // A feed with no playable items is almost always an error page that
@@ -44,6 +45,7 @@ func addPodcast(
         podcast.artworkURL = artwork
     }
     podcast.lastRefreshedAt = .now
+    if let validators { podcast.feedETag = validators.eTag; podcast.feedLastModified = validators.lastModified }
 
     // One relationship fault/fetch, indexed in memory. The old code issued a
     // global GUID query for every feed item and also collided across feeds.
@@ -150,6 +152,8 @@ private struct PodcastMergeSnapshot {
     let lastRefreshedAt: Date?
     let stableID: String?
     let isFollowed: Bool
+    let feedETag: String?
+    let feedLastModified: String?
 
     init(_ podcast: Podcast) {
         title = podcast.title
@@ -159,6 +163,7 @@ private struct PodcastMergeSnapshot {
         lastRefreshedAt = podcast.lastRefreshedAt
         stableID = podcast.stableID
         isFollowed = podcast.isFollowed
+        feedETag = podcast.feedETag; feedLastModified = podcast.feedLastModified
     }
 
     func restore(_ podcast: Podcast) {
@@ -169,6 +174,7 @@ private struct PodcastMergeSnapshot {
         podcast.lastRefreshedAt = lastRefreshedAt
         podcast.stableID = stableID
         podcast.isFollowed = isFollowed
+        podcast.feedETag = feedETag; podcast.feedLastModified = feedLastModified
     }
 }
 

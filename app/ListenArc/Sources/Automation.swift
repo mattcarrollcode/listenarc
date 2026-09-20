@@ -72,9 +72,8 @@ enum EpisodeAutomation {
         return now.timeIntervalSince(playedAt) > seconds
     }
 
-    /// Remove local artifacts for played episodes whose retention window has
-    /// elapsed. Annotations, user-created segments, and explicit overrides
-    /// remain as durable ground truth (see `releaseLocalArtifacts`).
+    /// Evict local audio after the retention window. All logical analysis and
+    /// user state survive, including partial transcription checkpoints.
     static func cleanupPlayed(context: ModelContext, keeping currentEpisodeID: String?,
                               pipeline: Pipeline? = nil) {
         let diagnosticSpan = DiagnosticSpan.begin("Automation.cleanupPlayed")
@@ -87,36 +86,19 @@ enum EpisodeAutomation {
         let episodes = (try? context.fetch(started)) ?? []
         Diagnostics.emit("retention.scan", fields: ["episodes": "\(episodes.count)"])
         let now = Date.now
-        var changed = false
-
-        // Backfill listening that happened before the played lifecycle existed.
-        for episode in episodes where !episode.isPlayed &&
-            episode.duration > 0 &&
-                episode.playPosition >= Episode.completionFraction * episode.duration {
-            episode.isPlayed = true
-            episode.playedAt = now
-            changed = true
-        }
-
-        let repository = EpisodeRepository(context: context, pipeline: pipeline)
-        var released: Set<String> = []
-        var files: [URL] = []
-        for episode in episodes where episode.episodeID != currentEpisodeID &&
-            retentionLapsed(episode, now: now) {
-            Diagnostics.emit("retention.cleanup", episode: episode.episodeID,
-                             fields: ["audio_present": "\(episode.localFileName != nil)", "transcript_present": "\(episode.transcriptJSON != nil)"])
-            released.insert(episode.episodeID)
-            if let file = repository.releaseLocalArtifacts(episode) { files.append(file) }
-            changed = true
-        }
-        // A chapter run for one of these reads the transcript just released.
-        if !released.isEmpty { pipeline?.chapterWork.cancel(released) }
-
-        // Audio goes only once the store no longer references it. A failed
-        // save leaves the files for the launch-time orphan sweep.
-        if changed,
-           Persistence.save(context, operation: "Clean up played episodes", pipeline: pipeline) {
-            for url in files { try? FileManager.default.removeItem(at: url) }
+        do {
+            let incomplete = episodes.filter { !$0.isPlayed && $0.duration > 0 &&
+                $0.playPosition >= Episode.completionFraction * $0.duration }
+            if !incomplete.isEmpty {
+                try Persistence.transaction(context, operation: "Backfill completed playback", pipeline: pipeline) {
+                    for episode in incomplete { episode.isPlayed = true; episode.playedAt = now }
+                }
+            }
+            let eligible = episodes.filter { $0.episodeID != currentEpisodeID && retentionLapsed($0, now: now) }
+            let released = try EpisodeRepository(context: context, pipeline: pipeline).evictLocalAudio(eligible)
+            if !released.isEmpty { pipeline?.chapterWork.cancel(released) }
+        } catch {
+            Diagnostics.emit("retention.cleanup", outcome: "failed", error: error)
         }
     }
 
@@ -187,19 +169,13 @@ enum EpisodeAutomation {
         defer { diagnosticSpan?.end() }
         Diagnostics.emit("queue.add_request", episode: episode.episodeID)
         guard episode.addedToQueueAt == nil else { return }
-        placeInQueue([episode], context: context)
-        // Only when the queue actually promises preparation. The durable
-        // intent marker is read by `pendingEpisodes` *outside* the
-        // `autoPrepareQueuedEpisodes` gate — that is the point of it, so an
-        // explicit tap cannot be forgotten — which means setting it here
-        // unconditionally would prepare every queued episode for someone who
-        // had deliberately turned that setting off.
-        if app.autoPrepareQueuedEpisodes {
-            episode.preparationRequestedAt = .now
-        }
-        if Persistence.save(context, operation: "Queue episode", pipeline: pipeline) {
-            WatchSync.shared.sync()
-        }
+        do {
+            try Persistence.transaction(context, operation: "Queue episode", pipeline: pipeline) {
+                placeInQueue([episode], context: context)
+                if app.autoPrepareQueuedEpisodes { episode.preparationRequestedAt = .now }
+            }
+        } catch { return }
+        WatchSync.shared.sync()
         // Silent (G4): the scheduler starts what the window admits and leaves
         // processing requests for the rest. Queueing never shows a Live
         // Activity.
@@ -213,11 +189,13 @@ enum EpisodeAutomation {
         let diagnosticSpan = DiagnosticSpan.begin("Automation.removeFromQueue")
         defer { diagnosticSpan?.end() }
         Diagnostics.emit("queue.remove_request", episode: episode.episodeID)
-        episode.addedToQueueAt = nil
-        episode.preparationRequestedAt = nil
-        if Persistence.save(context, operation: "Remove episode from queue", pipeline: pipeline) {
-            WatchSync.shared.sync()
-        }
+        do {
+            try Persistence.transaction(context, operation: "Remove episode from queue", pipeline: pipeline) {
+                episode.addedToQueueAt = nil
+                episode.preparationRequestedAt = nil
+            }
+        } catch { return }
+        WatchSync.shared.sync()
         // Prepare now outranks the queue and survives leaving it.
         if episode.explicitPreparationAt == nil {
             pipeline?.withdrawQueuedPreparation(episode.episodeID)
@@ -239,11 +217,11 @@ enum EpisodeAutomation {
         guard podcast.isFollowed else { return }
         let diagnosticSpan = DiagnosticSpan.begin("Automation.applyPodcastRules")
         defer { diagnosticSpan?.end() }
-        if podcast.queuesNewEpisodes {
-            placeInQueue(newEpisodes, context: context)
-        }
-
-        Persistence.save(context, operation: "Apply podcast automation", pipeline: pipeline)
+        do {
+            try Persistence.transaction(context, operation: "Apply podcast automation", pipeline: pipeline) {
+                if podcast.queuesNewEpisodes { placeInQueue(newEpisodes, context: context) }
+            }
+        } catch { return }
 
         // Only a show whose rules can add work pays for a plan: it prepares
         // its latest episodes, or new episodes joined a prepared queue. The

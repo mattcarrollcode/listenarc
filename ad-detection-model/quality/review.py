@@ -10,7 +10,10 @@ from .schema import load,atomic_json,canonical_hash,check_splits
 def ingest(dataset, path):
     candidate=load(path,verify_files=True)
     # IDs are data, never paths supplied by an annotation file.
-    records={r['id']:(p,r) for p in (dataset/'records').glob('*.json') for r in [load(p)]}
+    entries=[(p,load(p)) for p in (dataset/'records').glob('*.json')]
+    # Validate before indexing; a dict would silently discard a duplicate ID.
+    check_splits([r for _,r in entries])
+    records={r['id']:(p,r) for p,r in entries}
     if candidate['id'] not in records:raise ValueError('Review does not belong to this dataset')
     target,old=records[candidate['id']]
     expected=copy.deepcopy(old);expected['review']=candidate['review']

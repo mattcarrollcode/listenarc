@@ -50,6 +50,8 @@ source_paths() {
     -- app/ListenArc app/Shared app/Widgets app/Watch \
        app/Packages/AdDetectionCore/Package.swift \
        app/Packages/AdDetectionCore/Sources/AdDetectionCore \
+       app/Packages/LibraryTransferCore/Package.swift \
+       app/Packages/LibraryTransferCore/Sources \
        app/project.yml
 }
 

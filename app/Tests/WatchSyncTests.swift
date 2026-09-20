@@ -1,8 +1,34 @@
 import XCTest
+#if canImport(ListenArc)
 @testable import ListenArc
+#else
+@testable import ListenArcSharedHarness
+#endif
 
 /// The Apple Watch transfer format and which episodes Up Next sync moves.
 final class WatchSyncTests: XCTestCase {
+    func testDelayedAdCorrectionsOnlyApplyToTheirExactRecording() throws {
+        var episode = WatchEpisode(id: "episode", title: "Episode", show: "Show", duration: 120,
+            published: .now, ads: [.init(start: 10, end: 20)], chapters: [],
+            position: 30, played: false, managed: true, fileName: "episode.mp3", assetIdentity: "sha256:original")
+        var correction = WatchAdCorrection(episodeID: episode.id, assetIdentity: "sha256:original",
+            ads: [.init(start: 12, end: 24)])
+        let data = try PropertyListEncoder().encode([correction])
+        let decoded = try PropertyListDecoder().decode([WatchAdCorrection].self, from: data)
+        XCTAssertEqual(decoded.first?.applying(to: episode)?.ads, correction.ads)
+        episode.assetIdentity = "sha256:replacement"
+        XCTAssertNil(decoded.first?.applying(to: episode))
+        episode.assetIdentity = nil
+        XCTAssertNil(decoded.first?.applying(to: episode))
+        episode.assetIdentity = "sha256:original"
+        correction.ads = [.init(start: 20, end: 10)]
+        XCTAssertNil(correction.applying(to: episode))
+        correction.ads = []
+        XCTAssertEqual(correction.applying(to: episode)?.ads, [])
+        correction.episodeID = "another episode"
+        XCTAssertNil(correction.applying(to: episode))
+    }
+
     func testEpisodeMetadataRoundTripsAsAPropertyList() throws {
         let episode = WatchEpisode(
             id: "feed/episode 1", title: "74. Fonts", show: "The Economics of Everyday Things",

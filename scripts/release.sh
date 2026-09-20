@@ -117,7 +117,7 @@ if [[ $UPLOAD -eq 1 && -z "$DISTRIBUTE_BUILD" ]]; then
   # This exact path set is also what build-number.sh hashes. Porcelain reports
   # staged, unstaged, deleted, and untracked build inputs while allowing an
   # unrelated documentation or plan edit.
-  if [[ -n "$(git -C "$REPO_ROOT" status --porcelain=v1 --untracked-files=all -- app/ListenArc app/Shared app/Widgets app/Watch app/Packages/AdDetectionCore/Package.swift app/Packages/AdDetectionCore/Sources/AdDetectionCore app/project.yml)" ]]; then
+  if [[ -n "$(git -C "$REPO_ROOT" status --porcelain=v1 --untracked-files=all -- app/ListenArc app/Shared app/Widgets app/Watch app/Packages/AdDetectionCore/Package.swift app/Packages/AdDetectionCore/Sources/AdDetectionCore app/Packages/LibraryTransferCore/Package.swift app/Packages/LibraryTransferCore/Sources app/project.yml)" ]]; then
     fail "uncommitted app inputs — commit them, or use --no-upload"
   fi
 fi
@@ -205,6 +205,7 @@ cat > "$OPTIONS" <<PLIST
   <key>method</key><string>app-store-connect</string>
   <key>destination</key><string>$DESTINATION</string>
   <key>teamID</key><string>DDVFBD62K8</string>
+  <key>iCloudContainerEnvironment</key><string>Production</string>
   <key>uploadSymbols</key><true/>
   <key>manageAppVersionAndBuildNumber</key><false/>
 </dict>

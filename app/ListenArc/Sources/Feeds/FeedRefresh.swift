@@ -150,16 +150,13 @@ enum FeedRefresh {
                     context, operation: "Validate podcast feed", pipeline: pipeline)
             case .modified(let parsed, let returned):
                 guard !parsed.items.isEmpty else { return false }
-                let refreshed = try addPodcast(
+                try addPodcast(
                         feed: podcast.feedURL,
                         parsed: parsed,
                         context: context,
                         app: app,
-                        pipeline: pipeline)
-                refreshed.feedETag = returned.eTag
-                refreshed.feedLastModified = returned.lastModified
-                try Persistence.saveRequired(
-                    context, operation: "Save feed validators", pipeline: pipeline)
+                        pipeline: pipeline,
+                        validators: returned)
             }
             return true
         } catch {
