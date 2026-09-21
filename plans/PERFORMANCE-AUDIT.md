@@ -73,3 +73,11 @@ completed 322 tests with two expected skips and no failures. It measured
 full/scoped prepared-episode checkpoints.
 
 Verified app source hash: `0e80aaa67110`.
+
+## Release
+
+Implementation commit `e674f77` was pushed to `main`. The release script
+successfully archived and uploaded version 1.0 build `103.243313318`, source
+`0e80aaa67110`, and assigned it to the existing external TestFlight group
+`<beta-group>`. External availability remains subject
+to Apple's beta review. Release log: `/private/tmp/listenarc-release-e674f77.log`.
