@@ -9,7 +9,7 @@ struct ChapterStatusRow: View {
 
     var body: some View {
         let id = episode.episodeID
-        switch pipeline.chapterWork.statuses[id] {
+        switch pipeline.chapterWork.status(for: id) {
         case .running(let completed, let total)?:
             HStack(spacing: 8) {
                 ProgressView().controlSize(.small)

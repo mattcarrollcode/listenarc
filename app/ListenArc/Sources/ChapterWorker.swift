@@ -77,7 +77,20 @@ enum ChapterPlanner {
 @MainActor
 @Observable
 final class ChapterWorker {
-    private(set) var statuses: [String: ChapterWorkStatus] = [:]
+    @ObservationIgnored private(set) var statuses: [String: ChapterWorkStatus] = [:]
+    @Observable final class StatusValue { var value: ChapterWorkStatus? }
+    @ObservationIgnored private var statusValues: [String: StatusValue] = [:]
+
+    func status(for id: String) -> ChapterWorkStatus? {
+        if let value = statusValues[id] { return value.value }
+        let value = StatusValue(); value.value = statuses[id]
+        statusValues[id] = value
+        return value.value
+    }
+    private func setStatus(_ value: ChapterWorkStatus?, for id: String) {
+        statuses[id] = value
+        if let observed = statusValues[id], observed.value != value { observed.value = value }
+    }
     /// Provisional chapters from the chunks finished so far.
     private(set) var previews: [String: [ChapterCandidate]] = [:]
     /// Why the most recent run for an episode could not continue.
@@ -147,7 +160,7 @@ final class ChapterWorker {
 
     func pause() {
         paused = true
-        for id in queue { statuses[id] = .paused }
+        for id in queue { setStatus(.paused, for: id) }
         running?.task.cancel()
     }
 
@@ -167,7 +180,7 @@ final class ChapterWorker {
     func resume() {
         paused = false
         held = false
-        for id in queue { statuses[id] = .queued }
+        for id in queue { setStatus(.queued, for: id) }
         startIfNeeded()
     }
 
@@ -224,7 +237,7 @@ final class ChapterWorker {
         let index = priority == .min
             ? 0 : queue.firstIndex { (priorities[$0] ?? .max) > priority } ?? queue.count
         queue.insert(id, at: index)
-        statuses[id] = paused || held ? .paused : .queued
+        setStatus(paused || held ? .paused : .queued, for: id)
         startIfNeeded()
     }
 
@@ -281,7 +294,7 @@ final class ChapterWorker {
             return
         }
         if !queue.contains(id) { queue.insert(id, at: 0) }
-        statuses[id] = .paused
+        setStatus(.paused, for: id)
     }
 
     /// A rate limit outside the foreground is not a failure: Foundation
@@ -290,13 +303,13 @@ final class ChapterWorker {
     private func hold(_ id: String) {
         held = true
         if !queue.contains(id) { queue.insert(id, at: 0) }
-        statuses[id] = .paused
+        setStatus(.paused, for: id)
         Diagnostics.emit("chapters.run", outcome: "paused", episode: id, fields: [
             "reason": "rate_limited", "window": BackgroundRuntime.currentWindow().rawValue])
     }
 
     private func clear(_ id: String) {
-        statuses[id] = nil
+        setStatus(nil, for: id)
         previews[id] = nil
         priorities[id] = nil
     }
@@ -310,7 +323,7 @@ final class ChapterWorker {
     private func applyPublisher(
         _ episode: Episode, id: String, key: String, retry: Bool
     ) async {
-        statuses[id] = .running(completed: 0, total: 0)
+        setStatus(.running(completed: 0, total: 0), for: id)
         var chapters = PublisherChapters.decode(episode.publisherChaptersJSON)
         if !key.hasPrefix("psc:"), let raw = episode.publisherChaptersURL,
            let url = URL(string: raw) {
@@ -398,7 +411,7 @@ final class ChapterWorker {
             return
         }
 
-        statuses[id] = .running(completed: ledger.nextChunk, total: plan.count)
+        setStatus(.running(completed: ledger.nextChunk, total: plan.count), for: id)
         Diagnostics.emit("chapters.run", outcome: "started", episode: id, fields: [
             "chunks": "\(plan.count)", "resume_chunk": "\(ledger.nextChunk)",
             "segments": "\(segments.count)", "generator": "\(ChapterService.generatorVersion)"])
@@ -450,7 +463,7 @@ final class ChapterWorker {
             episode.chapterAttemptRevision = attemptKey
             Persistence.save(context, operation: "Checkpoint chapters", pipeline: pipeline)
             previews[id] = ChapterReducer.reduce(ledger.candidates, excluding: adSpans(episode))
-            statuses[id] = .running(completed: index + 1, total: plan.count)
+            setStatus(.running(completed: index + 1, total: plan.count), for: id)
             Diagnostics.emit("chapters.chunk", outcome: result.diagnosticOutcome, episode: id,
                              fields: ["index": "\(index)", "count": "\(plan.count)"])
         }

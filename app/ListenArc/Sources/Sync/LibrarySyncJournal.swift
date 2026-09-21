@@ -182,12 +182,13 @@ import LibraryTransferCore
         var cursor = ""
         while true {
             try Task.checkCancellation()
-            var request = descriptor(cursor); request.fetchLimit = 16
+            var request = descriptor(cursor); request.fetchLimit = 1
             let rows = try context.fetch(request)
             guard let last = rows.last?[keyPath: key], last > cursor else { return }
             try Persistence.saveRequired(context, operation: "Seed shared library state", journalModels: rows)
             cursor = last
-            try await Task.sleep(for: .milliseconds(1))
+            // Leave frame time for gestures/layout between new wire records.
+            try await Task.sleep(for: .milliseconds(20))
         }
     }
 

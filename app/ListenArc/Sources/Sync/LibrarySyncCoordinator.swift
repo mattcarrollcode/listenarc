@@ -56,6 +56,7 @@ struct LibrarySyncConflict: Identifiable {
     @ObservationIgnored private var cloud: CloudLibrarySync?
     @ObservationIgnored private var nearby: NearbyLibrarySync?
     @ObservationIgnored private var work: Task<Void, Never>?
+    @ObservationIgnored private var bootstrapWork: Task<Void, Error>?
     @ObservationIgnored private var timer: Task<Void, Never>?
     @ObservationIgnored private var debounce: Task<Void, Never>?
     @ObservationIgnored private var defaultsObserver: NSObjectProtocol?
@@ -104,10 +105,13 @@ struct LibrarySyncConflict: Identifiable {
             do {
                 try await session.files.cleanWorkspaces()
                 try LibrarySyncStore.replaySharedPreferences(in: context)
-                try await LibrarySyncJournal.bootstrap(context)
                 let saved = LibrarySyncMode(rawValue: UserDefaults.standard.string(forKey: "librarySyncMode") ?? "") ?? .off
-                await setMode(saved, acceptAccount: false)
-                try await refreshStatus()
+                // Disabled sync must not spend launch time expanding the
+                // entire library into wire records while the user scrolls.
+                if saved != .off {
+                    await setMode(saved, acceptAccount: false)
+                    try await refreshStatus()
+                }
             } catch { report(error) }
         }
     }
@@ -127,6 +131,7 @@ struct LibrarySyncConflict: Identifiable {
     }
     func setMode(_ selected: LibrarySyncMode, acceptAccount: Bool = true) async {
         let generation = UUID(); modeGeneration = generation
+        bootstrapWork?.cancel(); bootstrapWork = nil
         debounce?.cancel(); timer?.cancel(); work?.cancel(); nearby?.stop()
         await work?.value
         await cloud?.stop(); cloud = nil; cloudStarted = false; nearby = nil
@@ -134,6 +139,14 @@ struct LibrarySyncConflict: Identifiable {
         mode = selected; error = nil; failures = 0
         UserDefaults.standard.set(selected.rawValue, forKey: "librarySyncMode")
         do {
+            if selected != .off {
+                status = "Preparing library changes"
+                let bootstrap = Task { try await LibrarySyncJournal.bootstrap(session.context) }
+                bootstrapWork = bootstrap
+                try await bootstrap.value
+                guard modeGeneration == generation else { return }
+                bootstrapWork = nil
+            }
             switch selected {
             case .off: status = "Sync is off"
             case .cloud:
@@ -173,6 +186,8 @@ struct LibrarySyncConflict: Identifiable {
             }
             if selected != .off { requestSync(); startTimer() }
         } catch {
+            guard modeGeneration == generation else { return }
+            bootstrapWork = nil
             await cloud?.stop(); cloud = nil
             mode = .off; UserDefaults.standard.set("off", forKey: "librarySyncMode")
             report(error)

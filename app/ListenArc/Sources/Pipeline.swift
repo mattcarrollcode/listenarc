@@ -160,12 +160,29 @@ final class Pipeline {
     func progress(for guid: String) -> EpisodeProgress? {
         progressPresenter.progress(for: guid)
     }
+    /// List rows don't display an ETA for untouched, queued or failed items.
+    /// Avoid reconstructing all four stages just to show a date and duration.
+    func rowProgress(for episode: Episode) -> PipelineProgress? {
+        switch episode.processing {
+        case .none, .queued, .failed:
+            if progress(for: episode.episodeID) == nil,
+               chapterWork.status(for: episode.episodeID) == nil { return nil }
+        default: break
+        }
+        return preparationProgress(for: episode)
+    }
+
     /// One progress value for all four stages, including the chapter worker.
     func preparationProgress(for episode: Episode) -> PipelineProgress {
-        var value = progress(for: episode.episodeID)?.value ?? Self.forecast(for: episode)
-        value.chapters = ChapterPreparation.state(
-            for: episode, status: chapterWork.statuses[episode.episodeID])
-        if chapterWork.statuses[episode.episodeID] == .paused { value.isPaused = true }
+        let status = chapterWork.status(for: episode.episodeID)
+        var value: PipelineProgress
+        if let live = progress(for: episode.episodeID)?.value {
+            value = live
+            value.chapters = ChapterPreparation.state(for: episode, status: status)
+        } else {
+            value = PipelineProgressPresenter.forecast(for: episode, chapterStatus: status)
+        }
+        if status == .paused { value.isPaused = true }
         return value
     }
 

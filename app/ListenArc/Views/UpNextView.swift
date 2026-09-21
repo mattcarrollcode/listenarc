@@ -14,9 +14,10 @@ struct UpNextView: View {
     @State private var savedThisWeek: Double = 0
 
     var body: some View {
+        let episodes = queued
         NavigationStack {
             Group {
-                if queued.isEmpty {
+                if episodes.isEmpty {
                     ScrollView {
                         EmptyState(
                             title: "Nothing up next",
@@ -28,7 +29,7 @@ struct UpNextView: View {
                         .padding(.top, 60)
                     }
                 } else {
-                    queueList
+                    queueList(episodes)
                 }
             }
             .background(Palette.ground)
@@ -39,7 +40,7 @@ struct UpNextView: View {
                     NavigationLink { WatchManagementView() } label: { Image(systemName: "applewatch") }
                         .accessibilityLabel("Manage Apple Watch")
                 }
-                if queued.count > 1 { ToolbarItem(placement: .topBarLeading) { EditButton() } }
+                if episodes.count > 1 { ToolbarItem(placement: .topBarLeading) { EditButton() } }
             }
             .task { savedThisWeek = PlaybackStats.savedThisWeek() }
             .onChange(of: player.lastSkip) { _, _ in
@@ -48,7 +49,7 @@ struct UpNextView: View {
         }
     }
 
-    private var queueList: some View {
+    private func queueList(_ queued: [Episode]) -> some View {
         let requested = app.autoPrepareQueuedEpisodes
         return List {
             Section {
@@ -139,7 +140,7 @@ struct UpNextView: View {
     }
 
     private func retryFailed() {
-        for episode in queued where Readiness.of(episode, progress: pipeline.preparationProgress(for: episode)) == .needsRetry {
+        for episode in queued where Readiness.of(episode, progress: pipeline.rowProgress(for: episode)) == .needsRetry {
             if episode.processing == .ready { pipeline.requestChapters(episode, retry: true) }
             else { BackgroundWork.prepareNow(episode, pipeline: pipeline) }
         }
@@ -153,15 +154,16 @@ private struct SummaryHeader: View {
     @Environment(Pipeline.self) private var pipeline
 
     private var states: [Readiness] {
-        episodes.map { Readiness.of($0, progress: pipeline.preparationProgress(for: $0),
+        episodes.map { Readiness.of($0, progress: pipeline.rowProgress(for: $0),
                                     requested: requested) }
     }
-    private var summary: ReadinessSummary { ReadinessSummary(states) }
     let retry: () -> Void
 
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
+        let states = states
+        let summary = ReadinessSummary(states)
         VStack(alignment: .leading, spacing: 6) {
             let layout = typeSize.isAccessibilitySize
                 ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
@@ -180,7 +182,7 @@ private struct SummaryHeader: View {
                         .buttonStyle(.borderless)
                 }
             }
-            Text(aheadText)
+            Text(aheadText(states: states))
                 .font(.meta(.caption))
                 .foregroundStyle(Palette.secondary)
         }
@@ -188,7 +190,7 @@ private struct SummaryHeader: View {
     }
 
     /// "3 h 12 min · 11 ads to skip", over what is still to play.
-    private var aheadText: String {
+    private func aheadText(states: [Readiness]) -> String {
         let seconds = episodes.reduce(0.0) {
             $0 + max(0, $1.duration - ($1.isCompleted ? $1.duration : $1.playPosition))
         }
@@ -207,15 +209,12 @@ private struct NextUpCard: View {
     let episode: Episode
     let requested: Bool
 
-    private var readiness: Readiness {
-        Readiness.of(episode, progress: pipeline.preparationProgress(for: episode),
-                     requested: requested)
-    }
-
     @Environment(Pipeline.self) private var pipeline
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
+        let progress = pipeline.rowProgress(for: episode)
+        let readiness = Readiness.of(episode, progress: progress, requested: requested)
         let layout = typeSize.isAccessibilitySize
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
             : AnyLayout(HStackLayout(alignment: .center, spacing: 14))
@@ -232,7 +231,7 @@ private struct NextUpCard: View {
                     .multilineTextAlignment(.leading)
                 HStack(spacing: 10) {
                     EpisodeMetaLine(episode: episode, readiness: readiness,
-                                    progress: pipeline.preparationProgress(for: episode))
+                                    progress: progress)
                         .lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
                     Spacer(minLength: 0)
                     PlayCircleButton(episode: episode, size: 38)

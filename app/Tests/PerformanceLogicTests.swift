@@ -1,10 +1,64 @@
 import Foundation
 import SwiftData
 import XCTest
+import Observation
+import os
 @testable import ListenArc
 
 @MainActor
 final class PerformanceLogicTests: XCTestCase {
+    func testCompletedRowProgressDoesNotDecodeLargeChapterCandidateLedgers() throws {
+        let container = try makeChapterFixtureContainer()
+        let episode = try insertReadyChapterEpisode(into: container.mainContext)
+        episode.chapterInputRevision = episode.analysisRevision
+        episode.chapterAttemptRevision = ChapterService.attemptKey(transcriptRevision: episode.transcriptRevision)
+        episode.chapterOutcome = ChapterOutcome.empty.rawValue
+        let chapters = (0..<10_000).map { ExternalChapter(start: Double($0), title: "Candidate \($0)") }
+        episode.chapterLedgerJSON = ChapterLedger.external(.publisher, inputKey: "fixture", chapters: chapters).encoded()
+        let pipeline = Pipeline(context: container.mainContext,
+                                chapterGenerator: ScriptedChapterGenerator(), chapterAdmitted: { _ in false })
+        let baselineStart = Date.now
+        for _ in 0..<20 { XCTAssertNotNil(ChapterLedger.decode(episode.chapterLedgerJSON)) }
+        let fullDecodeAverage = Date.now.timeIntervalSince(baselineStart) / 20
+        let start = Date.now
+        for _ in 0..<1000 {
+            XCTAssertTrue(pipeline.preparationProgress(for: episode).chapters.isDone)
+        }
+        let elapsed = Date.now.timeIntervalSince(start)
+        print("1000 completed-row progress reads with 10000 chapter candidates: \(elapsed) seconds; previous full ledger decode alone averaged \(fullDecodeAverage) seconds per read")
+        XCTAssertLessThan(elapsed, 1, "Rows must not decode chapter candidate arrays during scrolling")
+        let running = ChapterPreparation.state(for: episode, status: .running(completed: 3, total: 10))
+        XCTAssertEqual(running.fraction, 0.3)
+        XCTAssertTrue(running.isActive)
+        var partial = try XCTUnwrap(ChapterLedger.decode(episode.chapterLedgerJSON))
+        partial.chunkCount = 10; partial.nextChunk = 3
+        episode.chapterLedgerJSON = partial.encoded()
+        episode.chapterOutcome = nil
+        XCTAssertEqual(ChapterPreparation.state(for: episode).fraction, 0.3,
+                       "A resumed episode retains its saved cursor before the worker starts")
+        XCTAssertEqual(ChapterPreparation.state(for: episode, status: .paused).fraction, 0.3)
+    }
+
+    func testChapterProgressOnlyInvalidatesItsOwnEpisodeObserver() throws {
+        let container = try makeChapterFixtureContainer()
+        let episode = try insertReadyChapterEpisode(into: container.mainContext)
+        let pipeline = Pipeline(context: container.mainContext,
+                                chapterGenerator: ScriptedChapterGenerator(), chapterAdmitted: { _ in false })
+        let own = OSAllocatedUnfairLock(initialState: 0)
+        let other = OSAllocatedUnfairLock(initialState: 0)
+        withObservationTracking {
+            _ = pipeline.chapterWork.status(for: episode.episodeID)
+        } onChange: { own.withLock { $0 += 1 } }
+        withObservationTracking {
+            _ = pipeline.chapterWork.status(for: "unrelated-episode")
+        } onChange: { other.withLock { $0 += 1 } }
+        pipeline.requestChapters(episode)
+        XCTAssertNotNil(pipeline.chapterWork.status(for: episode.episodeID))
+        XCTAssertEqual(own.withLock { $0 }, 1)
+        XCTAssertEqual(other.withLock { $0 }, 0)
+        pipeline.chapterWork.forget([episode.episodeID])
+    }
+
     func testTranscriptDocumentMergesAdFlagsWithTheOldTolerance() throws {
         let lines = [
             TranscriptSegment(start: 0, end: 1, text: "before"),

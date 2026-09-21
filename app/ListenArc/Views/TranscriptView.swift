@@ -27,7 +27,7 @@ struct TranscriptView: View {
     @State private var bandForLine: [Int: Int] = [:]
     @State private var expandedBands: Set<Int> = []
     @State private var sortedSegments: [AdSegment] = []
-    @State private var visibleLineIndices: Set<Int> = []
+    @State private var viewport = TranscriptViewport()
     @State private var capturedPlayhead: Double?
     @State private var didRestoreScroll = false
     @State private var showingChapters = false
@@ -78,7 +78,7 @@ struct TranscriptView: View {
                         scrollRequest = nil
                     }
                     .onScrollTargetVisibilityChange(idType: TranscriptScrollID.self) { ids in
-                        visibleLineIndices = Set(ids.compactMap(\.lineIndex))
+                        viewport.lines = Set(ids.compactMap(\.lineIndex))
                     }
                     .overlay(alignment: .bottomTrailing) { jumpButton(using: proxy) }
                     .safeAreaInset(edge: .bottom) {
@@ -114,7 +114,7 @@ struct TranscriptView: View {
             // awaits it, so leaving this screen cannot cancel a run.
             pipeline.requestChapters(episode)
         }
-        .onChange(of: player.time) { _, time in updateCurrentLine(at: time) }
+        .background(TranscriptPlaybackObserver { updateCurrentLine(at: $0) })
         .onChange(of: selecting) { _, _ in
             selection = []
             rebuild()
@@ -185,7 +185,7 @@ struct TranscriptView: View {
     }
 
     private var showsChapterStatus: Bool {
-        pipeline.chapterWork.statuses[episode.episodeID] != nil
+        pipeline.chapterWork.status(for: episode.episodeID) != nil
             || ChapterStatusText.idle(for: episode,
                                       notice: pipeline.chapterWork.notices[episode.episodeID]) != nil
     }
@@ -374,25 +374,12 @@ struct TranscriptView: View {
         if next != currentLineIndex { currentLineIndex = next }
     }
 
-    private var shouldShowJumpToNow: Bool {
-        !searching && TranscriptScrollBehavior.shouldShowJump(
-            currentLine: currentLineIndex.map { bandForLine[$0] ?? $0 },
-            visibleLines: visibleLineIndices,
-            episodeGUID: episode.episodeID,
-            playingGUID: player.current?.episodeID)
-    }
-
-    @ViewBuilder
     private func jumpButton(using proxy: ScrollViewProxy) -> some View {
-        if shouldShowJumpToNow && !selecting {
-            Button {
-                if let currentLineIndex { scrollToLine(currentLineIndex, using: proxy) }
-            } label: {
-                Label("Now", systemImage: "location.fill")
-            }
-            .buttonStyle(.brandFilledSmall)
-            .padding(.trailing, 16)
-            .padding(.bottom, 12)
+        TranscriptJumpButton(viewport: viewport,
+                             currentLine: currentLineIndex.map { bandForLine[$0] ?? $0 },
+                             episodeID: episode.episodeID,
+                             hidden: searching || selecting) {
+            if let currentLineIndex { scrollToLine(currentLineIndex, using: proxy) }
         }
     }
 
@@ -891,6 +878,38 @@ private struct AdBoundaryCorrectionSheet: View {
             start = segment.start; end = segment.end; undo = nil; changed()
         } else {
             context.insert(change.annotation); change.apply()
+        }
+    }
+}
+
+// Scroll visibility and playback ticks update these small observers instead
+// of reevaluating the transcript's complete section/row hierarchy each time.
+@Observable private final class TranscriptViewport { var lines = Set<Int>() }
+
+private struct TranscriptPlaybackObserver: View {
+    @Environment(PlayerService.self) private var player
+    let changed: (Double) -> Void
+    var body: some View {
+        Color.clear.frame(width: 0, height: 0)
+            .onChange(of: player.time) { _, time in changed(time) }
+            .onChange(of: player.current?.episodeID) { _, _ in changed(player.time) }
+    }
+}
+
+private struct TranscriptJumpButton: View {
+    let viewport: TranscriptViewport
+    let currentLine: Int?
+    let episodeID: String
+    let hidden: Bool
+    let jump: () -> Void
+    @Environment(PlayerService.self) private var player
+    var body: some View {
+        if !hidden && TranscriptScrollBehavior.shouldShowJump(
+            currentLine: currentLine, visibleLines: viewport.lines,
+            episodeGUID: episodeID, playingGUID: player.current?.episodeID) {
+            Button(action: jump) { Label("Now", systemImage: "location.fill") }
+                .buttonStyle(.brandFilledSmall)
+                .padding(.trailing, 16).padding(.bottom, 12)
         }
     }
 }

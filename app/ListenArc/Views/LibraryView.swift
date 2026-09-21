@@ -44,7 +44,7 @@ struct LibraryView: View {
                     .refreshable {
                         await FeedRefresh.refreshAll(podcasts, context: context, app: app,
                                                      pipeline: pipeline)
-                        refreshCounts()
+                        await refreshCounts()
                     }
                 }
             }
@@ -61,12 +61,12 @@ struct LibraryView: View {
 
             }
             .navigationDestination(isPresented: $showingSearch) { SearchView() }
-            .task(id: podcasts.count) { refreshCounts() }
+            .task(id: podcasts.count) { await refreshCounts() }
         }
     }
 
     /// Two counts per show from the store, not by faulting each back catalogue.
-    private func refreshCounts() {
+    private func refreshCounts() async {
         let ready = ProcessingState.ready.rawValue
         let finishedChapters: [String?] = ["complete", "empty", "unavailable"]
         let week = Date.now.addingTimeInterval(-7 * 24 * 60 * 60)
@@ -82,6 +82,9 @@ struct LibraryView: View {
                     && ($0.processingRaw != ready || !finishedChapters.contains($0.chapterOutcome))
             }))) ?? 0
             result[feed] = ShowCounts(ready: readyCount, fresh: freshCount)
+            // A large subscription list must not monopolize launch/scrolling
+            // while its two per-show database counts are refreshed.
+            do { try await Task.sleep(for: .milliseconds(5)) } catch { return }
         }
         if result != counts { counts = result }
     }

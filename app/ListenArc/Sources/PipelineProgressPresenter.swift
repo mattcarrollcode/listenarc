@@ -88,7 +88,7 @@ final class PipelineProgressPresenter {
         lastWrite.removeValue(forKey: episodeID)
     }
 
-    static func forecast(for episode: Episode) -> PipelineProgress {
+    static func forecast(for episode: Episode, chapterStatus: ChapterWorkStatus? = nil) -> PipelineProgress {
         var progress = PipelineProgress()
         let bytes = Estimates.downloadBytes(
             duration: episode.duration, declared: episode.enclosureLength ?? 0)
@@ -139,7 +139,7 @@ final class PipelineProgressPresenter {
                 progress.analyze.eta = nil
             }
         }
-        progress.chapters = ChapterPreparation.state(for: episode)
+        progress.chapters = ChapterPreparation.state(for: episode, status: chapterStatus)
         progress.isPaused = episode.processing == .paused
         return progress
     }

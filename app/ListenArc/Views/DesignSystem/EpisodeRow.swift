@@ -14,7 +14,7 @@ struct EpisodeRow: View {
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        let progress = pipeline.preparationProgress(for: episode)
+        let progress = pipeline.rowProgress(for: episode)
         let readiness = Readiness.of(episode, progress: progress, requested: requested)
         let layout = typeSize.isAccessibilitySize
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10))
