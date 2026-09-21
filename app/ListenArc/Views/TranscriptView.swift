@@ -19,6 +19,9 @@ struct TranscriptView: View {
     @State private var selecting = false
     @State private var selection: Set<Int> = []
     @State private var query = ""
+    @State private var matchingLines: [TranscriptDocument.Line] = []
+    @State private var documentGeneration = 0
+    private struct SearchKey: Equatable { let query: String; let generation: Int }
     @State private var document = TranscriptDocument()
     @State private var currentLineIndex: Int?
     @State private var adSegmentRevision = 0
@@ -37,7 +40,7 @@ struct TranscriptView: View {
 
     private var searching: Bool { !query.isEmpty }
     private var documentKey: String {
-        "\(episode.episodeID):\(episode.transcriptJSON?.count ?? 0):\(adSegmentRevision)"
+        "\(episode.episodeID):\(episode.transcriptRevision ?? "legacy"):\(episode.transcriptJSON?.count ?? 0):\(adSegmentRevision)"
     }
 
     var body: some View {
@@ -104,9 +107,22 @@ struct TranscriptView: View {
             updateCurrentLine()
         }
         .task(id: documentKey) {
-            document = await TranscriptDocument.make(episode: episode)
+            let built = await TranscriptDocument.make(episode: episode)
+            guard !Task.isCancelled else { return }
+            document = built
+            documentGeneration &+= 1
             rebuild()
             updateCurrentLine()
+        }
+        .task(id: SearchKey(query: query, generation: documentGeneration)) {
+            guard !query.isEmpty else { matchingLines = []; return }
+            let text = query, lines = document.lines
+            do { try await Task.sleep(for: .milliseconds(150)) } catch { return }
+            let matches = await Task.detached(priority: .userInitiated) {
+                lines.filter { $0.text.localizedStandardContains(text) }
+            }.value
+            guard !Task.isCancelled else { return }
+            matchingLines = matches
         }
         .task(id: episode.episodeID) {
             refreshChapters()
@@ -301,10 +317,6 @@ struct TranscriptView: View {
     }
 
     // MARK: Structure
-
-    private var matchingLines: [TranscriptDocument.Line] {
-        document.lines.filter { $0.text.localizedStandardContains(query) }
-    }
 
     private func refreshChapters() {
         sortedChapters = episode.chapters.sorted { $0.start < $1.start }

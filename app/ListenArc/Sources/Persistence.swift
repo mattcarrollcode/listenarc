@@ -11,15 +11,18 @@ enum Persistence {
 
     /// A synchronous mutation with an explicit rollback boundary. Checkpoint
     /// unrelated pending edits first; never roll them back with this operation.
+    /// `playbackOnly` is reserved for the position writer: its closure may only
+    /// change that episode's position, completion, and queue timestamp.
     static func transaction<Value>(_ context: ModelContext, operation: String,
                                    pipeline: Pipeline? = nil,
+                                   playbackOnly: Episode? = nil,
                                    _ mutate: () throws -> Value) throws -> Value {
         if context.hasChanges {
             try saveRequired(context, operation: "Save library before \(operation)", pipeline: pipeline)
         }
         do {
             let value = try mutate()
-            try saveRequired(context, operation: operation, pipeline: pipeline)
+            try saveRequired(context, operation: operation, pipeline: pipeline, playbackOnly: playbackOnly)
             return value
         } catch {
             context.rollback()
@@ -31,12 +34,13 @@ enum Persistence {
         _ context: ModelContext,
         operation: String,
         pipeline: Pipeline? = nil,
-        journalModels: [any PersistentModel] = []
+        journalModels: [any PersistentModel] = [],
+        playbackOnly: Episode? = nil
     ) throws {
         Diagnostics.emit("persistence.save", outcome: "started", fields: ["operation_name": operation])
         var journal: LibrarySyncJournal.Staged?
         do {
-            journal = try LibrarySyncJournal.stage(context, seeding: journalModels)
+            journal = try LibrarySyncJournal.stage(context, seeding: journalModels, playbackOnly: playbackOnly)
             if let requiredSaveOverride {
                 try requiredSaveOverride(context)
             } else {

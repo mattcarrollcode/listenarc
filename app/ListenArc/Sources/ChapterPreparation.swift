@@ -60,9 +60,7 @@ enum ChapterPreparation {
     private static func savedFraction(for episode: Episode) -> Double {
         // Progress needs two integers, never the potentially large candidate
         // array. Finished rows and live running updates never decode a ledger.
-        struct Cursor: Decodable { var chunkCount: Int; var nextChunk: Int }
-        guard let data = episode.chapterLedgerJSON,
-              let cursor = try? JSONDecoder().decode(Cursor.self, from: data),
+        guard let cursor = episode.chapterLedgerSummary,
               cursor.chunkCount > 0, cursor.nextChunk < cursor.chunkCount else { return 0 }
         return Double(cursor.nextChunk) / Double(cursor.chunkCount)
     }

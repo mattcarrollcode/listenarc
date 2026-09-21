@@ -1,5 +1,6 @@
 import Foundation
 import SwiftData
+import SQLite3
 import XCTest
 import LibraryTransferCore
 #if canImport(ListenArc)
@@ -19,6 +20,48 @@ import LibraryTransferCore
         episode.addedToQueueAt = .now
         try Persistence.saveRequired(container.mainContext, operation: "Seed")
         return (container, episode)
+    }
+
+    func testPlaybackCheckpointReusesPreparedPayloadAndPreservesPendingEdits() throws {
+        let (container, episode) = try library()
+        let context = container.mainContext
+        episode.transcriptJSON = Data(repeating: 120, count: 512_000)
+        try Persistence.saveRequired(context, operation: "Large prepared fixture")
+        let entity = "episode:\(episode.episodeID)"
+        let prepared = try LibrarySyncStore.register(entity: entity, field: "prepared", in: context)
+        let fullStart = Date.now
+        for position in 1...10 {
+            try Persistence.transaction(context, operation: "Full checkpoint baseline") {
+                episode.playPosition = Double(position)
+            }
+        }
+        let fullDuration = Date.now.timeIntervalSince(fullStart)
+        let writer = PlaybackPositionPersistence(); writer.attach(modelContext: context)
+        let start = Date.now
+        for position in 11...20 {
+            writer.checkpoint(episode: episode, position: Double(position), measuredDuration: 100, force: true)
+        }
+        let duration = Date.now.timeIntervalSince(start)
+        print("10 playback saves with 512KB prepared transcript: full=\(fullDuration)s scoped=\(duration)s")
+        XCTAssertLessThan(duration, fullDuration, "Playback must avoid rebuilding prepared wire payloads")
+        XCTAssertEqual(try LibrarySyncStore.register(entity: entity, field: "prepared", in: context), prepared)
+        let progress = try LibrarySyncStore.register(entity: entity, field: "progress", in: context)
+        // Full projection must agree byte-for-byte with the scoped projection.
+        try Persistence.saveRequired(context, operation: "Compare full projection", journalModels: [episode])
+        XCTAssertEqual(try LibrarySyncStore.register(entity: entity, field: "progress", in: context), progress)
+        episode.title = "Pending feed edit"
+        episode.transcriptJSON = Data("new prepared result".utf8)
+        writer.checkpoint(episode: episode, position: 30, measuredDuration: 100, force: true)
+        XCTAssertEqual(episode.title, "Pending feed edit")
+        let changed = try LibrarySyncStore.register(entity: entity, field: "prepared", in: context)
+        XCTAssertNotEqual(changed, prepared, "Unrelated pending artifacts must be committed before using the playback hint")
+        XCTAssertEqual(episode.playPosition, 30)
+        XCTAssertTrue(writer.finish(episode: episode, measuredDuration: 100))
+        let finished = try LibrarySyncStore.register(entity: entity, field: "progress", in: context)
+        let queue = try LibrarySyncStore.register(entity: entity, field: "queueMembership", in: context)
+        XCTAssertNil(queue?.selected?.value)
+        try Persistence.saveRequired(context, operation: "Compare completion projection", journalModels: [episode])
+        XCTAssertEqual(try LibrarySyncStore.register(entity: entity, field: "progress", in: context), finished)
     }
 
     func testPlaybackFailureRollsBackCompletionAndCanRetryImmediately() throws {
@@ -91,6 +134,46 @@ import LibraryTransferCore
         try Persistence.transaction(context, operation: "Remove episode") { context.delete(episode) }
         let membership = try XCTUnwrap(try context.fetch(FetchDescriptor<LibrarySyncField>()).first { $0.entityKey.hasPrefix("episode:") && $0.field == "membership" })
         XCTAssertNil(try JSONDecoder().decode(ReplicaRegister.self, from: membership.registerJSON).selected?.value)
+    }
+
+    func testUnindexedJournalUpgradesOnDiskWithoutLosingRegisters() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let url = root.appendingPathComponent("Library.store")
+        let bytes = Data("preserve existing causal register".utf8)
+        do {
+            let oldSchema = Schema([UnindexedSyncSchema.LibrarySyncField.self,
+                                    UnindexedSyncSchema.LibrarySyncOutbox.self,
+                                    UnindexedSyncSchema.LibrarySyncAlias.self,
+                                    UnindexedSyncSchema.LibrarySyncReplica.self,
+                                    UnindexedSyncSchema.LibrarySyncProjection.self,
+                                    UnindexedSyncSchema.LibrarySyncLink.self,
+                                    UnindexedSyncSchema.LibrarySyncLocalState.self])
+            let old = try ModelContainer(for: oldSchema, configurations: ModelConfiguration(schema: oldSchema, url: url, cloudKitDatabase: .none))
+            old.mainContext.insert(UnindexedSyncSchema.LibrarySyncField(key: "record", entityKey: "episode:fixture", field: "progress", registerJSON: bytes))
+            old.mainContext.insert(UnindexedSyncSchema.LibrarySyncAlias(key: "alias", alias: "publisher", entityKey: "episode:fixture"))
+            old.mainContext.insert(UnindexedSyncSchema.LibrarySyncLink(key: "episode:other", canonical: "episode:fixture"))
+            try old.mainContext.save()
+        }
+        let schema = LibrarySchema.current
+        let migrated = try ModelContainer(for: schema, configurations: ModelConfiguration(schema: schema, url: url, cloudKitDatabase: .none))
+        let field = try XCTUnwrap(migrated.mainContext.fetch(FetchDescriptor<LibrarySyncField>()).first)
+        XCTAssertEqual(field.registerJSON, bytes)
+        XCTAssertEqual(field.entityKey, "episode:fixture")
+        XCTAssertEqual(try migrated.mainContext.fetchCount(FetchDescriptor<LibrarySyncAlias>()), 1)
+        XCTAssertEqual(try LibrarySyncStore.canonical("episode:other", in: migrated.mainContext), "episode:fixture")
+        // Verify the physical upgrade installed a usable index, not just that
+        // the model macro declared one. SQLite's query plan is the evidence.
+        var database: OpaquePointer?
+        XCTAssertEqual(sqlite3_open_v2(url.path, &database, SQLITE_OPEN_READONLY, nil), SQLITE_OK)
+        defer { sqlite3_close(database) }
+        var statement: OpaquePointer?
+        XCTAssertEqual(sqlite3_prepare_v2(database, "EXPLAIN QUERY PLAN SELECT Z_PK FROM ZLIBRARYSYNCFIELD WHERE ZENTITYKEY = 'episode:fixture'", -1, &statement, nil), SQLITE_OK)
+        defer { sqlite3_finalize(statement) }
+        XCTAssertEqual(sqlite3_step(statement), SQLITE_ROW)
+        let detail = try XCTUnwrap(sqlite3_column_text(statement, 3))
+        XCTAssertTrue(String(cString: detail).contains("INDEX"), "Per-episode journal queries must use the migrated index")
     }
 
     func testFrozenArchiveSchemaMigratesToJournalSchemaOnDisk() throws {

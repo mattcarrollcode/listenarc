@@ -37,7 +37,9 @@ extension PortablePodcast {
 }
 
 extension PortableEpisode {
-    @MainActor init(_ model: Episode) {
+    @MainActor init(_ model: Episode) { self.init(model, includingChildren: true) }
+
+    @MainActor init(_ model: Episode, includingChildren: Bool) {
         self.init(guid: model.guid, title: model.title, subtitle: model.subtitle, pubDate: model.pubDate, duration: model.duration, enclosureURL: model.enclosureURL, playPosition: model.playPosition, isPlayed: model.isPlayed, processingRaw: model.processingRaw)
         self.internalID = model.internalID
         self.publisherIdentity = model.publisherIdentity
@@ -81,9 +83,11 @@ extension PortableEpisode {
         self.publisherChaptersURL = model.publisherChaptersURL
         self.publisherChaptersJSON = model.publisherChaptersJSON
         podcastID = model.podcast?.podcastID
-        adSegments = model.adSegments.map(PortableAdSegment.init)
-        chapters = model.chapters.map(PortableChapter.init)
-        annotations = model.annotations.map(PortableAnnotation.init)
+        if includingChildren {
+            adSegments = model.adSegments.map(PortableAdSegment.init)
+            chapters = model.chapters.map(PortableChapter.init)
+            annotations = model.annotations.map(PortableAnnotation.init)
+        }
     }
     @MainActor func apply(to model: Episode) {
         model.guid = guid

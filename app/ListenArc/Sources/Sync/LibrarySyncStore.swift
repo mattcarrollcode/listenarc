@@ -27,13 +27,15 @@ import LibraryTransferCore
     }
 
     static func projection(_ key: String, in context: ModelContext) throws -> [String: Data?]? {
-        try LibrarySyncJournal.find(key, request: FetchDescriptor<LibrarySyncProjection>(predicate: #Predicate { $0.key == key }), in: context).map {
+        if let lookup = LibrarySyncJournal.lookup, lookup.context === context { return try lookup.projection(key) }
+        return try LibrarySyncJournal.find(key, request: FetchDescriptor<LibrarySyncProjection>(predicate: #Predicate { $0.key == key }), in: context).map {
             try JSONDecoder().decode([String: Data?].self, from: $0.valuesJSON)
         }
     }
 
     static func setProjection(_ values: [String: Data?], key: String, in context: ModelContext, staged: LibrarySyncJournal.Staged? = nil) throws {
         let data = try TransferFiles.encoder().encode(values)
+        if let lookup = LibrarySyncJournal.lookup, lookup.context === context { lookup.rememberProjection(values, key: key) }
         if let row = try LibrarySyncJournal.find(key, request: FetchDescriptor<LibrarySyncProjection>(predicate: #Predicate { $0.key == key }), in: context) {
             if row.valuesJSON == data { return }
             let before = row.valuesJSON; staged?.undo.append { row.valuesJSON = before }; row.valuesJSON = data

@@ -28,7 +28,7 @@ enum ChapterPlanner {
         for episode: Episode, now: Date = .now, retry: Bool = false,
         blockedPublisherKeys: Set<String> = []
     ) -> ChapterWork {
-        let ledger = episode.chapterLedger
+        let ledger = episode.chapterLedgerSummary
         if let key = episode.publisherChapterInputKey,
            !blockedPublisherKeys.contains(key),
            !(ledger?.origin == .publisher && ledger?.inputKey == key) {
@@ -362,15 +362,23 @@ final class ChapterWorker {
     private func generate(_ episode: Episode, id: String, fresh: Bool) async {
         let transcriptKey = episode.transcriptRevision ?? "legacy"
         let attemptKey = ChapterService.attemptKey(transcriptRevision: episode.transcriptRevision)
-        let segments = transcriptSegments(episode)
-        let plan = ChapterService.chunker.plan(segments)
-        guard !plan.isEmpty else {
+        let data = episode.transcriptJSON, ledgerData = episode.chapterLedgerJSON
+        let preparation = Task.detached(priority: .utility) {
+            let segments = data.flatMap { try? JSONDecoder().decode([TranscriptSegment].self, from: $0) } ?? []
+            return (segments, ChapterService.chunker.plan(segments), ChapterLedger.decode(ledgerData))
+        }
+        let (segments, plan, savedLedger) = await withTaskCancellationHandler {
+            await preparation.value
+        } onCancel: { preparation.cancel() }
+        guard isCurrent(episode, id: id, transcriptKey: transcriptKey) else {
             clear(id)
             return
         }
+        if Task.isCancelled { interrupted(id); return }
+        guard !plan.isEmpty else { clear(id); return }
 
         var ledger: ChapterLedger
-        if !fresh, let saved = episode.chapterLedger, saved.origin == .generated,
+        if !fresh, let saved = savedLedger, saved.origin == .generated,
            saved.generatorVersion == ChapterService.generatorVersion,
            saved.inputKey == transcriptKey, saved.chunkCount == plan.count,
            !saved.isFinished {

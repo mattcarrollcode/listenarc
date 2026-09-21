@@ -20,6 +20,18 @@ struct DetectionStageOutput: Sendable {
 }
 
 enum PreparationStageServices {
+    nonisolated static func decodeTranscript(_ data: Data) async throws -> [TranscriptSegment] {
+        let task = Task.detached(priority: .userInitiated) {
+            try Task.checkCancellation()
+            return try JSONDecoder().decode([TranscriptSegment].self, from: data)
+        }
+        let segments = try await withTaskCancellationHandler {
+            try await task.value
+        } onCancel: { task.cancel() }
+        try Task.checkCancellation()
+        return segments
+    }
+
     @MainActor
     static func download(
         episodeID: String,

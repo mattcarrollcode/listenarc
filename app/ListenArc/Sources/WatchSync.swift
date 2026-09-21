@@ -177,9 +177,11 @@ final class WatchSync: NSObject {
             predicate: #Predicate { $0.addedToQueueAt != nil },
             sortBy: [SortDescriptor(\Episode.addedToQueueAt)])
         guard let queued = try? context.fetch(descriptor).sorted(by: Episode.queuePrecedes) else { return }
+        let selected = Set(queued.filter { $0.watchRequestedAt != nil && !declined.contains($0.episodeID) }.map(\.episodeID))
+        let candidates = selected.subtracting(onWatch).subtracting(sendingIDs).subtracting(awaitingReceipt)
         let plan = WatchSyncPlan.make(
-            queue: queued.map { (id: $0.episodeID, ready: canSend($0)) },
-            selected: Set(queued.filter { $0.watchRequestedAt != nil && !declined.contains($0.episodeID) }.map(\.episodeID)),
+            queue: queued.map { (id: $0.episodeID, ready: candidates.contains($0.episodeID) && canSend($0)) },
+            selected: selected,
             onWatch: onWatch, sending: sendingIDs.union(awaitingReceipt))
         let obsolete = Set(plan.remove)
         let requests = FetchDescriptor<Episode>(predicate: #Predicate {
@@ -187,9 +189,11 @@ final class WatchSync: NSObject {
         })
         do {
             let orphaned = try context.fetch(requests)
-            try Persistence.transaction(context, operation: "Reconcile Apple Watch selection", pipeline: pipelineProvider()) {
-                for id in obsolete { storedEpisode(id, in: context)?.watchRequestedAt = nil }
-                for episode in orphaned { episode.watchRequestedAt = nil }
+            if !obsolete.isEmpty || !orphaned.isEmpty {
+                try Persistence.transaction(context, operation: "Reconcile Apple Watch selection", pipeline: pipelineProvider()) {
+                    for id in obsolete { storedEpisode(id, in: context)?.watchRequestedAt = nil }
+                    for episode in orphaned { episode.watchRequestedAt = nil }
+                }
             }
         } catch { return }
         for id in obsolete {

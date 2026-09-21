@@ -1,5 +1,7 @@
 # Plans
 
+- [App performance audit](PERFORMANCE-AUDIT.md) — playback saves, database indexes, scheduler costs, worker isolation, transcript search, and companion surfaces.
+
 - [Scrolling performance fixes](SCROLLING-PERFORMANCE-FIX.md) — row rendering costs, observation scope, transcript updates, and background work competing with scrolling.
 - [Feed refresh watchdog fix](WATCHDOG-CRASH-FIX.md) — diagnosis of the TestFlight crashes, bounded journal creation, large-feed responsiveness, and regression evidence.
 - [Live sync implementation](LIVE-SYNC-IMPLEMENTATION.md) — shared merge/application, resumable downloads, CloudKit, native paired-device sync, controls, verification, and remaining service/device qualification.

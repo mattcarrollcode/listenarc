@@ -14,7 +14,7 @@ import sys, shutil
 root, harness = map(Path, sys.argv[1:])
 (harness/'Package.swift').write_text('''// swift-tools-version: 6.0
 import PackageDescription
-let package = Package(name: "ListenArcTransferHarness", platforms: [.macOS(.v14)],
+let package = Package(name: "ListenArcTransferHarness", platforms: [.macOS(.v15)],
     dependencies: [.package(path: "'''+str(root/'app/Packages/LibraryTransferCore')+'''")],
     targets: [.target(name: "ListenArcTransferHarness", dependencies: ["LibraryTransferCore"]),
               .testTarget(name: "ListenArcTransferHarnessTests", dependencies: ["ListenArcTransferHarness", "LibraryTransferCore"])])
@@ -27,6 +27,7 @@ shutil.copy(root/'app/ListenArc/Views/AppTab.swift', harness/'Sources/ListenArcT
 for name in ['LibraryDeletionTests.swift', 'LibraryMutationTests.swift', 'LibrarySyncTests.swift', 'NearbyLibrarySyncTests.swift']:
     shutil.copy(root/'app/Tests'/name, harness/'Tests/ListenArcTransferHarnessTests')
 shutil.copy(root/'app/Tests/Fixtures/PreTransferLibrarySchema.swift', harness/'Tests/ListenArcTransferHarnessTests')
+shutil.copy(root/'app/Tests/Fixtures/UnindexedSyncSchema.swift', harness/'Tests/ListenArcTransferHarnessTests')
 PY
 cat > "$transfer_harness/Sources/ListenArcTransferHarness/HostShims.swift" <<'SWIFT'
 import Foundation

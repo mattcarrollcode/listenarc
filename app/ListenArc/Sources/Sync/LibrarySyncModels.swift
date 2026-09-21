@@ -4,6 +4,7 @@ import SwiftData
 /// One causal register per independently mergeable field. Related provenance
 /// and artifact bytes share a register so they cannot form a mixed revision.
 @Model final class LibrarySyncField {
+    #Index<LibrarySyncField>([\.entityKey], [\.field])
     @Attribute(.unique) var key: String
     var entityKey: String
     var field: String
@@ -25,6 +26,7 @@ import SwiftData
 /// Historical publisher identifiers can be reused. Retain every association;
 /// a future resolver must distinguish current matches from ambiguous history.
 @Model final class LibrarySyncAlias {
+    #Index<LibrarySyncAlias>([\.alias], [\.entityKey])
     @Attribute(.unique) var key: String
     var alias: String
     var entityKey: String
@@ -50,6 +52,7 @@ import SwiftData
 /// Local UUIDs remain stable for workers and Watch. Proven equivalent wire
 /// identities point to one deterministic canonical record family.
 @Model final class LibrarySyncLink {
+    #Index<LibrarySyncLink>([\.canonical])
     @Attribute(.unique) var key: String
     var canonical: String
     init(key: String, canonical: String) { self.key = key; self.canonical = canonical }

@@ -39,6 +39,34 @@ final class PerformanceLogicTests: XCTestCase {
         XCTAssertEqual(ChapterPreparation.state(for: episode, status: .paused).fraction, 0.3)
     }
 
+    func testChapterPlanningCachesLargeLedgersAndInvalidatesExactBytes() throws {
+        let container = try makeChapterFixtureContainer()
+        let episode = try insertReadyChapterEpisode(into: container.mainContext)
+        episode.chapterInputRevision = episode.analysisRevision
+        var ledger = ChapterLedger(origin: .generated, generatorVersion: ChapterService.generatorVersion,
+                                   inputKey: episode.transcriptRevision ?? "legacy", chunkCount: 10, nextChunk: 10,
+                                   candidates: (0..<10_000).map { ChapterCandidate(start: Double($0), title: "Candidate \($0)", sourceChunk: 0) },
+                                   stats: ChapterRunStats())
+        episode.chapterLedgerJSON = ledger.encoded()
+        XCTAssertEqual(ChapterPlanner.work(for: episode), .none)
+        let start = Date.now
+        for _ in 0..<1000 { XCTAssertEqual(ChapterPlanner.work(for: episode), .none) }
+        let duration = Date.now.timeIntervalSince(start)
+        print("1000 chapter planning reads with 10000 candidates: \(duration)s")
+        XCTAssertLessThan(duration, 1)
+        ledger.nextChunk = 3
+        episode.chapterLedgerJSON = ledger.encoded()
+        XCTAssertEqual(ChapterPlanner.work(for: episode), .generate)
+        XCTAssertEqual(ChapterPreparation.state(for: episode, status: .paused).fraction, 0.3)
+        ledger.nextChunk = 4
+        episode.chapterLedgerJSON = ledger.encoded()
+        XCTAssertEqual(ChapterPreparation.state(for: episode, status: .paused).fraction, 0.4)
+        episode.chapterLedgerJSON = Data("invalid".utf8)
+        XCTAssertNil(episode.chapterLedgerSummary)
+        episode.chapterLedgerJSON = nil
+        XCTAssertNil(episode.chapterLedgerSummary)
+    }
+
     func testChapterProgressOnlyInvalidatesItsOwnEpisodeObserver() throws {
         let container = try makeChapterFixtureContainer()
         let episode = try insertReadyChapterEpisode(into: container.mainContext)

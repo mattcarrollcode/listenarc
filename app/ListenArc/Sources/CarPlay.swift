@@ -19,15 +19,28 @@ final class CarPlayLibrary {
 
     func episodes(in collection: Collection) -> [Episode] {
         guard let context else { return [] }
-        let descriptor = FetchDescriptor<Episode>(sortBy: [SortDescriptor(\Episode.pubDate, order: .reverse)])
-        let episodes = (try? context.fetch(descriptor)) ?? []
+        let predicate: Predicate<Episode>
         switch collection {
-        case .upNext:
-            return episodes.filter { $0.addedToQueueAt != nil && !$0.isCompleted }
-                .sorted(by: Episode.queuePrecedes)
-        case .downloads:
-            return episodes.filter { !$0.isCompleted && $0.verifiedLocalURL != nil }
+        case .upNext: predicate = #Predicate { $0.addedToQueueAt != nil && !$0.isPlayed }
+        case .downloads: predicate = #Predicate { $0.localFileName != nil && !$0.isPlayed }
         }
+        let descriptor = FetchDescriptor<Episode>(predicate: predicate,
+            sortBy: [SortDescriptor(\Episode.pubDate, order: .reverse)])
+        let episodes = ((try? context.fetch(descriptor)) ?? []).filter { !$0.isCompleted }
+        switch collection {
+        case .upNext: return episodes.sorted(by: Episode.queuePrecedes)
+        case .downloads: return episodes.filter { $0.verifiedLocalURL != nil }
+        }
+    }
+
+    func episodes(for podcast: Podcast) -> [Episode] {
+        guard let context else { return [] }
+        let id = podcast.persistentModelID
+        var descriptor = FetchDescriptor<Episode>(
+            predicate: #Predicate { $0.podcast?.persistentModelID == id },
+            sortBy: [SortDescriptor(\Episode.pubDate, order: .reverse)])
+        descriptor.fetchLimit = CPListTemplate.maximumItemCount
+        return (try? context.fetch(descriptor)) ?? []
     }
 
     func shows() -> [Podcast] {
@@ -86,7 +99,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
                 guard let self, !podcast.isDeleted else { return }
                 let list = CPListTemplate(title: podcast.title, sections: [])
                 self.showList = (podcast, list)
-                self.setEpisodes(podcast.episodes.sorted { $0.pubDate > $1.pubDate }, on: list, empty: "No episodes yet")
+                self.setEpisodes(library.episodes(for: podcast), on: list, empty: "No episodes yet")
                 self.controller?.pushTemplate(list, animated: true, completion: nil)
             }
             return item
@@ -94,7 +107,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         shows.updateSections([CPListSection(items: items.isEmpty ? [emptyItem("Follow shows on your iPhone")] : items)])
         addNowPlaying(to: shows)
         if let (podcast, list) = showList, !podcast.isDeleted {
-            setEpisodes(podcast.episodes.sorted { $0.pubDate > $1.pubDate }, on: list, empty: "No episodes yet")
+            setEpisodes(library.episodes(for: podcast), on: list, empty: "No episodes yet")
         }
     }
 

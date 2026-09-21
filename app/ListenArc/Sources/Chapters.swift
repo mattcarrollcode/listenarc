@@ -644,6 +644,41 @@ struct ChapterLedger: Codable, Equatable, Sendable {
     }
 }
 
+/// Planning and progress only need the cursor and provenance. Never construct
+/// candidate strings during a scheduler scan. Cache by episode and exact input
+/// bytes, so checkpoints/restore/rollback invalidate even at the same length.
+struct ChapterLedgerSummary: Decodable {
+    let origin: ChapterLedger.Origin
+    let generatorVersion: Int
+    let inputKey: String
+    let chunkCount: Int
+    let nextChunk: Int
+    var isFinished: Bool { nextChunk >= chunkCount }
+
+    private final class Entry {
+        let data: Data
+        let summary: ChapterLedgerSummary?
+        init(_ data: Data) {
+            self.data = data
+            summary = try? JSONDecoder().decode(ChapterLedgerSummary.self, from: data)
+        }
+    }
+    @MainActor private static let cache: NSCache<NSString, Entry> = {
+        let cache = NSCache<NSString, Entry>()
+        cache.countLimit = 200
+        cache.totalCostLimit = 16 * 1024 * 1024
+        return cache
+    }()
+    @MainActor static func read(_ data: Data?, episodeID: String) -> ChapterLedgerSummary? {
+        let key = episodeID as NSString
+        guard let data else { cache.removeObject(forKey: key); return nil }
+        if let entry = cache.object(forKey: key), entry.data == data { return entry.summary }
+        let entry = Entry(data)
+        cache.setObject(entry, forKey: key, cost: data.count)
+        return entry.summary
+    }
+}
+
 /// Durable result of the most recent attempt, stored as its raw value in
 /// `Episode.chapterOutcome`. Values written by the version-1 generator
 /// (`guardrail_refused`, `canceled`) decode as nil; the generator version in
@@ -664,6 +699,10 @@ extension Episode {
     }
 
     var chapterLedger: ChapterLedger? { ChapterLedger.decode(chapterLedgerJSON) }
+
+    @MainActor var chapterLedgerSummary: ChapterLedgerSummary? {
+        ChapterLedgerSummary.read(chapterLedgerJSON, episodeID: episodeID)
+    }
 
     /// Inline chapters win over a URL: they need no network.
     var publisherChapterInputKey: String? {

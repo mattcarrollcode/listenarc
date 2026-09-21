@@ -58,7 +58,7 @@ final class PlaybackPositionPersistence {
 
     private func write(_ episode: Episode, operation: String, now: Date, mutate: () -> Void) -> Bool {
         do {
-            if let modelContext { try Persistence.transaction(modelContext, operation: operation, mutate) }
+            if let modelContext { try Persistence.transaction(modelContext, operation: operation, playbackOnly: episode, mutate) }
             else { mutate() }
             lastWrite = now
             didCheckpoint?(episode)

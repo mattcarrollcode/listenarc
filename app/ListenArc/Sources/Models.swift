@@ -30,6 +30,7 @@ enum SegmentSource: Int, Codable, Sendable { case detector = 0, user, model = 2 
 enum UserOverride: Int, Codable, Sendable { case none = 0, notAnAd, adjusted }
 
 @Model final class Podcast {
+    #Index<Podcast>([\.stableID])
     @Attribute(.unique) var feedURL: String
     /// Stable across publisher feed-URL changes. Optional for lightweight
     /// migration; `LibraryMigration` backfills old stores before work starts.
@@ -90,6 +91,7 @@ enum UserOverride: Int, Codable, Sendable { case none = 0, notAnAd, adjusted }
 }
 
 @Model final class Episode {
+    #Index<Episode>([\.internalID], [\.pubDate], [\.addedToQueueAt], [\.processingRaw, \.pubDate])
     /// Publisher GUID retained verbatim for RSS interoperability. It is only
     /// unique within a podcast, not across the library.
     var guid: String

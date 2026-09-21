@@ -387,7 +387,8 @@ final class Pipeline {
                 if episode.hasCompatibleCompleteTranscript {
                     // Completion and exact-asset provenance are both required;
                     // eviction can leave a complete transcript of older bytes.
-                    segments = transcriptSegments(episode)
+                    segments = try await PreparationStageServices.decodeTranscript(episode.transcriptJSON ?? Data())
+                    try self.requireCurrentGeneration(generation, episodeID: guid)
                 } else {
                     let acquired = await self.transcriptionCapacity.acquire(guid) {
                         position in
@@ -648,9 +649,7 @@ final class Pipeline {
         guard !libraryTransferSuspended else { return }
         let diagnosticSpan = DiagnosticSpan.begin("Pipeline.redetect")
         defer { diagnosticSpan?.end() }
-        guard let data = episode.transcriptJSON,
-              let segments = try? JSONDecoder().decode([TranscriptSegment].self, from: data)
-        else { return }
+        guard let data = episode.transcriptJSON else { return }
         let episodeID = episode.episodeID
         guard !redetecting.contains(episodeID),
               !admission.isPending(episodeID),
@@ -687,6 +686,7 @@ final class Pipeline {
             }
             do {
                 try Task.checkCancellation()
+                let segments = try await PreparationStageServices.decodeTranscript(data)
                 try await withBackgroundStage("detect", episodeID: guid) { [self] in
                     try await self.detectAndPersist(
                         episode: episode, episodeID: guid, transcript: segments

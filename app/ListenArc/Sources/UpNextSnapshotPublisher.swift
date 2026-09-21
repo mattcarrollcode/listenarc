@@ -12,18 +12,19 @@ extension UpNextSnapshot {
             predicate: #Predicate { $0.addedToQueueAt != nil },
             sortBy: [SortDescriptor(\Episode.addedToQueueAt)])
         let queued = ((try? context.fetch(descriptor)) ?? []).sorted(by: Episode.queuePrecedes)
-        let ready = queued.filter { Pipeline.forecast(for: $0).isComplete }
+        let readiness = queued.map { Pipeline.forecast(for: $0).isComplete }
+        let adCounts = queued.map { $0.processing == .ready ? $0.activeAdCount : 0 }
         let snapshot = UpNextSnapshot(
-            items: queued.prefix(3).map { episode in
+            items: queued.prefix(3).enumerated().map { index, episode in
                 Item(title: episode.title,
                      show: episode.podcast?.title ?? "",
-                     ready: Pipeline.forecast(for: episode).isComplete,
-                     adCount: episode.processing == .ready ? episode.activeAdSegments.count : 0,
+                     ready: readiness[index],
+                     adCount: adCounts[index],
                      minutesLeft: Int(max(0, episode.duration - episode.playPosition) / 60))
             },
-            readyCount: ready.count,
+            readyCount: readiness.filter { $0 }.count,
             total: queued.count,
-            adsToSkip: ready.reduce(0) { $0 + $1.activeAdSegments.count },
+            adsToSkip: zip(readiness, adCounts).reduce(0) { $0 + ($1.0 ? $1.1 : 0) },
             updated: .now)
         if let existing = load(), existing.matches(snapshot) { return }
         guard let data = try? JSONEncoder().encode(snapshot) else { return }

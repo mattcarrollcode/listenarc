@@ -21,7 +21,7 @@ import LibraryTransferCore
     }
 
     static func stage(_ context: ModelContext, defaults: UserDefaults = .standard,
-                      seeding: [any PersistentModel] = []) throws -> Staged {
+                      seeding: [any PersistentModel] = [], playbackOnly: Episode? = nil) throws -> Staged {
         let staged = Staged()
         guard isSupported(context), !applyingRemote else { return staged }
         let pending = context.insertedModelsArray + context.changedModelsArray
@@ -60,7 +60,7 @@ import LibraryTransferCore
             var deferred = false
             var seen = Set<PersistentIdentifier>()
             for model in changed where !deletedIDs.contains(model.persistentModelID) && seen.insert(model.persistentModelID).inserted {
-                guard let projection = try projection(model) else { continue }
+                guard let projection = try projection(model, playbackOnly: playbackOnly) else { continue }
                 var canonical = try LibrarySyncStore.canonical(projection.entityKey, in: context)
                 let newToJournal = try Self.fields(canonical, in: context).isEmpty
                 if deferNewRecords, newToJournal,
@@ -278,7 +278,26 @@ import LibraryTransferCore
         }
     }
 
-    private static func projection(_ model: any PersistentModel) throws -> Projection? {
+    private static func projection(_ model: any PersistentModel, playbackOnly: Episode? = nil) throws -> Projection? {
+        // Only PlaybackPositionPersistence supplies this hint, after the
+        // transaction has saved unrelated edits. Reuse the durable prepared
+        // payload instead of remapping/base64-encoding it on every checkpoint.
+        // Unseeded episodes still take the complete path.
+        if let episode = model as? Episode, episode === playbackOnly,
+           let context = episode.modelContext,
+           let baseline = try LibrarySyncStore.projection("episode:\(episode.episodeID)", in: context) {
+            var values = baseline
+            var progress: [String: Any] = ["playPosition": episode.playPosition,
+                                           "isPlayed": episode.isPlayed,
+                                           "playedAt": NSNull()]
+            if let date = episode.playedAt {
+                progress["playedAt"] = try JSONSerialization.jsonObject(with: encode(date), options: .fragmentsAllowed)
+            }
+            progress["assetIdentity"] = episode.logicalAssetIdentity ?? episode.currentAssetIdentity
+            values["progress"] = .some(try JSONSerialization.data(withJSONObject: progress, options: [.sortedKeys]))
+            values["addedToQueueAt"] = .some(try episode.addedToQueueAt.map { try encode($0) })
+            return Projection(entityKey: "episode:\(episode.episodeID)", values: values, aliases: [])
+        }
         var aliases: [String] = []
         var object: [String: Any]
         var parent: String?
@@ -294,7 +313,7 @@ import LibraryTransferCore
                 if ad.assetIdentity == nil { ad.assetIdentity = value.logicalAssetIdentity ?? value.currentAssetIdentity }
             }
             for chapter in value.chapters where chapter.transferID == nil { chapter.transferID = UUID().uuidString }
-            object = try dictionary(PortableEpisode(value))
+            object = try dictionary(PortableEpisode(value, includingChildren: false))
             let deleted = Set(value.modelContext?.deletedModelsArray.map(\.persistentModelID) ?? [])
             var prepared: [String: Any] = [:]
             for key in preparedKeys { prepared[key] = object.removeValue(forKey: key) ?? NSNull() }
@@ -426,6 +445,16 @@ extension LibrarySyncJournal {
         private var identityIndex: [String: [String: [String: LibrarySyncField]]] = [:]
         private var indexedValues: [String: String] = [:]
         private let deleted: Set<PersistentIdentifier>
+        private var projections: [String: [String: Data?]] = [:]
+
+        func projection(_ key: String) throws -> [String: Data?]? {
+            if let values = projections[key] { return values }
+            guard let row = try find(key, request: FetchDescriptor<LibrarySyncProjection>(predicate: #Predicate { $0.key == key })) else { return nil }
+            let values = try JSONDecoder().decode([String: Data?].self, from: row.valuesJSON)
+            projections[key] = values
+            return values
+        }
+        func rememberProjection(_ values: [String: Data?], key: String) { projections[key] = values }
 
         init(context: ModelContext, pending: [any PersistentModel]) {
             self.context = context

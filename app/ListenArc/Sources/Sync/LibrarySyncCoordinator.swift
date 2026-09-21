@@ -60,6 +60,7 @@ struct LibrarySyncConflict: Identifiable {
     @ObservationIgnored private var timer: Task<Void, Never>?
     @ObservationIgnored private var debounce: Task<Void, Never>?
     @ObservationIgnored private var defaultsObserver: NSObjectProtocol?
+    @ObservationIgnored private var preferencesFingerprint: Data?
     @ObservationIgnored private let monitor = NWPathMonitor()
     @ObservationIgnored private var networkAvailable = false
     @ObservationIgnored private var unmetered = false
@@ -122,11 +123,16 @@ struct LibrarySyncConflict: Identifiable {
             // transport settings must not trigger a defaults/save feedback loop.
             let preferences = LibraryTransferStore.preferences(.standard)
             let data = try TransferFiles.encoder().encode(preferences)
-            guard try LibrarySyncStore.localData("preferences-fingerprint", in: context) != data else { return }
+            guard preferencesFingerprint != data else { return }
+            if try LibrarySyncStore.localData("preferences-fingerprint", in: context) == data {
+                preferencesFingerprint = data
+                return
+            }
             try Persistence.saveRequired(context, operation: "Checkpoint shared settings")
             try LibrarySyncStore.transaction(context, operation: "Remember shared settings") {
                 try LibrarySyncStore.setLocalData(data, key: "preferences-fingerprint", in: context)
             }
+            preferencesFingerprint = data
         } catch { report(error) }
     }
     func setMode(_ selected: LibrarySyncMode, acceptAccount: Bool = true) async {
@@ -317,7 +323,7 @@ struct LibrarySyncConflict: Identifiable {
         // Hashing is also needed in metadata mode to bind retained timings to
         // exact bytes. Only the transport's download toggle controls copying.
         let context = session.context
-        let episodes = try context.fetch(FetchDescriptor<Episode>())
+        let episodes = try context.fetch(FetchDescriptor<Episode>(predicate: #Predicate { $0.localFileName != nil }))
         for episode in episodes {
             try Task.checkCancellation()
             guard let source = episode.verifiedLocalURL, let name = episode.localFileName else { continue }
