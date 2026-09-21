@@ -13,8 +13,9 @@ import LibraryTransferCore
     var metadataReceived: (() async throws -> Void)?
     init(context: ModelContext, files: LibrarySyncFiles) { self.context = context; self.files = files }
 
-    func inventory(after cursor: String) throws -> [LibrarySyncInventory] {
-        try LibrarySyncStore.records(in: context, after: cursor).map { .init(key: $0.key, revision: $0.revision) }
+    func inventory(after cursor: String) async throws -> [LibrarySyncInventory] {
+        try await LibrarySyncJournal.bootstrap(context)
+        return try LibrarySyncStore.records(in: context, after: cursor).map { .init(key: $0.key, revision: $0.revision) }
     }
     func differs(_ item: LibrarySyncInventory) throws -> Bool {
         guard LibraryManifest.validDigest(item.key), LibraryManifest.validDigest(item.revision) else { throw TransferError.invalid("invalid sync inventory") }
@@ -28,6 +29,7 @@ import LibraryTransferCore
         let record = try JSONDecoder().decode(LibrarySyncRecord.self, from: await files.resolve(payload))
         guard record.key == key else { throw TransferError.invalid("sync record identity differs") }
         guard revision == nil || record.revision == revision else { throw TransferError.invalid("sync payload revision differs") }
+        try await LibrarySyncJournal.bootstrap(context)
         try LibrarySyncStore.receive([record], in: context)
         changed?(); return record
     }

@@ -110,18 +110,18 @@ enum FeedMergeError: LocalizedError {
 /// worker applies them when the episode is opened or prepared, so refreshing
 /// a large feed never fetches hundreds of chapter files.
 private func applyPublisherChapters(_ item: ParsedItem, to episode: Episode) {
-    episode.publisherChaptersURL = item.chaptersURL
-    episode.publisherChaptersJSON = item.inlineChapters.count >= 2
-        ? PublisherChapters.encode(item.inlineChapters) : nil
+    if episode.publisherChaptersURL != item.chaptersURL { episode.publisherChaptersURL = item.chaptersURL }
+    let chapters = item.inlineChapters.count >= 2 ? PublisherChapters.encode(item.inlineChapters) : nil
+    if episode.publisherChaptersJSON != chapters { episode.publisherChaptersJSON = chapters }
 }
 
 private func merge(_ item: ParsedItem, into episode: Episode) {
-    if !item.title.isEmpty { episode.title = item.title }
-    episode.subtitle = item.subtitle
-    episode.pubDate = item.pubDate
-    episode.enclosureLength = item.enclosureLength
+    if !item.title.isEmpty, episode.title != item.title { episode.title = item.title }
+    if episode.subtitle != item.subtitle { episode.subtitle = item.subtitle }
+    if episode.pubDate != item.pubDate { episode.pubDate = item.pubDate }
+    if episode.enclosureLength != item.enclosureLength { episode.enclosureLength = item.enclosureLength }
     applyPublisherChapters(item, to: episode)
-    if episode.assetDurationMeasured != true, item.duration > 0 {
+    if episode.assetDurationMeasured != true, item.duration > 0, episode.duration != item.duration {
         episode.duration = item.duration
     }
     guard episode.enclosureURL != item.enclosureURL else {

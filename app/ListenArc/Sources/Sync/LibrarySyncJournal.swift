@@ -8,6 +8,8 @@ import LibraryTransferCore
 @MainActor enum LibrarySyncJournal {
     static var applyingRemote = false
     static var didCommit: (() -> Void)?
+    static var lookup: SaveLookup?
+    private static var deferredGeneration: UInt64 = 0
     final class Staged {
         var portableChanges = false
         var undo: [() -> Void] = []
@@ -22,6 +24,11 @@ import LibraryTransferCore
                       seeding: [any PersistentModel] = []) throws -> Staged {
         let staged = Staged()
         guard isSupported(context), !applyingRemote else { return staged }
+        let pending = context.insertedModelsArray + context.changedModelsArray
+        let insertedIDs = Set(context.insertedModelsArray.map(\.persistentModelID))
+        let previousLookup = lookup
+        lookup = SaveLookup(context: context, pending: pending)
+        defer { lookup = previousLookup }
         do {
             let deviceKey = "librarySyncInstallationID"
             let author = defaults.string(forKey: deviceKey) ?? UUID().uuidString
@@ -37,7 +44,7 @@ import LibraryTransferCore
             }
             // Never scan the whole library in a playback checkpoint. Legacy
             // rows are seeded separately in small batches that yield to UI.
-            var changed = context.insertedModelsArray + context.changedModelsArray + seeding
+            var changed = pending + seeding
             // Artifact child changes must capture one coherent prepared result.
             for model in changed + context.deletedModelsArray {
                 if let ad = model as? AdSegment, let parent = ad.episode { changed.append(parent) }
@@ -46,15 +53,26 @@ import LibraryTransferCore
             changed.sort { order($0) < order($1) }
             let deleted = context.deletedModelsArray
             let deletedIDs = Set(deleted.map(\.persistentModelID))
+            // First-time feed imports can contain thousands of episodes. Their
+            // library rows are already durable; seed new wire records in the
+            // yielding bootstrap, rather than expanding the whole feed here.
+            let deferNewRecords = seeding.isEmpty && changed.count > 16
+            var deferred = false
             var seen = Set<PersistentIdentifier>()
             for model in changed where !deletedIDs.contains(model.persistentModelID) && seen.insert(model.persistentModelID).inserted {
                 guard let projection = try projection(model) else { continue }
                 var canonical = try LibrarySyncStore.canonical(projection.entityKey, in: context)
+                let newToJournal = try Self.fields(canonical, in: context).isEmpty
+                if deferNewRecords, newToJournal,
+                   try LibrarySyncStore.projection(projection.entityKey, in: context) == nil {
+                    deferred = true
+                    continue
+                }
                 var identityChanged = false
-                if context.insertedModelsArray.contains(where: { $0.persistentModelID == model.persistentModelID }),
+                if insertedIDs.contains(model.persistentModelID) || newToJournal,
                    canonical == projection.entityKey,
                    let known = try LibrarySyncStore.existingIdentity(for: model, in: context), known != canonical {
-                    let link = LibrarySyncLink(key: canonical, canonical: known); context.insert(link)
+                    let link = LibrarySyncLink(key: canonical, canonical: known); context.insert(link); lookup?.remember(link, key: link.key)
                     staged.undo.append { context.delete(link) }; canonical = known
                     identityChanged = true
                 }
@@ -68,8 +86,8 @@ import LibraryTransferCore
                 for alias in projection.aliases {
                     let digest = TransferFiles.digest(Data(alias.utf8))
                     let key = TransferFiles.digest(Data("\(digest):\(projection.entityKey)".utf8))
-                    if try context.fetch(FetchDescriptor<LibrarySyncAlias>(predicate: #Predicate { $0.key == key })).isEmpty {
-                        let row = LibrarySyncAlias(key: key, alias: digest, entityKey: projection.entityKey); context.insert(row)
+                    if try Self.find(key, request: FetchDescriptor<LibrarySyncAlias>(predicate: #Predicate { $0.key == key }), in: context) == nil {
+                        let row = LibrarySyncAlias(key: key, alias: digest, entityKey: projection.entityKey); context.insert(row); lookup?.remember(row, key: row.key)
                         staged.undo.append { context.delete(row) }
                     }
                 }
@@ -77,6 +95,11 @@ import LibraryTransferCore
             for model in deleted {
                 guard let entityKey = entityKey(model) else { continue }
                 try update(LibrarySyncStore.canonical(entityKey, in: context), values: ["membership": nil], in: context, replica: replica, staged: staged)
+            }
+            if deferred {
+                replica.bootstrapped = false
+                staged.portableChanges = true
+                deferredGeneration &+= 1
             }
             // Preferences are allowlisted; local hardware choices and retry
             // gates never become shared state.
@@ -98,11 +121,21 @@ import LibraryTransferCore
     }
 
     static func bootstrap(_ context: ModelContext) async throws {
+        repeat {
+            let generation = deferredGeneration
+            try await bootstrapPass(context)
+            if generation == deferredGeneration { return }
+            try await Task.sleep(for: .milliseconds(1))
+        } while true
+    }
+
+    private static func bootstrapPass(_ context: ModelContext) async throws {
         guard isSupported(context) else { return }
         try Persistence.saveRequired(context, operation: "Initialize shared library journal")
         guard let author = UserDefaults.standard.string(forKey: "librarySyncInstallationID"),
               let replica = try context.fetch(FetchDescriptor<LibrarySyncReplica>(predicate: #Predicate { $0.key == author })).first,
               try !replica.bootstrapped || LibrarySyncStore.localData("journal-v3", in: context) == nil else { return }
+        let generation = deferredGeneration
         // Assign optional child IDs in bounded batches before keyset paging.
         try await assignIDs(context, descriptor: FetchDescriptor<Podcast>(predicate: #Predicate { $0.stableID == nil }), key: \.stableID)
         try await assignIDs(context, descriptor: FetchDescriptor<Episode>(predicate: #Predicate { $0.internalID == nil }), key: \.internalID)
@@ -125,7 +158,7 @@ import LibraryTransferCore
             FetchDescriptor<Annotation>(predicate: #Predicate { ($0.transferID ?? "") > cursor }, sortBy: [SortDescriptor(\.transferID, comparator: .lexical)])
         }
         try Persistence.transaction(context, operation: "Finish shared library baseline") {
-            replica.bootstrapped = true
+            replica.bootstrapped = generation == deferredGeneration
             try LibrarySyncStore.setLocalData(Data([1]), key: "journal-v3", in: context)
         }
     }
@@ -140,7 +173,7 @@ import LibraryTransferCore
             try Persistence.transaction(context, operation: "Assign artifact identities") {
                 for row in rows { row[keyPath: key] = UUID().uuidString }
             }
-            await Task.yield()
+            try await Task.sleep(for: .milliseconds(1))
         }
     }
 
@@ -154,7 +187,7 @@ import LibraryTransferCore
             guard let last = rows.last?[keyPath: key], last > cursor else { return }
             try Persistence.saveRequired(context, operation: "Seed shared library state", journalModels: rows)
             cursor = last
-            await Task.yield()
+            try await Task.sleep(for: .milliseconds(1))
         }
     }
 
@@ -170,7 +203,7 @@ import LibraryTransferCore
     static func update(_ entityKey: String, values: [String: Data?], complete: Bool = false, in context: ModelContext,
                        replica: LibrarySyncReplica, staged: Staged, projectionKey: String? = nil, forceIdentity: Bool = false,
                        initialDefaults: Set<String> = []) throws {
-        let rows = try context.fetch(FetchDescriptor<LibrarySyncField>(predicate: #Predicate { $0.entityKey == entityKey }))
+        let rows = try Self.fields(entityKey, in: context)
         var existing = Dictionary(uniqueKeysWithValues: rows.map { ($0.field, $0) })
         var proposed = values
         let baseline = try projectionKey.flatMap { try LibrarySyncStore.projection($0, in: context) }
@@ -213,13 +246,14 @@ import LibraryTransferCore
                 let row = LibrarySyncField(key: key, entityKey: entityKey, field: field, registerJSON: data)
                 context.insert(row); existing[field] = row; staged.undo.append { context.delete(row) }
             }
-            if let pending = try context.fetch(FetchDescriptor<LibrarySyncOutbox>(predicate: #Predicate { $0.key == key })).first {
+            if let row = existing[field] { try lookup?.rememberField(row) }
+            if let pending = try Self.find(key, request: FetchDescriptor<LibrarySyncOutbox>(predicate: #Predicate { $0.key == key }), in: context) {
                 let oldRevision = pending.revision, date = pending.changedAt
                 staged.undo.append { pending.revision = oldRevision; pending.changedAt = date }
                 pending.revision = revision.id; pending.changedAt = .now
             } else {
                 let pending = LibrarySyncOutbox(key: key, revision: revision.id)
-                context.insert(pending); staged.undo.append { context.delete(pending) }
+                context.insert(pending); lookup?.remember(pending, key: pending.key); staged.undo.append { context.delete(pending) }
             }
         }
         if let projectionKey {
@@ -374,4 +408,102 @@ import LibraryTransferCore
         try JSONSerialization.jsonObject(with: encode(value)) as? [String: Any] ?? [:]
     }
     private static func encode(_ value: some Encodable) throws -> Data { try TransferFiles.encoder().encode(value) }
+}
+
+extension LibrarySyncJournal {
+    /// SwiftData merges the entire pending object graph into every fetch by
+    /// default. Expanding a feed into thousands of field/outbox rows while
+    /// issuing per-field fetches made an ordinary save quadratic and blocked
+    /// the main thread until the iOS watchdog killed the app. This save-scoped
+    /// index overlays pending rows on persisted-only lookups instead.
+    final class SaveLookup {
+        let context: ModelContext
+        private var rows: [ObjectIdentifier: [String: any PersistentModel]] = [:]
+        private var missing: [ObjectIdentifier: Set<String>] = [:]
+        private var pendingFields: [String: [String: LibrarySyncField]] = [:]
+        private var entityFields: [String: [LibrarySyncField]] = [:]
+        private var identityIndex: [String: [String: [String: LibrarySyncField]]] = [:]
+        private var indexedValues: [String: String] = [:]
+        private let deleted: Set<PersistentIdentifier>
+
+        init(context: ModelContext, pending: [any PersistentModel]) {
+            self.context = context
+            deleted = Set(context.deletedModelsArray.map(\.persistentModelID))
+            for model in pending where !deleted.contains(model.persistentModelID) {
+                switch model {
+                case let row as LibrarySyncField:
+                    remember(row, key: row.key)
+                    pendingFields[row.entityKey, default: [:]][row.key] = row
+                case let row as LibrarySyncOutbox: remember(row, key: row.key)
+                case let row as LibrarySyncProjection: remember(row, key: row.key)
+                case let row as LibrarySyncAlias: remember(row, key: row.key)
+                case let row as LibrarySyncLink: remember(row, key: row.key)
+                default: break
+                }
+            }
+        }
+        func remember<Model: PersistentModel>(_ row: Model, key: String) {
+            let type = ObjectIdentifier(Model.self)
+            rows[type, default: [:]][key] = row
+            missing[type]?.remove(key)
+        }
+        func find<Model: PersistentModel>(_ key: String, request: FetchDescriptor<Model>) throws -> Model? {
+            let type = ObjectIdentifier(Model.self)
+            if let row = rows[type]?[key] as? Model { return row }
+            if missing[type]?.contains(key) == true { return nil }
+            var request = request; request.includePendingChanges = false
+            let row = try context.fetch(request).first { !deleted.contains($0.persistentModelID) }
+            if let row { remember(row, key: key) }
+            else { missing[type, default: []].insert(key) }
+            return row
+        }
+        func fields(_ entity: String) throws -> [LibrarySyncField] {
+            if let rows = entityFields[entity] { return rows }
+            var request = FetchDescriptor<LibrarySyncField>(predicate: #Predicate { $0.entityKey == entity })
+            request.includePendingChanges = false
+            var result = Dictionary(try context.fetch(request).filter { !deleted.contains($0.persistentModelID) }.map { ($0.key, $0) }, uniquingKeysWith: { first, _ in first })
+            result.merge(pendingFields[entity] ?? [:], uniquingKeysWith: { _, pending in pending })
+            let values = Array(result.values)
+            entityFields[entity] = values
+            for row in values { remember(row, key: row.key) }
+            return values
+        }
+        func rememberField(_ row: LibrarySyncField) throws {
+            remember(row, key: row.key)
+            pendingFields[row.entityKey, default: [:]][row.key] = row
+            if entityFields[row.entityKey] != nil,
+               entityFields[row.entityKey]?.contains(where: { $0.key == row.key }) == false {
+                entityFields[row.entityKey]?.append(row)
+            }
+            if identityIndex[row.field] != nil { try indexIdentity(row) }
+        }
+        private func indexIdentity(_ row: LibrarySyncField) throws {
+            if let old = indexedValues.removeValue(forKey: row.key) { identityIndex[row.field]?[old]?.removeValue(forKey: row.key) }
+            let register = try JSONDecoder().decode(ReplicaRegister.self, from: row.registerJSON)
+            guard let data = register.selected?.value,
+                  let value = try? JSONDecoder().decode(String.self, from: data) else { return }
+            identityIndex[row.field, default: [:]][value, default: [:]][row.key] = row
+            indexedValues[row.key] = value
+        }
+        func identityRows(field: String, value: String) throws -> [LibrarySyncField] {
+            if identityIndex[field] == nil {
+                identityIndex[field] = [:]
+                var request = FetchDescriptor<LibrarySyncField>(predicate: #Predicate { $0.field == field })
+                request.includePendingChanges = false
+                var candidates = Dictionary(try context.fetch(request).filter { !deleted.contains($0.persistentModelID) }.map { ($0.key, $0) }, uniquingKeysWith: { first, _ in first })
+                for rows in pendingFields.values { for row in rows.values where row.field == field { candidates[row.key] = row } }
+                for row in candidates.values { try indexIdentity(row) }
+            }
+            return Array(identityIndex[field]?[value]?.values ?? Dictionary<String, LibrarySyncField>().values)
+        }
+    }
+
+    static func find<Model: PersistentModel>(_ key: String, request: FetchDescriptor<Model>, in context: ModelContext) throws -> Model? {
+        if let lookup, lookup.context === context { return try lookup.find(key, request: request) }
+        return try context.fetch(request).first
+    }
+    static func fields(_ entity: String, in context: ModelContext) throws -> [LibrarySyncField] {
+        if let lookup, lookup.context === context { return try lookup.fields(entity) }
+        return try context.fetch(FetchDescriptor<LibrarySyncField>(predicate: #Predicate { $0.entityKey == entity }))
+    }
 }

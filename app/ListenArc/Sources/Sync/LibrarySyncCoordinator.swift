@@ -209,6 +209,7 @@ struct LibrarySyncConflict: Identifiable {
                 status = "Preparing library changes"
                 player?.persistPositionNow()
                 try Persistence.saveRequired(context, operation: "Checkpoint before sync")
+                try await LibrarySyncJournal.bootstrap(context)
                 try await prepareAudio(session)
                 try Task.checkCancellation()
                 var transferFailure: Error?

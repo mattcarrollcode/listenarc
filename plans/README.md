@@ -1,5 +1,6 @@
 # Plans
 
+- [Feed refresh watchdog fix](WATCHDOG-CRASH-FIX.md) — diagnosis of the TestFlight crashes, bounded journal creation, large-feed responsiveness, and regression evidence.
 - [Live sync implementation](LIVE-SYNC-IMPLEMENTATION.md) — shared merge/application, resumable downloads, CloudKit, native paired-device sync, controls, verification, and remaining service/device qualification.
 - [Repository review implementation](REPOSITORY-REVIEW-IMPLEMENTATION.md) — the preceding storage recovery, retained artifacts, transactional journal, Watch reconciliation, and verification work.
 

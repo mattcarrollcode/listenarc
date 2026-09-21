@@ -7,7 +7,7 @@ import LibraryTransferCore
         var value = key, seen = Set<String>()
         while seen.insert(value).inserted {
             let requested = value
-            guard let link = try context.fetch(FetchDescriptor<LibrarySyncLink>(predicate: #Predicate { $0.key == requested })).first,
+            guard let link = try LibrarySyncJournal.find(requested, request: FetchDescriptor<LibrarySyncLink>(predicate: #Predicate { $0.key == requested }), in: context),
                   link.canonical != value else { return value }
             value = link.canonical
         }
@@ -21,24 +21,24 @@ import LibraryTransferCore
 
     static func register(entity: String, field: String, in context: ModelContext) throws -> ReplicaRegister? {
         let key = LibrarySyncRecord.key(entity: try canonical(entity, in: context), field: field)
-        return try context.fetch(FetchDescriptor<LibrarySyncField>(predicate: #Predicate { $0.key == key })).first.map {
+        return try LibrarySyncJournal.find(key, request: FetchDescriptor<LibrarySyncField>(predicate: #Predicate { $0.key == key }), in: context).map {
             try JSONDecoder().decode(ReplicaRegister.self, from: $0.registerJSON)
         }
     }
 
     static func projection(_ key: String, in context: ModelContext) throws -> [String: Data?]? {
-        try context.fetch(FetchDescriptor<LibrarySyncProjection>(predicate: #Predicate { $0.key == key })).first.map {
+        try LibrarySyncJournal.find(key, request: FetchDescriptor<LibrarySyncProjection>(predicate: #Predicate { $0.key == key }), in: context).map {
             try JSONDecoder().decode([String: Data?].self, from: $0.valuesJSON)
         }
     }
 
     static func setProjection(_ values: [String: Data?], key: String, in context: ModelContext, staged: LibrarySyncJournal.Staged? = nil) throws {
         let data = try TransferFiles.encoder().encode(values)
-        if let row = try context.fetch(FetchDescriptor<LibrarySyncProjection>(predicate: #Predicate { $0.key == key })).first {
+        if let row = try LibrarySyncJournal.find(key, request: FetchDescriptor<LibrarySyncProjection>(predicate: #Predicate { $0.key == key }), in: context) {
             if row.valuesJSON == data { return }
             let before = row.valuesJSON; staged?.undo.append { row.valuesJSON = before }; row.valuesJSON = data
         } else {
-            let row = LibrarySyncProjection(key: key, valuesJSON: data); context.insert(row)
+            let row = LibrarySyncProjection(key: key, valuesJSON: data); context.insert(row); LibrarySyncJournal.lookup?.remember(row, key: row.key)
             staged?.undo.append { context.delete(row) }
         }
     }
@@ -64,7 +64,7 @@ import LibraryTransferCore
     }
 
     static func record(_ key: String, in context: ModelContext) throws -> LibrarySyncRecord? {
-        guard let row = try context.fetch(FetchDescriptor<LibrarySyncField>(predicate: #Predicate { $0.key == key })).first else { return nil }
+        guard let row = try LibrarySyncJournal.find(key, request: FetchDescriptor<LibrarySyncField>(predicate: #Predicate { $0.key == key }), in: context) else { return nil }
         return LibrarySyncRecord(entity: row.entityKey, field: row.field, identities: try identities(row.entityKey, in: context),
                                  register: try JSONDecoder().decode(ReplicaRegister.self, from: row.registerJSON))
     }
@@ -81,7 +81,7 @@ import LibraryTransferCore
     static func values(_ entity: String, in context: ModelContext) throws -> [String: Data?] {
         let canonical = try canonical(entity, in: context)
         var result: [String: Data?] = [:]
-        for row in try context.fetch(FetchDescriptor<LibrarySyncField>(predicate: #Predicate { $0.entityKey == canonical })) {
+        for row in try LibrarySyncJournal.fields(canonical, in: context) {
             let register = try JSONDecoder().decode(ReplicaRegister.self, from: row.registerJSON)
             result[row.field] = .some(register.selected?.value)
         }
@@ -98,7 +98,7 @@ import LibraryTransferCore
                 var entity = try canonical(record.entity, in: context)
                 for identity in record.identities { entity = try unify(entity, identity, in: context) }
                 let key = LibrarySyncRecord.key(entity: entity, field: record.field)
-                let row = try context.fetch(FetchDescriptor<LibrarySyncField>(predicate: #Predicate { $0.key == key })).first
+                let row = try LibrarySyncJournal.find(key, request: FetchDescriptor<LibrarySyncField>(predicate: #Predicate { $0.key == key }), in: context)
                 var register = try row.map { try JSONDecoder().decode(ReplicaRegister.self, from: $0.registerJSON) } ?? ReplicaRegister()
                 let before = register
                 try register.merge(record.register)
@@ -134,7 +134,7 @@ import LibraryTransferCore
     static func put(_ register: ReplicaRegister, entity: String, field: String, in context: ModelContext) throws {
         let key = LibrarySyncRecord.key(entity: entity, field: field)
         let data = try TransferFiles.encoder().encode(register)
-        if let row = try context.fetch(FetchDescriptor<LibrarySyncField>(predicate: #Predicate { $0.key == key })).first { row.registerJSON = data }
+        if let row = try LibrarySyncJournal.find(key, request: FetchDescriptor<LibrarySyncField>(predicate: #Predicate { $0.key == key }), in: context) { row.registerJSON = data }
         else { context.insert(LibrarySyncField(key: key, entityKey: entity, field: field, registerJSON: data)) }
         try setLocalData(Set(register.heads.map(\.value)).count > 1 ? Data([1]) : nil, key: "conflict:\(key)", in: context)
         let revision = TransferFiles.digest(data)
@@ -201,7 +201,9 @@ import LibraryTransferCore
         if let podcast = model as? Podcast { field = "feedURL"; value = podcast.feedURL }
         else if let episode = model as? Episode { field = "guid"; value = episode.guid }
         else { return nil }
-        let rows = try context.fetch(FetchDescriptor<LibrarySyncField>(predicate: #Predicate { $0.field == field }))
+        let rows: [LibrarySyncField]
+        if let lookup = LibrarySyncJournal.lookup { rows = try lookup.identityRows(field: field, value: value) }
+        else { rows = try context.fetch(FetchDescriptor<LibrarySyncField>(predicate: #Predicate { $0.field == field })) }
         var matches = Set<String>()
         for row in rows {
             guard let selected = try JSONDecoder().decode(ReplicaRegister.self, from: row.registerJSON).selected?.value,

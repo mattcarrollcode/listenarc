@@ -139,6 +139,89 @@ import LibraryTransferCore
         XCTAssertNotNil(episode.preparationRequestedAt)
     }
 
+    func testLargeFeedSaveDoesNotRescanGrowingPendingSyncGraph() async throws {
+        let schema = LibrarySchema.current
+        let container = try ModelContainer(for: schema,
+            configurations: ModelConfiguration(schema: schema, isStoredInMemoryOnly: true, cloudKitDatabase: .none))
+        let context = container.mainContext; context.autosaveEnabled = false
+        var feed = ParsedFeed(title: "Large feed")
+        feed.items = (0..<1000).map { index in
+            ParsedItem(guid: "large-\(index)", title: "Episode \(index)",
+                       duration: 100, enclosureURL: "https://example.com/\(index).mp3")
+        }
+        let start = Date.now
+        let podcast = try addPodcast(feed: "https://example.com/large", parsed: feed, context: context)
+        let elapsed = Date.now.timeIntervalSince(start)
+        print("Large feed first save: \(elapsed) seconds")
+        XCTAssertLessThan(elapsed, 5, "Feed saves must stay well below the phone's 10-second watchdog allowance")
+        XCTAssertEqual(podcast.episodes.count, 1000)
+        XCTAssertEqual(try context.fetchCount(FetchDescriptor<Episode>()), 1000)
+        // Deferred wire records are regenerated from the durable library in
+        // bounded batches, including when a save is followed by a relaunch.
+        @MainActor final class Heartbeat {
+            var finished = false
+            var longestPause: TimeInterval = 0
+        }
+        let probe = Heartbeat()
+        let heartbeat = Task { @MainActor in
+            var last = Date.now
+            while !probe.finished {
+                try await Task.sleep(for: .milliseconds(10))
+                let now = Date.now
+                probe.longestPause = max(probe.longestPause, now.timeIntervalSince(last))
+                last = now
+            }
+        }
+        await Task.yield()
+        try await LibrarySyncJournal.bootstrap(context)
+        probe.finished = true
+        try await heartbeat.value
+        print("Longest main-actor pause during bootstrap: \(probe.longestPause) seconds")
+        XCTAssertLessThan(probe.longestPause, 2, "Journal seeding must yield so scene transitions and input can run")
+        let guid = "guid"
+        XCTAssertEqual(try context.fetchCount(FetchDescriptor<LibrarySyncField>(predicate: #Predicate { $0.field == guid })), 1000)
+        let revisions = try context.fetch(FetchDescriptor<LibrarySyncOutbox>()).map(\.revision).sorted()
+        let refreshStart = Date.now
+        _ = try addPodcast(feed: podcast.feedURL, parsed: feed, context: context)
+        let refreshElapsed = Date.now.timeIntervalSince(refreshStart)
+        print("Large feed unchanged refresh: \(refreshElapsed) seconds")
+        XCTAssertLessThan(refreshElapsed, 5)
+        XCTAssertEqual(try context.fetch(FetchDescriptor<LibrarySyncOutbox>()).map(\.revision).sorted(), revisions)
+        let first = try XCTUnwrap(podcast.episodes.first)
+        first.playPosition = 42
+        try Persistence.saveRequired(context, operation: "Playback after large feed")
+        let progress = try XCTUnwrap(LibrarySyncStore.register(entity: "episode:\(first.episodeID)", field: "progress", in: context)?.selected?.value)
+        let decoded = try XCTUnwrap(JSONSerialization.jsonObject(with: progress) as? [String: Any])
+        XCTAssertEqual(decoded["playPosition"] as? Double, 42)
+    }
+
+    func testDeferredJournalSurvivesReopeningAndDoesNotResurrectDeletedEpisode() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let schema = LibrarySchema.current
+        let url = root.appendingPathComponent("Library.store")
+        var deletedKey = ""
+        do {
+            let container = try ModelContainer(for: schema, configurations: ModelConfiguration(schema: schema, url: url, cloudKitDatabase: .none))
+            let context = container.mainContext; context.autosaveEnabled = false
+            var feed = ParsedFeed(title: "Deferred feed")
+            feed.items = (0..<40).map { ParsedItem(guid: "deferred-\($0)", title: "Episode", enclosureURL: "https://example.com/\($0).mp3") }
+            let podcast = try addPodcast(feed: "https://example.com/deferred", parsed: feed, context: context)
+            let episode = try XCTUnwrap(podcast.episodes.first)
+            deletedKey = "episode:\(episode.episodeID)"
+            context.delete(episode)
+            try Persistence.saveRequired(context, operation: "Delete before journal seed")
+        }
+        let reopened = try ModelContainer(for: schema, configurations: ModelConfiguration(schema: schema, url: url, cloudKitDatabase: .none))
+        reopened.mainContext.autosaveEnabled = false
+        try await LibrarySyncJournal.bootstrap(reopened.mainContext)
+        let guid = "guid"
+        XCTAssertEqual(try reopened.mainContext.fetchCount(FetchDescriptor<Episode>()), 39)
+        XCTAssertEqual(try reopened.mainContext.fetchCount(FetchDescriptor<LibrarySyncField>(predicate: #Predicate { $0.field == guid })), 39)
+        XCTAssertNil(try LibrarySyncStore.register(entity: deletedKey, field: "membership", in: reopened.mainContext)?.selected?.value)
+    }
+
     func testFailedFeedCommitPreservesEpisodesAndValidatorsTogether() throws {
         let (container, episode) = try library()
         let context = container.mainContext

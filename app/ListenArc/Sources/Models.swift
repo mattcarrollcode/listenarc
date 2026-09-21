@@ -268,8 +268,8 @@ enum UserOverride: Int, Codable, Sendable { case none = 0, notAnAd, adjusted }
     func ensureIdentity(podcast: Podcast? = nil) -> String {
         if internalID?.isEmpty != false { internalID = UUID().uuidString }
         if let podcast = podcast ?? self.podcast {
-            publisherIdentity = Self.publisherKey(
-                podcastID: podcast.ensureStableID(), guid: guid)
+            let publisher = Self.publisherKey(podcastID: podcast.ensureStableID(), guid: guid)
+            if publisherIdentity != publisher { publisherIdentity = publisher }
         }
         return internalID ?? guid
     }
