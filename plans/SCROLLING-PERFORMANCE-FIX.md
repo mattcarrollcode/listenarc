@@ -47,3 +47,9 @@ corpus and 319 simulator tests (two expected skips, zero failures). The final
 large-history measurement was 0.0285 seconds for 1,000 new progress reads,
 versus 0.0444 seconds for one full ledger decode. The local receipt and logs
 are at `/private/tmp/listenarc-scroll-premerge-final/receipt.json`.
+
+## Release
+
+Implementation commit `3fbcba4` is pushed to GitHub `main`. The release script
+successfully archived and uploaded **1.0 (101.936343219)**, source
+`ea9fd4b332fd`, to App Store Connect for the existing TestFlight group.
