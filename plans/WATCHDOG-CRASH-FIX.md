@@ -55,3 +55,10 @@ The local receipt is `/private/tmp/listenarc-watchdog-premerge/receipt.json`.
 
 CloudKit management credentials and two-device qualification remain separate
 outstanding work from the sync implementation report.
+
+## Release
+
+Fix commit `cca99a0` is pushed to GitHub `main`. The release script successfully
+archived and uploaded **1.0 (99.743709742)**, source `df247a2e5830`, to App Store
+Connect. Install this build through TestFlight when Apple makes it available;
+keep the existing installation and library intact.
