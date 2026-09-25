@@ -86,7 +86,19 @@ pilot replaces these scenarios with measured numbers before Stage A.
    torch 2.8.0/CUDA 12.8 and dependencies into `.venv-runpod` on the volume disk,
    restores and validates the corpus (793/99/100), downloads the pinned
    backbone, and runs `preflight` (A40 or allowed fallback, BF16, mount, space).
-5. `.venv-runpod/bin/python -m unittest discover -s tests` (the bundle test
+5. **Move the corpus to the local container disk.** The Pod's `/workspace` is
+   network storage (MooseFS over FUSE): large sequential files are fast
+   (~450 MB/s, fine for checkpoints), but re-hashing the corpus's 11,043 small
+   files took ~30 minutes there, and every run re-verifies the corpus at startup.
+   Restoring to the local disk takes ~1.5 minutes, and validation then ~75 s:
+   ```bash
+   source .venv-runpod/bin/activate
+   python -m text_ads.runpod restore --root /root/listenarc-data
+   mv data data.workspace-copy && ln -s /root/listenarc-data data
+   ```
+   The container disk is wiped when the container restarts, so after any restart
+   rerun the `restore` line (the `data` symlink stays; it just needs its target back).
+6. `.venv-runpod/bin/python -m unittest discover -s tests` (the bundle test
    skips itself without a git checkout; tokenizer tests use the downloaded backbone).
 
 ## 4. Pilot (~30 minutes, ~$0.25)
@@ -123,8 +135,12 @@ Operation:
 
 - Everything runs inside `tmux` under `flock`; an SSH disconnect doesn't stop it.
 - Check from the laptop with `ssh … 'bash …/train-runpod.sh status'`.
-- If a run crashes or the Pod restarts in place, reconnect and rerun the same
-  `campaign A|B` command: completed runs are reused and the interrupted run
+- The **direct SSH port changes when the container restarts** (the Pod's API or
+  Connect tab shows the new one; the `ssh.runpod.io` proxy address stays the same
+  but only supports interactive sessions). First observed restart: ~45 minutes
+  after deploy, cause not visible from inside the Pod.
+- If a run crashes or the Pod restarts in place, reconnect, restore the local
+  corpus (§3 step 5), and rerun the same `campaign A|B` command: completed runs are reused and the interrupted run
   resumes from its last checkpoint (at most ~2,048 windows lost).
 - **Copy each finished run to the laptop right away**, so a host failure costs
   at most the run in progress (~$3):
