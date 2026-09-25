@@ -34,6 +34,9 @@ def finalize(campaign_directory: Path) -> dict:
     config = json.loads((run / "config.json").read_text())
     if config.get("train_limit") is not None or config.get("selection_limit") is not None:
         raise ValueError("debug-limited training cannot be finalized")
+    if campaign.get("kind") == "modernbert-timing-campaign-v1" and config.get("architecture") != "timed":
+        # The text-only run is an ablation for comparison, never the candidate.
+        raise ValueError("timing campaign must finalize a timed baseline run")
     checkpoint = run / "best-model.safetensors"
     if not checkpoint.is_file():
         raise FileNotFoundError(checkpoint)

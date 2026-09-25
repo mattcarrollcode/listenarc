@@ -55,6 +55,48 @@ class PackageTests(unittest.TestCase):
                         destination=root / "candidate", policy=policy)
             self.assertFalse((root / "candidate").exists())
 
+    def test_timed_candidate_declares_time_features(self):
+        import torch
+        from unittest.mock import patch
+        from safetensors.torch import save_file
+        from text_ads import time_features
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            checkpoint = root / "best-model.safetensors"
+            save_file({"w": torch.zeros(1)}, str(checkpoint), metadata={"schema": "modernbert-time-v1"})
+            model = root / "model.mlpackage"
+            model.mkdir()
+            (model / "weights.bin").write_bytes(b"weights")
+            spec = {"schema": time_features.SCHEMA, "digest": time_features.DIGEST,
+                    "count": time_features.COUNT}
+            def write_export(**overrides):
+                (root / "export.json").write_text(json.dumps({"kind": "modernbert-coreml-export",
+                    "smoke_only": False, "checkpoint_sha256": sha256(checkpoint),
+                    "sequence_length": 2048, "max_absolute_error": 0, "mean_absolute_error": 0,
+                    "schema": "modernbert-time-v1", "time_features": spec,
+                    "files": {"weights.bin": sha256(model / "weights.bin")}, **overrides}))
+            (root / "calibration.json").write_text(json.dumps({"stage": "calibration",
+                "checkpoint_sha256": sha256(checkpoint),
+                "selected": {"config": {"temperature": 1.0}}, "duration_prior": {"count": 1}}))
+            (root / "config.json").write_text(json.dumps({"max_length": 2048, "overlap": 512}))
+            (root / "policy.json").write_text("{}")
+            backbone = root / "backbone"
+            backbone.mkdir()
+            (backbone / "tokenizer.json").write_text("{}")
+            arguments = dict(checkpoint=checkpoint, model_package=model,
+                             export_receipt=root / "export.json", calibration=root / "calibration.json",
+                             training_config=root / "config.json", policy=root / "policy.json")
+            with patch("text_ads.model.cached_backbone_path", return_value=backbone):
+                write_export(schema="modernbert-text-v1")
+                with self.assertRaisesRegex(ValueError, "architecture differs"):
+                    package(destination=root / "wrong", **arguments)
+                self.assertFalse((root / "wrong").exists())
+                write_export()
+                package(destination=root / "candidate", **arguments)
+            runtime = json.loads((root / "candidate/config.json").read_text())
+            self.assertEqual(runtime["schemaVersion"], 2)
+            self.assertEqual(runtime["timeFeatures"], spec)
+
 
 if __name__ == "__main__":
     unittest.main()

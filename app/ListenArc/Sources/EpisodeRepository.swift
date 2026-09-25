@@ -63,8 +63,10 @@ struct EpisodeRepository {
         let priorCheckpoint = episode.transcriptCompleteThrough
         let priorVersion = episode.transcriptTimebaseVersion
         let priorAsset = episode.transcriptCheckpointAsset
+        let priorAssetDuration = episode.transcriptAssetDuration
         episode.transcriptJSON = data
         episode.transcriptCompleteThrough = completeThrough
+        episode.transcriptAssetDuration = nil
         episode.transcriptTimebaseVersion = 2
         episode.transcriptCheckpointAsset = episode.currentAssetIdentity
         do {
@@ -77,6 +79,7 @@ struct EpisodeRepository {
             episode.transcriptCompleteThrough = priorCheckpoint
             episode.transcriptTimebaseVersion = priorVersion
             episode.transcriptCheckpointAsset = priorAsset
+            episode.transcriptAssetDuration = priorAssetDuration
             throw error
         }
     }
@@ -382,6 +385,7 @@ struct EpisodeRepository {
         episode.chapterRetryAfter = nil
         episode.transcriptJSON = nil
         episode.transcriptCompleteThrough = nil
+        episode.transcriptAssetDuration = nil
         episode.transcriptRevision = nil
         episode.analysisRevision = nil
         episode.analysisTranscriptRevision = nil

@@ -129,6 +129,23 @@ final class ModernBERTDensePredictionTests: XCTestCase {
         XCTAssertEqual(config.temperature, 2)
         XCTAssertEqual(config.decoder.maxGapSeconds, 3)
         XCTAssertThrowsError(try valid.resolved(sequenceLength: 1024))
+        XCTAssertFalse(config.timed)
+    }
+
+    func testRuntimeConfigurationTimingSchemaMustMatchThisBuild() throws {
+        func resolve(schema: Int, time: String?) throws -> Bool {
+            let fields = time.map { #","timeFeatures":"# + $0 } ?? ""
+            let json = #"{"schemaVersion":"# + "\(schema)" + #","pretrainedRevision":"8949b909ec900327062f0ebf497f51aef5e6f0c8","maxSequenceLength":2048,"overlapTokens":512,"calibrationTemperature":1,"calibrated":true,"decoder":{"mode":"semi_markov","threshold":0,"temperature":1,"boundary_weight":0.25,"duration_weight":0.15,"segment_penalty":2,"min_seconds":0.1,"max_seconds":300,"max_words":700,"max_gap_seconds":3}"# + fields + "}"
+            return try JSONDecoder().decode(ModernBERTRuntimeConfig.self, from: Data(json.utf8))
+                .resolved(sequenceLength: 2048).timed
+        }
+        let valid = #"{"schema":"listenarc-time-v1","digest":""# + ModernBERTTimeFeatures.digest + #"","count":5}"#
+        XCTAssertTrue(try resolve(schema: 2, time: valid))
+        XCTAssertThrowsError(try resolve(schema: 2, time: nil))
+        XCTAssertThrowsError(try resolve(schema: 1, time: valid))
+        XCTAssertThrowsError(try resolve(schema: 2, time: #"{"schema":"listenarc-time-v1","digest":"stale","count":5}"#))
+        XCTAssertThrowsError(try resolve(schema: 2, time: #"{"schema":"listenarc-time-v1","digest":""# +
+                                         ModernBERTTimeFeatures.digest + #"","count":6}"#))
     }
 
     func testParityReceiptBindsCandidateAndRejectsMissingHeads() throws {

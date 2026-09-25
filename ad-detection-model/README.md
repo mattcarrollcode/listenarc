@@ -8,11 +8,16 @@ checkpoint is an integration test, **not** a qualified or released ad model.
 
 The sole implementation specification is [the training plan](../plans/AD-DETECTION-MODERNBERT-TRAINING.md).
 
-For **Runpod A100**, follow the detailed [ready-to-run cloud handoff](../plans/AD-DETECTION-MODERNBERT-RUNPOD.md).
-It includes clone/setup commands, automatic restoration of tracked corpus archives,
-CUDA BF16 pilot and smoke, the full resumable campaign, and returning weights to
-the Mac. Linux setup deliberately excludes Core ML. No A100 run has been performed
-during local preparation; its pilot is required before the full paid run.
+The current cloud plan is the **timing-aware baseline on one Runpod A40 Pod**:
+[local preparation](../plans/AD-DETECTION-MODERNBERT-POD-1-LOCAL.md),
+[network volume](../plans/AD-DETECTION-MODERNBERT-POD-2-VOLUME.md),
+[Pod training](../plans/AD-DETECTION-MODERNBERT-POD-3-TRAIN.md) and
+[return](../plans/AD-DETECTION-MODERNBERT-POD-4-RETURN.md), with
+[your checklist](../plans/AD-DETECTION-MODERNBERT-POD-CHECKLIST.md). The timed
+model adds each word's position in the episode (`text_ads/time_features.py`) to
+the token embeddings; a one-run text-only model is kept as an ablation. The Pod
+receives a `git archive` bundle (`python -m text_ads.bundle create`), never a
+clone. Linux setup deliberately excludes Core ML.
 
 ## Validate
 
@@ -31,13 +36,18 @@ Run from this directory with the pinned Python 3.12 environment and the exact
 cached `answerdotai/ModernBERT-base` revision in `text_ads/__init__.py`:
 
 ```sh
-HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 .venv/bin/python -m text_ads.campaign runs/full-v1
-.venv/bin/python -m text_ads.finalize runs/full-v1
+HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 .venv/bin/python -m text_ads.campaign runs/timing-v1 --stage A
+HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 .venv/bin/python -m text_ads.campaign runs/timing-v1 --stage B
+.venv/bin/python -m text_ads.devreport runs/timing-v1
+.venv/bin/python -m text_ads.finalize runs/timing-v1
 ```
 
-The campaign predeclares two learning rates at seed 20260924, then repeats the
-selected rate at seeds 20260925 and 20260926. It resumes interrupted runs from
-identity-checked checkpoints. The finalizer requires a completed campaign;
+Stage A trains the timed baseline and the text ablation at seed 20260924, lr 1e-5,
+then writes `stage-a-gate.json` (baseline safety and ad-free edge check). Stage B
+runs only after a passed gate: timed at lr 2e-5, then the better rate at seeds
+20260925 and 20260926. Runs resume from identity-checked checkpoints and share
+one tokenized window cache. `devreport` summarizes development results (seed
+spread, timed vs text, timing absent, strata); it never reads human32. The finalizer requires a completed campaign;
 it exports the selected checkpoint as FP32 Core ML, freezes and grades all 32,
 and stages only an **unqualified** candidate. Grade reads the 32 manual
 annotations only after freezing all 32 predictions. A PyTorch grade is not the

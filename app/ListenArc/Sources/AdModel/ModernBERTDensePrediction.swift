@@ -11,6 +11,11 @@ struct ModernBERTDensePrediction: Codable, Sendable {
     let logits: ModernBERTLogits
     let adness: [Double]
     let intervals: [ModernBERTDetectedInterval]
+    /// Timed models only (omitted from encoded text-only receipts): the timing
+    /// schema, a hash of every window's time_features, and the asset duration used.
+    var timeFeatureSchema: String? = nil
+    var timeFeaturesSHA256: String? = nil
+    var episodeDuration: Double? = nil
 }
 
 /// App-side bridge for the dense ModernBERT contract. It preserves the
@@ -85,6 +90,12 @@ enum ModernBERTTranscriptBuilder {
 }
 
 struct ModernBERTRuntimeConfig: Decodable, Sendable {
+    /// Declares a timed model's third Core ML input (text_ads/time_features.py).
+    struct TimeFeatures: Decodable, Equatable, Sendable {
+        let schema: String
+        let digest: String
+        let count: Int
+    }
     let schemaVersion: Int?
     let pretrainedRevision: String?
     let maxSequenceLength: Int?
@@ -93,13 +104,22 @@ struct ModernBERTRuntimeConfig: Decodable, Sendable {
     let calibrated: Bool?
     let decoder: ModernBERTSemiMarkovConfig?
     let durationPrior: ModernBERTDurationPrior?
+    let timeFeatures: TimeFeatures?
     func resolved(sequenceLength: Int) throws ->
         (overlap: Int, temperature: Double, decoder: ModernBERTSemiMarkovConfig,
-         durationPrior: ModernBERTDurationPrior?) {
+         durationPrior: ModernBERTDurationPrior?, timed: Bool) {
+        // Schema 1 is text-only; schema 2 adds time_features and must declare
+        // exactly the timing contract this build implements.
+        let timed = schemaVersion == 2
+        let expected = TimeFeatures(schema: ModernBERTTimeFeatures.schema,
+                                    digest: ModernBERTTimeFeatures.digest,
+                                    count: ModernBERTTimeFeatures.count)
+        guard (schemaVersion == 1 && timeFeatures == nil) || (timed && timeFeatures == expected) else {
+            throw ModernBERTInferenceError.invalidConfiguration
+        }
         // Never guess an omitted stride or reuse the old segment span policy.
         // These values must be bound into the candidate configuration bytes.
-        guard schemaVersion == 1,
-              pretrainedRevision == "8949b909ec900327062f0ebf497f51aef5e6f0c8",
+        guard pretrainedRevision == "8949b909ec900327062f0ebf497f51aef5e6f0c8",
               let overlap = overlapTokens, let temperature = calibrationTemperature, let decoder,
               maxSequenceLength == sequenceLength,
               sequenceLength >= 3, overlap >= 0, overlap < sequenceLength - 2,
@@ -107,7 +127,7 @@ struct ModernBERTRuntimeConfig: Decodable, Sendable {
               decoder.temperature == temperature else { throw ModernBERTInferenceError.invalidConfiguration }
         try decoder.validate()
         try durationPrior?.validate()
-        return (overlap, temperature, decoder, durationPrior)
+        return (overlap, temperature, decoder, durationPrior, timed)
     }
 }
 

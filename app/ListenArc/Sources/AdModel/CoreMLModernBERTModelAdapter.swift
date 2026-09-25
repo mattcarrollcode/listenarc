@@ -5,10 +5,11 @@ import Foundation
 
 private final class ModernBERTFeatureProvider: NSObject, MLFeatureProvider, @unchecked Sendable {
     private let values: [String: MLFeatureValue]
-    init(ids: MLMultiArray, mask: MLMultiArray, positions: MLMultiArray?) {
+    init(ids: MLMultiArray, mask: MLMultiArray, positions: MLMultiArray?, time: MLMultiArray?) {
         var features = ["input_ids": MLFeatureValue(multiArray: ids),
                         "attention_mask": MLFeatureValue(multiArray: mask)]
         if let positions { features["position_ids"] = MLFeatureValue(multiArray: positions) }
+        if let time { features["time_features"] = MLFeatureValue(multiArray: time) }
         values = features
         super.init()
     }
@@ -34,6 +35,9 @@ actor CoreMLModernBERTModelAdapter: AdModelAdapter {
     private let tokenizer: ModernBERTTokenizer
     private let maxSequenceLength: Int
     private let requiresPositionIDs: Bool
+    /// Timed models (runtime config schema 2) take a float32 time_features
+    /// [1,T,5] input built from word starts and the transcribed asset duration.
+    private let timed: Bool
     private let overlap: Int
     private let temperature: Double
     private let decoder: ModernBERTSemiMarkovConfig
@@ -45,15 +49,27 @@ actor CoreMLModernBERTModelAdapter: AdModelAdapter {
         let url = artifact.modelURL.pathExtension == "mlpackage"
             ? try MLModel.compileModel(at: artifact.modelURL) : artifact.modelURL
         let loaded = try MLModel(contentsOf: url, configuration: configuration)
+        let config = try JSONDecoder().decode(ModernBERTRuntimeConfig.self, from: Data(contentsOf: artifact.configurationURL))
+        let resolved = try config.resolved(sequenceLength: artifact.manifest.maxSequenceLength)
         let inputNames = Set(loaded.modelDescription.inputDescriptionsByName.keys)
-        guard inputNames == Set(["input_ids", "attention_mask"]) ||
-              inputNames == Set(["input_ids", "attention_mask", "position_ids"]) else {
+        let textInputs: Set<String> = ["input_ids", "attention_mask"]
+        // The model's inputs and the runtime config must agree on timing both ways.
+        guard resolved.timed ? inputNames == textInputs.union(["time_features"])
+                             : (inputNames == textInputs || inputNames == textInputs.union(["position_ids"])) else {
             throw ModernBERTArtifactError.invalidManifest
         }
         for name in inputNames {
-            guard let constraint = loaded.modelDescription.inputDescriptionsByName[name]?.multiArrayConstraint,
-                  constraint.shape.map(\.intValue) == [1, artifact.manifest.maxSequenceLength],
-                  constraint.dataType == .int32 else { throw ModernBERTArtifactError.invalidManifest }
+            guard let constraint = loaded.modelDescription.inputDescriptionsByName[name]?.multiArrayConstraint else {
+                throw ModernBERTArtifactError.invalidManifest
+            }
+            let shape = constraint.shape.map(\.intValue)
+            if name == "time_features" {
+                guard shape == [1, artifact.manifest.maxSequenceLength, ModernBERTTimeFeatures.count],
+                      constraint.dataType == .float32 else { throw ModernBERTArtifactError.invalidManifest }
+            } else {
+                guard shape == [1, artifact.manifest.maxSequenceLength],
+                      constraint.dataType == .int32 else { throw ModernBERTArtifactError.invalidManifest }
+            }
         }
         guard Set(loaded.modelDescription.outputDescriptionsByName.keys) ==
             Set(["adness_logits", "start_logits", "end_logits"]) else {
@@ -68,11 +84,10 @@ actor CoreMLModernBERTModelAdapter: AdModelAdapter {
         }
         self.model = ModernBERTModelBox(loaded)
         self.requiresPositionIDs = inputNames.contains("position_ids")
+        self.timed = resolved.timed
         self.tokenizer = try ModernBERTTokenizer(url: artifact.tokenizerURL)
         self.maxSequenceLength = artifact.manifest.maxSequenceLength
         self.version = artifact.manifest.artifactID
-        let config = try JSONDecoder().decode(ModernBERTRuntimeConfig.self, from: Data(contentsOf: artifact.configurationURL))
-        let resolved = try config.resolved(sequenceLength: maxSequenceLength)
         self.temperature = resolved.temperature
         self.overlap = resolved.overlap
         self.decoder = resolved.decoder
@@ -95,11 +110,20 @@ actor CoreMLModernBERTModelAdapter: AdModelAdapter {
         let alignment = try ModernBERTDenseInference.align(tokens: tokens, words: words, textLength: text.unicodeScalars.count)
         let windows = try ModernBERTDenseInference.windows(tokenCount: tokens.count,
             size: maxSequenceLength - 2, overlap: overlap)
+        // `episodeDuration` must be the duration of the exact transcribed asset
+        // (or nil, which gives every word the absent timing state).
+        let vectors = timed ? ModernBERTTimeFeatures.vectors(words: words, duration: episodeDuration) : nil
+        var timeHash = SHA256()
         var outputs: [ModernBERTLogits] = []
         outputs.reserveCapacity(windows.count)
         for (index, window) in windows.enumerated() {
             try Task.checkCancellation()
-            outputs.append(try score(tokens: tokens, window: window))
+            let features = try vectors.map {
+                try ModernBERTTimeFeatures.windowFeatures(window: window, alignment: alignment,
+                    vectors: $0, sequenceLength: maxSequenceLength)
+            }
+            if let features { features.withUnsafeBytes { timeHash.update(bufferPointer: $0) } }
+            outputs.append(try score(tokens: tokens, window: window, timeFeatures: features))
             progress?(Double(index + 1) / Double(windows.count))
         }
         let logits = try ModernBERTTextWindowing.reconcile(windows: windows, outputs: outputs,
@@ -110,7 +134,10 @@ actor CoreMLModernBERTModelAdapter: AdModelAdapter {
         let intervals = try ModernBERTSemiMarkovDecoder.decode(words: words, logits: logits,
             config: decoder, prior: durationPrior)
         return ModernBERTDensePrediction(textSHA256: textHash, words: words, tokens: tokens, windows: windows,
-                                        logits: logits, adness: probabilities, intervals: intervals)
+                                        logits: logits, adness: probabilities, intervals: intervals,
+                                        timeFeatureSchema: timed ? ModernBERTTimeFeatures.schema : nil,
+                                        timeFeaturesSHA256: timed ? timeHash.finalize().map { String(format: "%02x", $0) }.joined() : nil,
+                                        episodeDuration: timed ? episodeDuration : nil)
     }
 
     func densePredictionIfAvailable(
@@ -147,7 +174,8 @@ actor CoreMLModernBERTModelAdapter: AdModelAdapter {
         try await lineProbabilities(for: transcript, episodeDuration: nil, progress: progress)
     }
 
-    private func score(tokens: [ModernBERTToken], window: ModernBERTWindow) throws -> ModernBERTLogits {
+    private func score(tokens: [ModernBERTToken], window: ModernBERTWindow,
+                       timeFeatures: [Float]?) throws -> ModernBERTLogits {
         let prepared = try ModernBERTTextWindowing.modelInput(
             tokens: tokens, window: window, sequenceLength: maxSequenceLength,
             clsID: tokenizer.clsID, sepID: tokenizer.sepID, padID: tokenizer.padID)
@@ -162,7 +190,17 @@ actor CoreMLModernBERTModelAdapter: AdModelAdapter {
             mask[coordinate] = NSNumber(value: prepared.mask[local])
             positions?[coordinate] = NSNumber(value: prepared.positions[local])
         }
-        let output = try model.predict(ModernBERTFeatureProvider(ids: ids, mask: mask, positions: positions))
+        var time: MLMultiArray?
+        if let timeFeatures {
+            let array = try MLMultiArray(shape: [1, maxSequenceLength, ModernBERTTimeFeatures.count]
+                .map(NSNumber.init(value:)), dataType: .float32)
+            guard timeFeatures.count == array.count else { throw ModernBERTInferenceError.invalidInput }
+            array.withUnsafeMutableBufferPointer(ofType: Float.self) { buffer, _ in
+                _ = buffer.update(fromContentsOf: timeFeatures)
+            }
+            time = array
+        }
+        let output = try model.predict(ModernBERTFeatureProvider(ids: ids, mask: mask, positions: positions, time: time))
         func values(_ name: String) throws -> [Double] {
             guard let array = output.featureValue(for: name)?.multiArrayValue else { throw ModernBERTInferenceError.invalidOutput }
             let shape = array.shape.map(\.intValue)

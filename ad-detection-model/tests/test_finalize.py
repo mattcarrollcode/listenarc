@@ -100,6 +100,22 @@ class FinalizeTests(unittest.TestCase):
                 finalize(campaign)
             self.assertFalse((campaign / "selected-model.mlpackage").exists())
 
+    def test_timing_campaign_refuses_text_ablation(self):
+        for architecture, rejected in (("text", True), ("timed", False)):
+            with self.subTest(architecture=architecture), tempfile.TemporaryDirectory() as directory:
+                campaign, run = self.make_campaign(directory, "winner")
+                (campaign / "campaign-result.json").write_text(json.dumps({
+                    "kind": "modernbert-timing-campaign-v1", "selected_run": "winner"}))
+                (run / "config.json").write_text(json.dumps({"max_length": 128,
+                                                             "architecture": architecture}))
+                with patch("text_ads.finalize._invoke", side_effect=RuntimeError("export reached")):
+                    if rejected:
+                        with self.assertRaisesRegex(ValueError, "timed baseline"):
+                            finalize(campaign)
+                    else:
+                        with self.assertRaisesRegex(RuntimeError, "export reached"):
+                            finalize(campaign)
+
     def test_refuses_selected_run_outside_campaign(self):
         with tempfile.TemporaryDirectory() as directory:
             campaign = Path(directory) / "campaign"

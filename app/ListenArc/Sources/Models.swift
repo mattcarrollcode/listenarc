@@ -136,6 +136,10 @@ enum UserOverride: Int, Codable, Sendable { case none = 0, notAnAd, adjusted }
     var transcriptCompleteThrough: Double?
     var transcriptTimebaseVersion: Int?
     var transcriptCheckpointAsset: String?
+    /// AVAudioFile duration of the exact audio the complete transcript was made
+    /// from. Unlike `duration` (also written by feeds, the player and sync),
+    /// only transcription writes it; timed ad models read it as an input.
+    var transcriptAssetDuration: Double?
     var chapterAttemptRevision: String?
     var chapterOutcome: String?
     var chapterRetryAfter: Date?
@@ -312,6 +316,14 @@ enum UserOverride: Int, Codable, Sendable { case none = 0, notAnAd, adjusted }
         guard transcriptJSON?.isEmpty == false, transcriptCompleteThrough == nil else { return false }
         guard let identity = transcriptCheckpointAsset ?? analysisAssetIdentity else { return false }
         return identity == currentAssetIdentity
+    }
+
+    /// Duration timed ad models may use: measured from the asset that produced
+    /// the current complete transcript, else nil (the model's "timing absent" state).
+    var transcriptTimingDuration: Double? {
+        guard hasCompatibleCompleteTranscript, let seconds = transcriptAssetDuration,
+              seconds.isFinite, seconds > 0 else { return nil }
+        return seconds
     }
 
     /// A durable played flag wins once it has been set. The position fallback

@@ -3,6 +3,8 @@
 from bisect import bisect_right
 from dataclasses import dataclass
 
+import numpy as np
+
 from .data import Episode
 
 
@@ -23,6 +25,7 @@ class Window:
     ad_labels: tuple[int, ...]
     ad_start_labels: tuple[int, ...]
     ad_end_labels: tuple[int, ...]
+    word_indices: tuple[int, ...] = ()
 
     def model_inputs(self) -> dict[str, list[int]]:
         return {"input_ids": list(self.input_ids), "attention_mask": list(self.attention_mask),
@@ -133,6 +136,7 @@ def make_windows(episode: Episode, tokenizer, *, max_length: int = 2048,
             raise ValueError("special token builder changed source-token order")
         special_mask = [1] * prefix + [0] * len(body) + [1] * suffix
         word_ids = []
+        word_indices = []
         first = []
         center = []
         ad_labels, starts, ends = [], [], []
@@ -140,6 +144,7 @@ def make_windows(episode: Episode, tokenizer, *, max_length: int = 2048,
         for is_special in special_mask:
             if is_special:
                 word_ids.append(None)
+                word_indices.append(-1)
                 first.append(False)
                 center.append(False)
                 ad_labels.append(IGNORE)
@@ -151,6 +156,7 @@ def make_windows(episode: Episode, tokenizer, *, max_length: int = 2048,
             is_first = index is not None and cursor == first_token[index]
             supervised = is_first and owner[index] == window_index
             word_ids.append(word.id if word else None)
+            word_indices.append(index if index is not None else -1)
             first.append(is_first)
             center.append(supervised)
             ad_labels.append(word.ad if supervised else IGNORE)
@@ -167,6 +173,7 @@ def make_windows(episode: Episode, tokenizer, *, max_length: int = 2048,
             input_ids += [tokenizer.pad_token_id] * amount
             mask += [0] * amount
             word_ids += [None] * amount
+            word_indices += [-1] * amount
             first += [False] * amount
             center += [False] * amount
             ad_labels += [IGNORE] * amount
@@ -174,7 +181,8 @@ def make_windows(episode: Episode, tokenizer, *, max_length: int = 2048,
             ends += [IGNORE] * amount
         output.append(Window(episode.episode_id, window_index, start, end,
                              tuple(input_ids), tuple(mask), tuple(word_ids), tuple(first),
-                             tuple(center), tuple(ad_labels), tuple(starts), tuple(ends)))
+                             tuple(center), tuple(ad_labels), tuple(starts), tuple(ends),
+                             tuple(word_indices)))
     supervised_ids = [word_id for window in output for word_id, supervised in
                       zip(window.global_word_ids, window.supervised_center) if supervised]
     if len(supervised_ids) != len(episode.words) or set(supervised_ids) != {w.id for w in episode.words}:
@@ -196,3 +204,61 @@ def overlap_weights(windows: list[Window]) -> dict[str, list[tuple[int, int, flo
         total = sum(weight for _, _, weight in choices)
         by_word[word_id] = [(window, token, weight / total) for window, token, weight in choices]
     return by_word
+
+
+@dataclass(frozen=True)
+class PackedWindows:
+    """Array form of one episode's padded windows, for batching and caching."""
+
+    episode_id: str
+    input_ids: np.ndarray      # [W, T] int32
+    attention_mask: np.ndarray  # [W, T] int8
+    word_index: np.ndarray     # [W, T] int32, -1 for special/pad/unaligned tokens
+    first_subword: np.ndarray  # [W, T] bool
+    supervised: np.ndarray     # [W, T] bool, first-subword owner (loss mask)
+    labels: np.ndarray         # [W, T, 3] int8 ad/start/end, IGNORE elsewhere
+
+    def __len__(self) -> int:
+        return int(self.input_ids.shape[0])
+
+    def arrays(self) -> dict[str, np.ndarray]:
+        return {"input_ids": self.input_ids, "attention_mask": self.attention_mask,
+                "word_index": self.word_index, "first_subword": self.first_subword,
+                "supervised": self.supervised, "labels": self.labels}
+
+
+def pack_windows(episode_id: str, windows: list[Window]) -> PackedWindows:
+    """Stack make_windows output (padded, index order) into arrays."""
+    if not windows or any(len(w.input_ids) != len(windows[0].input_ids) for w in windows):
+        raise ValueError("packing requires padded windows of equal length")
+    if [w.index for w in windows] != list(range(len(windows))):
+        raise ValueError("windows must be packed in index order")
+    return PackedWindows(
+        episode_id,
+        np.asarray([w.input_ids for w in windows], dtype=np.int32),
+        np.asarray([w.attention_mask for w in windows], dtype=np.int8),
+        np.asarray([w.word_indices for w in windows], dtype=np.int32),
+        np.asarray([w.first_subword for w in windows], dtype=bool),
+        np.asarray([w.supervised_center for w in windows], dtype=bool),
+        np.asarray([list(zip(w.ad_labels, w.ad_start_labels, w.ad_end_labels))
+                    for w in windows], dtype=np.int8))
+
+
+def fuse_word_logits(packed: PackedWindows, logits: np.ndarray, word_count: int) -> np.ndarray:
+    """``[W, T, 3]`` window logits -> ``[N, 3]`` word logits.
+
+    Same rule as ``overlap_weights``: each word's FIRST subword in every window,
+    weighted by its distance from that window's active edges.
+    """
+    sums = np.zeros((word_count, 3), dtype=np.float64)
+    weights = np.zeros(word_count, dtype=np.float64)
+    for window in range(len(packed)):
+        active = int(packed.attention_mask[window].sum())
+        positions = np.flatnonzero(packed.first_subword[window])
+        words = packed.word_index[window, positions]
+        depth = np.maximum(1, np.minimum(positions + 1, active - positions)).astype(np.float64)
+        np.add.at(weights, words, depth)
+        np.add.at(sums, words, logits[window, positions].astype(np.float64) * depth[:, None])
+    if (weights <= 0).any():
+        raise ValueError("word without a first-subword prediction")
+    return sums / weights[:, None]

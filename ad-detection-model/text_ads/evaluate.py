@@ -404,6 +404,9 @@ def verify_shipping_evidence(receipt, rows, predictions):
                 or swift.get("model_sha256") != shipping["model_sha256"]
                 or swift.get("tokenizer_sha256") != receipt["inputs"]["tokenizer"]["sha256"]):
             raise ValueError("Swift episode/model/transcript identity mismatch")
+        if "duration_seconds" in swift and swift["duration_seconds"] != row["duration_seconds"]:
+            # Timed models read this duration; it must be the manifest's asset duration.
+            raise ValueError("Swift episode used a different episode duration")
         episode_identity = (swift.get("configuration_sha256"),)
         if not all(isinstance(value, str) and value for value in episode_identity):
             raise ValueError("incomplete Swift artifact identity")

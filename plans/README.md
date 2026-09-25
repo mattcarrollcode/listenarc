@@ -13,14 +13,22 @@ port, private corpus transfer, interruption recovery and return to the Mac for
 Core ML export and the same human32 benchmark. It does not change the model or
 data requirements of the active training plan.
 
-[Runpod A100 executable handoff](AD-DETECTION-MODERNBERT-RUNPOD.md) provides the
-implemented CUDA/BF16 workflow, automatic corpus restore, pilot, resumable campaign,
-and verified return to the Mac. Use this for the current cloud training attempt.
+[Runpod A100 executable handoff](AD-DETECTION-MODERNBERT-RUNPOD.md) is the
+implemented text-only CUDA/BF16 Pod workflow. It is superseded by the timing plan
+below, which reuses its scripts.
 
-[Runpod Flash + episode-timing plan](AD-DETECTION-MODERNBERT-FLASH.md) is the new
-implementation proposal: full-parameter ModernBERT-base fine-tuning with absolute
-word timestamps and episode duration, resumable Flash jobs, and a text-only control.
-Unlike the Pod workflow, its Flash runner and timing inputs are not yet implemented.
+Runpod Pod + episode-timing plan (not yet implemented): a timing-aware
+full-parameter ModernBERT-base baseline (word timestamps and episode duration
+fed through a small MLP into the embeddings), a one-run text-only ablation, and
+a staged 5-run campaign on one A40 Pod. Estimated total ~$20 (~$11–36).
+
+1. [Local preparation](AD-DETECTION-MODERNBERT-POD-1-LOCAL.md) — code, speedups, app and Pod scripts; cost summary.
+2. [Network volume](AD-DETECTION-MODERNBERT-POD-2-VOLUME.md) — create and fill the volume, no Pod.
+3. [Pod training](AD-DETECTION-MODERNBERT-POD-3-TRAIN.md) — GPU choice, cost estimate, pilot, campaign.
+4. [Return and release](AD-DETECTION-MODERNBERT-POD-4-RETURN.md) — laptop, grading, GitHub, teardown.
+
+[Your checklist](AD-DETECTION-MODERNBERT-POD-CHECKLIST.md) — the console clicks,
+keys and approvals only you can do, in order.
 
 ## App work (retained)
 

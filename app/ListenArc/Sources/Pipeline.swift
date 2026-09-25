@@ -491,6 +491,7 @@ final class Pipeline {
                     let priorCheckpointAsset = episode.transcriptCheckpointAsset
                     let priorRevision = episode.transcriptRevision
                     let priorDuration = episode.duration
+                    let priorAssetDuration = episode.transcriptAssetDuration
                     let priorAnalysisRevision = episode.analysisRevision
                     let priorAnalysisTranscriptRevision = episode.analysisTranscriptRevision
                     let priorChapterInputRevision = episode.chapterInputRevision
@@ -508,6 +509,7 @@ final class Pipeline {
                         // this measured value before detection starts.
                         episode.duration = transcription.duration
                     }
+                    episode.transcriptAssetDuration = transcription.duration > 0 ? transcription.duration : nil
                     do {
                         try Persistence.saveRequired(
                             self.context,
@@ -522,6 +524,7 @@ final class Pipeline {
                         episode.transcriptCheckpointAsset = priorCheckpointAsset
                         episode.transcriptRevision = priorRevision
                         episode.duration = priorDuration
+                        episode.transcriptAssetDuration = priorAssetDuration
                         episode.analysisRevision = priorAnalysisRevision
                         episode.analysisTranscriptRevision = priorAnalysisTranscriptRevision
                         episode.chapterInputRevision = priorChapterInputRevision
@@ -927,7 +930,7 @@ final class Pipeline {
                         }
                     }
                     guard let densePrediction = try await adapter.densePredictionIfAvailable(
-                        for: transcript, episodeDuration: episode.duration > 0 ? episode.duration : nil,
+                        for: transcript, episodeDuration: episode.transcriptTimingDuration,
                         progress: reportProgress) else { throw ModernBERTInferenceError.invalidOutput }
                     denseDetectionResult = try ModernBERTPipelineIntegration
                         .detectionResult(from: densePrediction)

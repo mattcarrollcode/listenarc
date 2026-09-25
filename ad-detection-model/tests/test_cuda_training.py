@@ -105,15 +105,19 @@ class DeviceTests(unittest.TestCase):
         scheduler.step.assert_not_called()
 
     def test_nonfinite_selection_loss_fails(self):
-        catalog = Mock()
+        import numpy as np
+        from text_ads.windows import PackedWindows
+        packed = PackedWindows("selection-only", np.ones((1, 4), np.int32), np.ones((1, 4), np.int8),
+                               np.zeros((1, 4), np.int32), np.ones((1, 4), bool),
+                               np.ones((1, 4), bool), np.zeros((1, 4, 3), np.int8))
+        cache = Mock()
+        cache.get.return_value = (packed, np.zeros((1, 5), np.float32))
+        model = Mock(timing=False, return_value=tuple(torch.full((1, 4), float("nan")) for _ in range(3)))
         split = {"eligible_roles": {"selection": ["selection-only"]}}
-        with patch.object(train, "require_role"), patch.object(train, "make_windows", return_value=[object()]), \
-                patch.object(train, "_run_window", return_value=torch.tensor(float("nan"))), \
-                patch.object(train, "_progress"):
+        with patch.object(train, "require_role"), patch.object(train, "_progress"):
             with self.assertRaisesRegex(FloatingPointError, "selection loss"):
-                train._selection_loss(Mock(), catalog, split, Mock(), device="cpu",
-                                      max_length=2048, overlap=512, pos_weight=1)
-        catalog.episode.assert_called_once_with("selection-only", role="selection")
+                train._selection_evaluation(model, Mock(), split, cache, device="cpu", pos_weight=1)
+        cache.get.assert_called_once_with("selection-only")
 
 
 class CheckpointTests(unittest.TestCase):
@@ -281,37 +285,88 @@ class CampaignCudaTests(unittest.TestCase):
     def test_command_preserves_recipe_and_passes_policy_and_backup_resume(self):
         with tempfile.TemporaryDirectory() as directory:
             parent = Path(directory)
-            run = parent / "abc-seed-1-lr-1e-05"
+            run = parent / "abc-timed-seed-1-lr-1e-05"
             run.mkdir()
             (run / "training-state.previous.pt").touch()
             with patch.object(campaign.subprocess, "run") as launch, patch.object(campaign, "_rank"):
-                self.assertEqual(campaign._run(parent, 1, 1e-5, run_id="abc", device="cuda", precision="bf16"), run)
+                self.assertEqual(campaign._run(parent, "timed", 1, 1e-5, run_id="abc", device="cuda",
+                                               precision="bf16", microbatch=4), run)
             command = launch.call_args.args[0]
             for flag, value in (("--device", "cuda"), ("--precision", "bf16"),
-                                ("--max-length", "2048"), ("--overlap", "512"), ("--batch", "16")):
+                                ("--max-length", "2048"), ("--overlap", "512"), ("--batch", "16"),
+                                ("--architecture", "timed"), ("--microbatch", "4"),
+                                ("--checkpoint-every-windows", "2048")):
                 self.assertEqual(command[command.index(flag) + 1], value)
             self.assertIn("--resume", command)
 
     def test_campaign_ids_are_fresh_and_persistent_and_policy_is_immutable(self):
+        gate = {"passed": True, "reasons": []}
         with tempfile.TemporaryDirectory() as directory, \
                 patch.object(campaign, "_rank", return_value=(True, 1, 1, 0, 0)), \
-                patch.object(campaign, "_run", side_effect=lambda parent, seed, rate, **kw: parent / f'{kw["run_id"]}-{seed}-{rate}') as run:
+                patch.object(campaign, "_gpu_name", return_value="NVIDIA A40"), \
+                patch.object(campaign, "gate", return_value=gate), \
+                patch.object(campaign, "_run", side_effect=lambda parent, arch, seed, rate, **kw:
+                             parent / campaign._name(kw["run_id"], arch, seed, rate)) as run:
             parents = [Path(directory) / name for name in ("first", "second")]
             ids = []
             for parent in parents:
-                first = campaign.campaign(parent, device="cuda", precision="bf16")
+                first = campaign.campaign(parent, stage="A", device="cuda", precision="bf16")
                 self.assertEqual(Path(first["selected_run"]).name, first["selected_run"])
-                for entry in first["runs"]:
-                    self.assertEqual(Path(entry["path"]).name, entry["path"])
-                self.assertEqual(campaign.campaign(parent, device="cuda", precision="bf16"), first)
+                self.assertIn("-timed-", first["selected_run"])
+                self.assertEqual([entry["architecture"] for entry in first["runs"]], ["timed", "text"])
+                self.assertEqual(campaign.campaign(parent, stage="A", device="cuda", precision="bf16"), first)
                 receipt = json.loads((parent / "predeclared-recipe.json").read_text())
                 ids.append(receipt["run_id"])
-                self.assertEqual(receipt["device_policy"], "cuda")
-                self.assertEqual(receipt["precision"], "bf16")
+                self.assertEqual((receipt["device_policy"], receipt["precision"], receipt["gpu"]),
+                                 ("cuda", "bf16", "NVIDIA A40"))
                 with self.assertRaisesRegex(ValueError, "recipe changed"):
-                    campaign.campaign(parent, device="cuda", precision="fp32")
+                    campaign.campaign(parent, stage="A", device="cuda", precision="fp32")
             self.assertNotEqual(*ids)
             self.assertEqual(run.call_args.kwargs["precision"], "bf16")
+            final = campaign.campaign(parents[0], stage="B", device="cuda", precision="bf16")
+            self.assertEqual(final["stage"], "B")
+            self.assertEqual([entry["architecture"] for entry in final["runs"]],
+                             ["timed", "text", "timed", "timed", "timed"])
+            with patch.object(campaign, "_gpu_name", return_value="NVIDIA L40"):
+                with self.assertRaisesRegex(ValueError, "GPU changed"):
+                    campaign.campaign(parents[0], stage="B", device="cuda", precision="bf16")
+
+    def test_stage_b_requires_passed_gate(self):
+        with tempfile.TemporaryDirectory() as directory, \
+                patch.object(campaign, "_rank", return_value=(False, 1, 1, 0, 0)), \
+                patch.object(campaign, "_gpu_name", return_value="cpu"), \
+                patch.object(campaign, "gate", return_value={"passed": False, "reasons": ["x"]}), \
+                patch.object(campaign, "_run", side_effect=lambda parent, arch, seed, rate, **kw:
+                             parent / campaign._name(kw["run_id"], arch, seed, rate)) as run:
+            parent = Path(directory)
+            self.assertFalse(campaign.campaign(parent, stage="A", device="cpu")["gate"]["passed"])
+            with self.assertRaisesRegex(ValueError, "Stage B is not allowed"):
+                campaign.campaign(parent, stage="B", device="cpu")
+            self.assertEqual(run.call_count, 4)  # two Stage A runs, twice; no Stage B run
+
+    def test_gate_uses_safety_and_edge_check_not_text_comparison(self):
+        def run(directory, name, *, safe, content, recall, edge):
+            path = Path(directory) / name
+            path.mkdir()
+            (path / "training-result.json").write_text(json.dumps({"best_epoch": 1, "history": [{
+                "epoch": 1, "selection_safety_met": safe, "selection_loss": 0.5,
+                "selection_metrics": {"content_loss_fraction": content, "ad_time_recall": recall,
+                                      "complete_ad_rate": 0.5,
+                                      "ad_free_edge_false_fraction": edge}}]}))
+            return path
+        with tempfile.TemporaryDirectory() as directory:
+            text = run(directory, "text", safe=True, content=0.0001, recall=0.9, edge=0.0)
+            worse = run(directory, "worse", safe=True, content=0.0002, recall=0.8, edge=0.0)
+            decision = campaign.gate(worse, text)
+            self.assertTrue(decision["passed"])
+            self.assertTrue(decision["timed_worse_than_text"])
+            edge = run(directory, "edge", safe=True, content=0.0001, recall=0.95, edge=0.01)
+            self.assertEqual(campaign.gate(edge, text)["reasons"],
+                             ["baseline_ad_free_edge_false_skips_above_limit"])
+            unsafe = run(directory, "unsafe", safe=False, content=0.01, recall=0.99, edge=None)
+            decision = campaign.gate(unsafe, text)
+            self.assertEqual(decision["reasons"], ["baseline_content_loss_above_limit"])
+            self.assertFalse(decision["edge_check"]["evaluated"])
 
 
 if __name__ == "__main__":

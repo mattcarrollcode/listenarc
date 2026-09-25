@@ -75,6 +75,16 @@ def package(*, checkpoint: Path, model_package: Path, export_receipt: Path,
         raise ValueError("training-only duration prior missing")
     if training["max_length"] < 3 or training["overlap"] >= training["max_length"] - 2:
         raise ValueError("invalid frozen training window")
+    from .model import TIMED_SCHEMA, checkpoint_schema
+    schema = checkpoint_schema(checkpoint)
+    if exported.get("schema", "modernbert-text-v1") != schema:
+        raise ValueError("export architecture differs from checkpoint")
+    if schema == TIMED_SCHEMA:
+        from . import time_features
+        if exported.get("time_features") != {"schema": time_features.SCHEMA,
+                                              "digest": time_features.DIGEST,
+                                              "count": time_features.COUNT}:
+            raise ValueError("export timing schema differs from this source")
     from .model import cached_backbone_path
     source = cached_backbone_path()
     destination.mkdir(parents=True, exist_ok=False)
@@ -87,6 +97,10 @@ def package(*, checkpoint: Path, model_package: Path, export_receipt: Path,
                "overlapTokens": training["overlap"],
                "calibrationTemperature": decoder["temperature"],
                "calibrated": True, "decoder": decoder, "durationPrior": prior}
+    if schema == TIMED_SCHEMA:
+        # Schema 2 = the Core ML model takes a third time_features [1,T,5] input.
+        runtime["schemaVersion"] = 2
+        runtime["timeFeatures"] = exported["time_features"]
     (destination / "config.json").write_text(json.dumps(runtime, indent=2, sort_keys=True) + "\n")
     identity = sha256(checkpoint)[:20]
     manifest = {"schemaVersion": 1, "artifactID": "modernbert-" + identity,

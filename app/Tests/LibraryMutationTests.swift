@@ -356,7 +356,13 @@ import LibraryTransferCore
         manual.assetIdentity = first; manual.episode = episode; context.insert(manual)
         try Persistence.saveRequired(context, operation: "Bind original recording")
         XCTAssertTrue(episode.hasCompatibleCompleteTranscript)
+        // Timed ad models only get the measured duration of this same recording.
+        episode.duration = 999
+        XCTAssertNil(episode.transcriptTimingDuration)
+        episode.transcriptAssetDuration = 1234.5
+        XCTAssertEqual(episode.transcriptTimingDuration, 1234.5)
         try EpisodeRepository(context: context).evictLocalAudio([episode])
+        XCTAssertNil(episode.transcriptTimingDuration)
         XCTAssertFalse(episode.hasCompatibleCompleteTranscript)
         episode.localFileName = "second.mp3"; episode.audioSHA256 = String(repeating: "b", count: 64)
         // Fresh detection on the second recording must not make the retained

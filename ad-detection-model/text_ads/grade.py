@@ -58,7 +58,7 @@ from .evaluate import (_validated_prediction_spans, evaluate_frozen,
 PACKAGE = Path(__file__).resolve().parents[1]
 CODE_FILES = tuple(PACKAGE / "text_ads" / name for name in (
     "grade.py", "predict.py", "windows.py", "model.py", "decode.py",
-    "calibrate.py", "evaluate.py", "data.py", "splits.py"))
+    "calibrate.py", "evaluate.py", "data.py", "splits.py", "time_features.py"))
 
 
 def _read(path: Path) -> dict:
@@ -263,15 +263,15 @@ def _duration_prior(root: Path, frozen: dict) -> DurationPrior:
 
 def _load_model(checkpoint: Path, tokenizer_path: Path, device: str):
     import torch
-    from safetensors.torch import load_file
-    from .model import ModernBertAdModel, load_tokenizer
+    from .model import load_checkpoint, load_tokenizer
     if device == "auto":
         device = "mps" if torch.backends.mps.is_available() else "cpu"
     if device not in {"cpu", "mps"} or device == "mps" and not torch.backends.mps.is_available():
         raise ValueError("unsupported device")
     tokenizer = load_tokenizer(tokenizer_path.parent)
-    model = ModernBertAdModel.from_pretrained(tokenizer_path.parent)
-    model.load_state_dict(load_file(str(checkpoint), device="cpu"), strict=True)
+    # The checkpoint's schema metadata selects text-only or timed; timed models
+    # read each episode's asset duration and word starts as inputs.
+    model = load_checkpoint(checkpoint, tokenizer_path.parent)
     return model.to(device).eval(), tokenizer, device
 
 

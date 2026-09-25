@@ -14,6 +14,8 @@ enum ModernBERTFullCandidateHarness {
         let episodeID: String
         let transcriptURL: URL
         let transcriptSHA256: String
+        /// Duration of the exact transcribed asset; timed models read it.
+        let durationSeconds: Double
     }
 
     private struct Benchmark: Decodable {
@@ -24,7 +26,10 @@ enum ModernBERTFullCandidateHarness {
             }
             let episodeID: String
             let files: Files
-            enum CodingKeys: String, CodingKey { case episodeID = "episode_id", files }
+            let durationSeconds: Double
+            enum CodingKeys: String, CodingKey {
+                case episodeID = "episode_id", files, durationSeconds = "duration_seconds"
+            }
         }
         let kind: String
         let records: [Row]
@@ -39,6 +44,8 @@ enum ModernBERTFullCandidateHarness {
         let modelSHA256: String
         let tokenizerSHA256: String
         let configurationSHA256: String
+        let durationSeconds: Double
+        let durationProvenance: String
         let prediction: ModernBERTDensePrediction
         enum CodingKeys: String, CodingKey {
             case schema, episodeID = "episode_id"
@@ -46,6 +53,7 @@ enum ModernBERTFullCandidateHarness {
             case artifactDigest = "artifact_digest", transcriptSHA256 = "transcript_sha256"
             case modelSHA256 = "model_sha256", tokenizerSHA256 = "tokenizer_sha256"
             case configurationSHA256 = "configuration_sha256", prediction
+            case durationSeconds = "duration_seconds", durationProvenance = "duration_provenance"
         }
     }
 
@@ -218,7 +226,11 @@ enum ModernBERTFullCandidateHarness {
             guard digest == row.files.transcript.sha256 else {
                 throw ModernBERTInferenceError.invalidInput
             }
-            return Input(episodeID: row.episodeID, transcriptURL: url, transcriptSHA256: digest)
+            guard row.durationSeconds.isFinite, row.durationSeconds > 0 else {
+                throw ModernBERTInferenceError.invalidInput
+            }
+            return Input(episodeID: row.episodeID, transcriptURL: url, transcriptSHA256: digest,
+                         durationSeconds: row.durationSeconds)
         }
     }
 
@@ -247,14 +259,18 @@ enum ModernBERTFullCandidateHarness {
             let bytes = try Data(contentsOf: episode.transcriptURL)
             guard sha256(bytes) == episode.transcriptSHA256 else { throw ModernBERTInferenceError.invalidInput }
             let transcript = try ModernBERTPredictionRunner.readTranscript(bytes)
-            let prediction = try await adapter.densePrediction(for: transcript, episodeDuration: nil)
+            // Same duration the Python grader uses (manifest duration_seconds).
+            let prediction = try await adapter.densePrediction(for: transcript,
+                                                               episodeDuration: episode.durationSeconds)
             let row = EpisodeOutput(schema: "modernbert-swift-human32-prediction-v1",
                 episodeID: episode.episodeID, sourceCandidateReceiptSHA256: source.sha256,
                 artifactDigest: artifact.manifest.artifactDigest,
                 transcriptSHA256: episode.transcriptSHA256,
                 modelSHA256: artifact.manifest.model.sha256,
                 tokenizerSHA256: artifact.manifest.tokenizer.sha256,
-                configurationSHA256: artifact.manifest.configuration.sha256, prediction: prediction)
+                configurationSHA256: artifact.manifest.configuration.sha256,
+                durationSeconds: episode.durationSeconds,
+                durationProvenance: "human32_manifest.duration_seconds", prediction: prediction)
             let destination = output.appendingPathComponent("episodes")
                 .appendingPathComponent(sha256(Data(episode.episodeID.utf8)) + ".json")
             let encoded = try encoder.encode(row)
@@ -398,7 +414,7 @@ final class ModernBERTFullCandidateInferenceTests: XCTestCase {
         for index in 0..<32 {
             let id = "episode-\(index)"
             try bytes.write(to: transcripts.appendingPathComponent("\(id).json"))
-            rows.append(["episode_id": id, "files": [
+            rows.append(["episode_id": id, "duration_seconds": 60.0 + Double(index), "files": [
                 "transcript": ["path": "transcripts/\(id).json", "sha256": digest],
                 "annotation": ["path": "annotations/forbidden-\(id).json", "sha256": digest]
             ]])
@@ -410,6 +426,7 @@ final class ModernBERTFullCandidateInferenceTests: XCTestCase {
         let inputs = try ModernBERTFullCandidateHarness.inputs(manifestURL: manifest, expectedIDs: ids)
         XCTAssertEqual(inputs.count, 32)
         XCTAssertTrue(inputs.allSatisfy { $0.transcriptURL.path.contains("/transcripts/") })
+        XCTAssertEqual(inputs.map(\.durationSeconds).sorted(), (0..<32).map { 60.0 + Double($0) })
         XCTAssertThrowsError(try ModernBERTFullCandidateHarness.inputs(manifestURL: manifest,
                                                                        expectedIDs: Set(["wrong"])))
     }
