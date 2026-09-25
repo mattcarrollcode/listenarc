@@ -37,7 +37,7 @@ def _sha256(path: Path) -> str:
 def create(commit: str, out: Path) -> dict:
     resolved = subprocess.run(["git", "rev-parse", "--verify", f"{commit}^{{commit}}"], cwd=REPOSITORY,
                               text=True, capture_output=True, check=True).stdout.strip()
-    out = Path(out)
+    out = Path(out).resolve()  # git runs from the repository root
     out.mkdir(parents=True, exist_ok=True)
     archive = out / "source.tar.gz"
     if archive.exists():
