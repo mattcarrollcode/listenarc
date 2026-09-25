@@ -21,8 +21,8 @@ Implementation notes (where the code differs from the text below):
 Phases:
 
 1. **This file** — model, data, training-speed, app and Pod-script changes, tested locally.
-2. [Network volume](AD-DETECTION-MODERNBERT-POD-2-VOLUME.md) — create and fill a
-   Runpod network volume with no Pod attached.
+2. [Prepare the launch](AD-DETECTION-MODERNBERT-POD-2-PREPARE.md) — source
+   bundle and Pod settings (no network volume; state lives on the Pod's volume disk).
 3. [Pod training](AD-DETECTION-MODERNBERT-POD-3-TRAIN.md) — rent one A40 Pod,
    pilot, run the staged campaign.
 4. [Return and release](AD-DETECTION-MODERNBERT-POD-4-RETURN.md) — bring the
@@ -37,12 +37,13 @@ approval before Stage A and again before Stage B.
 | Phase | What is billed | Estimate (mid, range) |
 | --- | --- | --- |
 | 1. Local preparation | nothing | $0 |
-| 2. Network volume | 60 GB × $0.07/GB/month = $4.20/month, from creation to teardown | ~$2 for a ~2-week campaign |
+| 2. Prepare the launch | nothing (the 60 GB volume disk is billed with the Pod) | $0 |
 | 3. Pod: setup + pilot | A40 at $0.49/h, ~1 h | ~$0.50 |
 | 3. Pod: Stage A (2 runs) | A40, ~14 h (8–27 h) | **~$7** ($4–14) |
 | 3. Pod: Stage B (3 runs, only if gate passes) | A40, ~20 h (11–39 h) | **~$10** ($5–19) |
 | 4. Return and release | Pod time to build the archive (minutes); transfer and GitHub release assets are free | < $0.50 |
-| **Total** | | **~$20** (~$11–36) |
+| 3. Pod: idle between stages | A40 while you review the gate, a few hours | ~$1 |
+| **Total** | | **~$19** (~$10–35) |
 
 Detail and assumptions: [Phase 3 §2](AD-DETECTION-MODERNBERT-POD-3-TRAIN.md#2-cost-and-time-estimate).
 If the gate stops the campaign after Stage A, the total is ~$10.
@@ -216,7 +217,7 @@ Speed (same objective and effective batch; results differ only by float rounding
   intervals.
 - **Fused AdamW** on CUDA (`fused=True`); keep `_optimizer_to_device` handling.
 - **Checkpoint cadence 2,048 windows** (was 512): ~6 instead of ~25 saves of
-  ~1.8 GB per epoch to the network volume. A crash or Pod restart loses at most
+  ~1.8 GB per epoch to the Pod's volume disk. A crash or Pod restart loses at most
   ~2,048 windows (minutes; measured in the pilot).
 - **Checkpoint rotation:** `_atomic_torch` copies the whole checkpoint to
   `.previous.pt` on every save. Rotate with `os.replace(path, previous)` then
@@ -322,8 +323,8 @@ on a finished transcript, so there is no streaming case.
 - `runpod.preflight` (`runpod.py:101`): replace the "exactly one A100" check with
   a declared GPU allowlist from the recipe (default `A40`; allowed fallbacks in
   Phase 3 §1), still one GPU, not MIG, BF16 required. Keep CUDA 12.8, Python
-  3.11/3.12, pinned versions, 793/99/100 and the `/workspace` network-mount check.
-  Lower free-space requirement to 40 GiB (volume is 50 GB).
+  3.11/3.12, pinned versions, 793/99/100 and the `/workspace` mount check.
+  Lower free-space requirement to 40 GiB (volume disk is 60 GB).
 - `runpod.benchmark` (`runpod.py:149`): sweep microbatch sizes and SDPA vs FA2
   for the timed model, report seconds/window, peak memory, one merged validation
   pass, checkpoint save/load seconds, and projected hours and dollars per run
@@ -334,8 +335,8 @@ on a finished transcript, so there is no streaming case.
   `tmux` so an SSH disconnect doesn't stop training. Add
   `train-runpod.sh status` (last progress line, current run, checkpoint age,
   GPU utilization) for checking from the laptop over SSH.
-- `setup-runpod.sh`: install into `.venv-runpod` on the network volume so a
-  replacement Pod reuses it; extract `source.tar.gz` and verify it against
+- `setup-runpod.sh`: install into `.venv-runpod` under `/workspace` (the volume
+  disk, which survives Pod restarts); extract `source.tar.gz` and verify it against
   `SOURCE-RECEIPT.json` before anything else.
 - `runpod.export` (`runpod.py:241`): replace the hard-coded four-run check with
   the run list from the campaign receipt (Phase 4 §2).

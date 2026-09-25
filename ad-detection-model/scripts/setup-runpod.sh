@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Run from any directory. Installs only into this checkout's .venv-runpod, which
-# lives on the network volume so a replacement Pod reuses it.
+# lives on the Pod's /workspace volume disk and survives Pod restarts.
 set -euo pipefail
 training_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
 cd "$training_dir"

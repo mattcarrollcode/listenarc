@@ -1,14 +1,14 @@
 # ModernBERT + episode timing on a Runpod Pod — Phase 4: return to the laptop and the repo
 
 Status: plan, September 25, 2026. Requires [Phase 3](AD-DETECTION-MODERNBERT-POD-3-TRAIN.md)
-complete. Nothing on the Runpod volume is deleted until every step below has
-verified its copies.
+complete, with the Pod **still running**: its volume disk holds everything and
+is deleted when the Pod is terminated, so termination is the last step.
 
 Flow: **Pod → return archive → laptop (verify) → export/calibrate/grade on the
 Mac → GitHub (receipts in git, weights as release assets) → teardown.**
 
 **Estimated cost of this phase: under $0.50.** A few minutes of A40 time ($0.49/h)
-to build the archive, plus volume storage (~$0.14/day) until teardown. The
+to build the archive and copy it down. The
 download is free, and so is Mac grading. GitHub release assets don't count
 against Git LFS quota.
 
@@ -20,7 +20,7 @@ against Git LFS quota.
 | Per-run `config.json`, `inputs.json`, `split-audit.json`, `label-counts.json`, `epoch-*.json`, `training-result.json`, `runtime/*.json` | small | laptop and git |
 | Campaign receipt (stages, gate decision, selected run), benchmark/pilot report, preflight report, console logs | small | laptop and git |
 | `return-SHA256SUMS.json` + archive checksum | small | laptop and git |
-| Training checkpoints (`training-state*.pt`, optimizer state, ~1.8 GB each) | large | **stay on the volume** until teardown; not needed for grading |
+| Training checkpoints (`training-state*.pt`, optimizer state, ~1.8 GB each) | large | **stay on the Pod** and are deleted at termination; not needed for grading |
 
 No transcript text, per-word predictions or human32 material is added to git by
 this phase.
@@ -52,9 +52,9 @@ the campaign, 5 if not), and the selected run must be timed. It writes
    frozen commit.
 4. Copy the verified archive to a second local location (external drive or other
    backup).
-5. **Terminate the Pod.** The archive is on the laptop and all state remains on
-   the network volume. If the Pod is already gone, fetch the archive from the
-   volume with the S3 API (Phase 2 credentials) instead.
+5. **Terminate the Pod** only after steps 2–4 succeed. This deletes the volume
+   disk, including the training checkpoints. There is no copy on Runpod after
+   this, so the two verified local copies are the only ones.
 
 ## 4. Export, calibrate and grade on the Mac
 
@@ -111,15 +111,11 @@ Commit on a branch, open a PR with the results summary, and let the user merge.
 
 ## 6. Teardown
 
-Only after §3 and §5 verification succeed and the user approves:
-
-1. Confirm the Pod is terminated (a stopped Pod can still bill for its container
-   disk).
-2. Delete the network volume (checkpoints and optimizer state go with it; they
-   were only needed to resume training). Until then it bills ~$4.20/month.
-3. Record the final measured spend in `RESULTS.md`.
+1. The Pod was terminated in §3 step 5 after the downloads verified; confirm in
+   the console that it's gone (a stopped Pod still bills for its disk).
+2. Record the final measured spend in `RESULTS.md`.
 
 **Phase 4 done:** verified weights and receipts exist on this laptop and in a
 backup, the selected baseline is exported, calibrated, graded and packaged as an
 unqualified candidate, results are in a PR with weights attached to a verified
-release, and Runpod resources are deleted or deliberately kept.
+release, and the Pod is terminated.

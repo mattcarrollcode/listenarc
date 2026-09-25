@@ -138,7 +138,7 @@ def preflight(allowed=ALLOWED_GPUS):
     if free < 40 * 1024**3:
         raise RuntimeError("Require at least 40 GiB free on the training filesystem")
     if not Path("/workspace").is_mount() or not PACKAGE.is_relative_to(Path("/workspace")):
-        raise RuntimeError("Source must be under mounted /workspace; confirm it is a NETWORK volume in console")
+        raise RuntimeError("Source must be under mounted /workspace (the Pod's volume disk)")
     backbone = cached_backbone_path()
     load_tokenizer()
     split = audit(Catalog(PACKAGE / "data"))
@@ -371,7 +371,7 @@ def export(campaign):
     checksum = digest(archive)
     archive.with_suffix(archive.suffix + ".sha256").write_text(f"{checksum}  {archive.name}\n")
     print(f"Return archive: {archive}\nSHA256: {checksum}")
-    print("Optimizer states remain on the network volume; this archive is for export/grading, not resume.")
+    print("Optimizer states stay on the Pod (deleted at termination); this archive is for export/grading, not resume.")
 
 
 def verify_return(campaign):

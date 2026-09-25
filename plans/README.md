@@ -17,13 +17,13 @@ data requirements of the active training plan.
 implemented text-only CUDA/BF16 Pod workflow. It is superseded by the timing plan
 below, which reuses its scripts.
 
-Runpod Pod + episode-timing plan (not yet implemented): a timing-aware
+Runpod Pod + episode-timing plan (Phase 1 implemented as `b75f6f1`): a timing-aware
 full-parameter ModernBERT-base baseline (word timestamps and episode duration
 fed through a small MLP into the embeddings), a one-run text-only ablation, and
-a staged 5-run campaign on one A40 Pod. Estimated total ~$20 (~$11–36).
+a staged 5-run campaign on one A40 Pod. Estimated total ~$19 (~$10–35).
 
 1. [Local preparation](AD-DETECTION-MODERNBERT-POD-1-LOCAL.md) — code, speedups, app and Pod scripts; cost summary.
-2. [Network volume](AD-DETECTION-MODERNBERT-POD-2-VOLUME.md) — create and fill the volume, no Pod.
+2. [Prepare the launch](AD-DETECTION-MODERNBERT-POD-2-PREPARE.md) — bundle and Pod settings; state lives on the Pod's volume disk.
 3. [Pod training](AD-DETECTION-MODERNBERT-POD-3-TRAIN.md) — GPU choice, cost estimate, pilot, campaign.
 4. [Return and release](AD-DETECTION-MODERNBERT-POD-4-RETURN.md) — laptop, grading, GitHub, teardown.
 

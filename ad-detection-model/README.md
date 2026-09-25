@@ -10,7 +10,7 @@ The sole implementation specification is [the training plan](../plans/AD-DETECTI
 
 The current cloud plan is the **timing-aware baseline on one Runpod A40 Pod**:
 [local preparation](../plans/AD-DETECTION-MODERNBERT-POD-1-LOCAL.md),
-[network volume](../plans/AD-DETECTION-MODERNBERT-POD-2-VOLUME.md),
+[launch prep](../plans/AD-DETECTION-MODERNBERT-POD-2-PREPARE.md),
 [Pod training](../plans/AD-DETECTION-MODERNBERT-POD-3-TRAIN.md) and
 [return](../plans/AD-DETECTION-MODERNBERT-POD-4-RETURN.md), with
 [your checklist](../plans/AD-DETECTION-MODERNBERT-POD-CHECKLIST.md). The timed
