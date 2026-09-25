@@ -21,11 +21,6 @@ verify_resources() {
         "$APP_ROOT/ListenArc/Info.plist"
         "$APP_ROOT/ListenArc/Resources/vocab.txt"
         "$APP_ROOT/ListenArc/Resources/AdModel/engine-policy.json"
-        "$APP_ROOT/ListenArc/Resources/AdModel/admodel-config.json"
-        "$APP_ROOT/ListenArc/Resources/AdModel/AdEpisode.mlpackage/Data/com.apple.CoreML/model.mlmodel"
-        "$APP_ROOT/ListenArc/Resources/AdModel/AdEpisode.mlpackage/Data/com.apple.CoreML/weights/weight.bin"
-        "$APP_ROOT/ListenArc/Resources/AdModel/AdClassifier.mlpackage/Data/com.apple.CoreML/weights/weight.bin"
-        "$APP_ROOT/ListenArc/Resources/AdModel/AdClassifier.mlpackage/Data/com.apple.CoreML/model.mlmodel"
         "$APP_ROOT/Packages/AdDetectionCore/Package.swift"
         "$APP_ROOT/Packages/AdDetectionCore/Sources/AdDetectionCore/AdEngine.swift"
         "$APP_ROOT/Packages/AdDetectionCore/Sources/AdEngineReplay/main.swift"
@@ -47,26 +42,20 @@ verify_resources() {
 }
 
 verify_fast() {
-    require_command uv
+    require_command python3
     require_command swift
     require_command node
+    # Synthetic fixtures only; the optional corpus tier validates local data.
+    python3 -B -m unittest discover -s "$MODEL_ROOT/tests" -v
     python3 -m unittest discover -s "$REPOSITORY_ROOT/scripts/diagnostics" -v
-    (
-        cd "$MODEL_ROOT"
-        UV_CACHE_DIR="$MODEL_ROOT/.uv-cache" uv lock --check --offline
-        UV_CACHE_DIR="$MODEL_ROOT/.uv-cache" uv run --offline --no-sync python -m unittest -v
-        # Historical W7 and manifest-dependent corpus classes require the removed
-        # model pipeline. Keep the independent benchmark/replay helper tests.
-        UV_CACHE_DIR="$MODEL_ROOT/.uv-cache" uv run --offline --no-sync python -m pytest \
-            ../scripts/tests ../benchmarks/scripts/test_benchmarks.py \
-            ../benchmarks/scripts/test_replay_ad_engine.py \
-            ../benchmarks/scripts/test_cleanup_pcm.py \
-            ../benchmarks/matrix/test_matrix.py \
-            ../benchmarks/matrix/test_matrix_helpers.py \
-            -k 'not LexicalEvaluatorTests and not ReplayCorpusTests' -q
-    )
+    if ! python3 -c 'import pytest' 2>/dev/null; then
+        print -u2 "Missing pytest for python3. Install pytest in the active Python environment (see README prerequisites)."
+        return 1
+    fi
+    python3 -m pytest "$REPOSITORY_ROOT/scripts/tests" -q
+    python3 -B -m unittest discover -s "$REPOSITORY_ROOT/benchmarks/scripts" -p 'test_benchmarks.py' -v
+    python3 -B -m unittest discover -s "$REPOSITORY_ROOT/benchmarks/scripts" -p 'test_cleanup_pcm.py' -v
     node --test "$REPOSITORY_ROOT/website/tests/site.test.js"
-    node --test "$MODEL_ROOT/test_browser_adapter.mjs" "$MODEL_ROOT/review/test-review.cjs"
     local swift_module_cache="/private/tmp/listenarc-swift-module-cache"
     mkdir -p "$swift_module_cache"
     CLANG_MODULE_CACHE_PATH="$swift_module_cache" \
@@ -81,11 +70,8 @@ verify_fast() {
 }
 
 verify_corpus() {
-    require_command uv
-    (
-        cd "$MODEL_ROOT"
-        UV_CACHE_DIR="$MODEL_ROOT/.uv-cache" uv run --offline --no-sync python collect.py audit
-    )
+    require_command python3
+    python3 "$MODEL_ROOT/corpus.py"
 }
 
 discover_simulator_destination() {

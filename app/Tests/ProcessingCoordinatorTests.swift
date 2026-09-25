@@ -16,7 +16,7 @@ final class ProcessingCoordinatorTests: XCTestCase {
                              Chapter.self, Annotation.self])
         let opened = try ModelContainer(
             for: schema,
-            configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+            configurations: ModelConfiguration(isStoredInMemoryOnly: true, cloudKitDatabase: .none))
         container = opened
         let episode = Episode(
             guid: "chapter-guard", title: "Episode", pubDate: .now,

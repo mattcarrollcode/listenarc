@@ -30,11 +30,7 @@ def read(path):
 
 def retained_files(root):
     roots = ['benchmarks/data', 'benchmarks/ground_truth', 'benchmarks/scripts',
-             'benchmarks/transcribe', 'benchmarks/matrix',
-             'ad-detection-model/data/training', 'ad-detection-model/configs',
-             'ad-detection-model/training', 'ad-detection-model/prepare_training.py',
-             'ad-detection-model/collect.py', 'ad-detection-model/browser_queue.py',
-             'ad-detection-model/requirements.lock', 'ad-detection-model/README.md']
+             'benchmarks/transcribe']
     files = []
     for name in roots:
         base = root / name

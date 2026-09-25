@@ -163,7 +163,11 @@ func runBenchmark() async {
 
     // ---------------- transcription ----------------
     let locale = Locale(identifier: "en-US")
-    let resolved = await SpeechTranscriber.supportedLocale(equivalentTo: locale) ?? locale
+    guard SpeechTranscriber.isAvailable,
+          let resolved = await SpeechTranscriber.supportedLocale(equivalentTo: locale) else {
+        log("BLOCKED: SpeechTranscriber has no supported locale for \(locale.identifier) on this device")
+        return
+    }
     let transcriber = SpeechTranscriber(locale: resolved,
                                         transcriptionOptions: [],
                                         reportingOptions: [],

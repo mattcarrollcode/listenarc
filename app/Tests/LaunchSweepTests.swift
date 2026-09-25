@@ -25,7 +25,7 @@ final class LaunchSweepTests: XCTestCase {
                              Chapter.self, Annotation.self])
         let opened = try ModelContainer(
             for: schema,
-            configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+            configurations: ModelConfiguration(isStoredInMemoryOnly: true, cloudKitDatabase: .none))
         container = opened
         return opened.mainContext
     }

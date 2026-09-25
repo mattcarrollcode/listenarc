@@ -25,7 +25,7 @@ final class BackgroundPrepareTests: XCTestCase {
                              Chapter.self, Annotation.self])
         let opened = try ModelContainer(
             for: schema,
-            configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+            configurations: ModelConfiguration(isStoredInMemoryOnly: true, cloudKitDatabase: .none))
         container = opened
         let context = opened.mainContext
         let episode = Episode(guid: guid, title: "Prepare me", pubDate: .now,

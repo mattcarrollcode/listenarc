@@ -1,38 +1,26 @@
 # Plans
 
-- [App performance audit](PERFORMANCE-AUDIT.md) — playback saves, database indexes, scheduler costs, worker isolation, transcript search, and companion surfaces.
+## Ad model — one active plan
 
-- [Scrolling performance fixes](SCROLLING-PERFORMANCE-FIX.md) — row rendering costs, observation scope, transcript updates, and background work competing with scrolling.
-- [Feed refresh watchdog fix](WATCHDOG-CRASH-FIX.md) — diagnosis of the TestFlight crashes, bounded journal creation, large-feed responsiveness, and regression evidence.
-- [Live sync implementation](LIVE-SYNC-IMPLEMENTATION.md) — shared merge/application, resumable downloads, CloudKit, native paired-device sync, controls, verification, and remaining service/device qualification.
-- [Repository review implementation](REPOSITORY-REVIEW-IMPLEMENTATION.md) — the preceding storage recovery, retained artifacts, transactional journal, Watch reconciliation, and verification work.
+[ModernBERT training and human32 benchmark](AD-DETECTION-MODERNBERT-TRAINING.md)
+uses only the preserved 1,000 transcript/annotation pairs. Your 32 manual reviews
+are the final grader, never fitting/calibration data. Obsolete ad-model,
+acquisition, SponsorBlock, NextGen, POC and recovery plans have been removed;
+Git history retains them. See [preservation instructions](../ad-detection-model/README.md).
 
-- [Repository review and next steps](../docs/2026-09-20-repository-review.md): verified
-  fixes from the September 20 review, test coverage, and priorities for transfer,
-  persistence, Watch reliability, and model qualification.
-- [Data transfer and sync](DATA-TRANSFER-AND-SYNC.md): full-library backup and
-  migration, iCloud and MeshSync evaluation, account-free alternatives, and the
-  identity/artifact/merge redesign needed for multiple devices.
-  The [implementation record](DATA-TRANSFER-AND-SYNC-IMPLEMENTATION.md) tracks
-  the delivered archive-transfer path and remaining automatic sync work.
-- [Silent background preparation](SILENT-BACKGROUND-PREPARATION.md): one scheduler for
-  download, transcription, ads, and chapters; ready at open with no Live Activities or
-  notifications, preparing only what the user asked for.
-- [Chapters and codebase fixes](CHAPTERS-AND-CODEBASE-FIXES.md): 2026-09-13 audit.
-  Why chapter generation fails on device, the repair plan, and other ranked issues.
-- [Ad-detection quality](AD-DETECTION-QUALITY.md): next quality program: complete
-  ad breaks, precise boundaries, fewer dialogue false positives, audio-grounded
-  evaluation, and a path to independently demonstrated leadership.
-- [Ad-detection training](AD-DETECTION-TRAINING.md): prior model-training plan,
-  based on the freshly prepared corpus. The first existing-data model is trained
-  and integrated; see the [delivery report](../ad-detection-model/reports/PRODUCTION-MODEL.md)
-  for results and remaining research.
-- [Product feedback](FEEDBACK.md): broader feature/bug backlog, retained without
-  asserting that its items are completed. Its companion `website-mock.png` remains here.
-- [Previous plans](previous/): historical reference, not active execution instructions.
-  The September 12 cleanup archived nine superseded model/acquisition and completed
-  diagnostic documents under `previous/2026-09-12/`; their contents were preserved.
+## App work (retained)
 
-Dataset status and preparation instructions live in
-[`ad-detection-model/TRAINING-DATA.md`](../ad-detection-model/TRAINING-DATA.md),
-not in the historical acquisition prompts.
+- [Performance audit](PERFORMANCE-AUDIT.md)
+- [Scrolling performance](SCROLLING-PERFORMANCE-FIX.md)
+- [Watchdog crash fix](WATCHDOG-CRASH-FIX.md)
+- [Live sync implementation](LIVE-SYNC-IMPLEMENTATION.md)
+- [Repository review implementation](REPOSITORY-REVIEW-IMPLEMENTATION.md)
+- [Data transfer and sync](DATA-TRANSFER-AND-SYNC.md)
+- [Data transfer implementation](DATA-TRANSFER-AND-SYNC-IMPLEMENTATION.md)
+- [Silent background preparation](SILENT-BACKGROUND-PREPARATION.md)
+- [Chapters and codebase fixes](CHAPTERS-AND-CODEBASE-FIXES.md)
+- [CarPlay and handoff](CARPLAY-AND-HANDOFF.md)
+- [UI overhaul and brand](UI-OVERHAUL-AND-BRAND.md)
+- [Feedback](FEEDBACK.md)
+
+`previous/` retains unrelated historical app plans, not current training recipes.

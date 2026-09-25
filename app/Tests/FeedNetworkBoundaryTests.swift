@@ -231,7 +231,7 @@ final class FeedNetworkBoundaryTests: XCTestCase {
                 Podcast.self, Episode.self, AdSegment.self,
                 Chapter.self, Annotation.self
             ]),
-            configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+            configurations: ModelConfiguration(isStoredInMemoryOnly: true, cloudKitDatabase: .none))
         containers.append(container)
         return container.mainContext
     }

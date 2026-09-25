@@ -1,3 +1,4 @@
+import AdDetectionCore
 import Foundation
 
 /// The model boundary used by the ad engine.
@@ -53,6 +54,25 @@ struct AdModelPrediction: Sendable {
     var verificationContext: AdVerificationContext? = nil
 }
 
+/// Decoder settings owned by a ModernBERT artifact.  Legacy releases keep
+/// returning nil here, which lets the old detector continue to be exercised
+/// without mixing its lexical evidence into a qualified ModernBERT pass.
+struct ModernBERTDecoderConfiguration: Sendable {
+    let enterThreshold: Double
+    let stayThreshold: Double
+    let spanPolicy: AdDetectionCore.AdSpanDecoder.Policy
+
+    init(
+        enterThreshold: Double,
+        stayThreshold: Double,
+        spanPolicy: AdDetectionCore.AdSpanDecoder.Policy
+    ) {
+        self.enterThreshold = enterThreshold
+        self.stayThreshold = stayThreshold
+        self.spanPolicy = spanPolicy
+    }
+}
+
 protocol AdModelAdapter: Sendable {
     var hasVerifier: Bool { get }
     var verifierThreshold: Double { get }
@@ -61,8 +81,17 @@ protocol AdModelAdapter: Sendable {
     func prediction(for transcript: [TranscriptSegment], episodeDuration: Double?,
                     progress: (@Sendable (Double) -> Void)?) async throws -> AdModelPrediction
 
+    /// Optional word-dense inference result. Consumers that support this
+    /// contract must use its decoded intervals directly, not round-trip them
+    /// through one-score-per-transcript-line summaries.
+    func densePredictionIfAvailable(
+        for transcript: [TranscriptSegment], episodeDuration: Double?,
+        progress: (@Sendable (Double) -> Void)?
+    ) async throws -> ModernBERTDensePrediction?
+
     var version: String { get }
     var isCalibrated: Bool { get }
+    var modernBERTDecoder: ModernBERTDecoderConfiguration? { get }
 
     /// Returns exactly one probability for each input line, in the same order.
     ///
@@ -82,6 +111,11 @@ protocol AdModelAdapter: Sendable {
 }
 
 extension AdModelAdapter {
+    var modernBERTDecoder: ModernBERTDecoderConfiguration? { nil }
+    func densePredictionIfAvailable(
+        for transcript: [TranscriptSegment], episodeDuration: Double?,
+        progress: (@Sendable (Double) -> Void)?
+    ) async throws -> ModernBERTDensePrediction? { nil }
     var hasVerifier: Bool { false }
     var verifierThreshold: Double { 0.8 }
     func verify(_ spans: [AdVerificationSpan], context: AdVerificationContext) async throws -> [Double] {

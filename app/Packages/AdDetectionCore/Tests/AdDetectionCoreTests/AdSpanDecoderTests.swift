@@ -21,6 +21,18 @@ final class AdSpanDecoderTests: XCTestCase {
             lexical: [], enter: 0.9, stay: 0.5)
         XCTAssertEqual(real.blocks.map { [$0.start,$0.end] }, [[5,10]])
     }
+    func testModernBERTModeDoesNotUseLegacyLexicalSignals() {
+        var transcript = rows(3)
+        transcript[1].text = "This episode is sponsored by Acme."
+        let lexicalMode = AdSpanDecoder.detect(
+            transcript: transcript, probabilities: [0.01, 0.95, 0.01],
+            lexical: [], enter: 0.9, stay: 0.5)
+        let modelOnly = AdSpanDecoder.detect(
+            transcript: transcript, probabilities: [0.01, 0.95, 0.01],
+            lexical: [], enter: 0.9, stay: 0.5, useLexicalHeuristics: false)
+        XCTAssertFalse(lexicalMode.blocks.isEmpty)
+        XCTAssertTrue(modelOnly.blocks.isEmpty)
+    }
     func testContextualVerifierReceivesShortProposalsWithoutChangingDefaultPolicy() {
         let transcript = rows(3)
         let scores = [0.01, 0.95, 0.01]

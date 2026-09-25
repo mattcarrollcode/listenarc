@@ -1,0 +1,2 @@
+# Repository release/premerge tests only; no model-training dependencies.
+pytest==9.1.1

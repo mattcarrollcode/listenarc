@@ -98,7 +98,7 @@ final class AppAuditBehaviorTests: XCTestCase {
                 Podcast.self, Episode.self, AdSegment.self,
                 Chapter.self, Annotation.self
             ]),
-            configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+            configurations: ModelConfiguration(isStoredInMemoryOnly: true, cloudKitDatabase: .none))
         let context = container.mainContext
         let stale = Episode(
             guid: "cleanup-stale", title: "Stale", pubDate: .now,

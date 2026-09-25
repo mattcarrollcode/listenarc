@@ -206,7 +206,33 @@ guard SpeechTranscriber.isAvailable else {
     exit(3)
 }
 
-let resolvedLocale = await SpeechTranscriber.supportedLocale(equivalentTo: locale) ?? locale
+let supportedLocales = await SpeechTranscriber.supportedLocales
+log("SpeechTranscriber.supportedLocales = \(supportedLocales.map(\.identifier).sorted())")
+guard let resolvedLocale = await SpeechTranscriber.supportedLocale(equivalentTo: locale) else {
+    log("BLOCKED: requested locale \(locale.identifier) is not supported by SpeechTranscriber on this device")
+    struct UnsupportedLocale: Codable {
+        let slug: String
+        let audioPath: String
+        let requestedLocale: String
+        let supportedLocales: [String]
+        let reason: String
+        let hostModel: String
+        let osVersion: String
+    }
+    let blocked = UnsupportedLocale(
+        slug: slug,
+        audioPath: audioURL.path,
+        requestedLocale: locale.identifier,
+        supportedLocales: supportedLocales.map(\.identifier).sorted(),
+        reason: "SpeechTranscriber.supportedLocale(equivalentTo:) returned nil",
+        hostModel: sysctlString("hw.model"),
+        osVersion: ProcessInfo.processInfo.operatingSystemVersionString
+    )
+    if let data = try? enc.encode(blocked) {
+        try? data.write(to: outURL.appendingPathComponent("\(slug).blocked.json"), options: .atomic)
+    }
+    exit(64)
+}
 log("resolved locale: \(resolvedLocale.identifier)")
 
 // Explicit option set rather than a preset: we want FINAL results only (no
@@ -338,16 +364,13 @@ let collector = Task {
             let tr = run.audioTimeRange
             let conf = run.transcriptionConfidence
             let text = String(attributed[run.range].characters)
-            if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && tr == nil { continue }
+            if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { continue }
             wordsSeen += 1
             if let tr {
                 wordsTimed += 1
                 if conf != nil { wordsConf += 1 }
                 words.append(Word(s: tr.start.seconds, e: tr.end.seconds, t: text,
                                   c: conf.map { Double($0) }))
-            } else {
-                words.append(Word(s: result.range.start.seconds, e: result.range.end.seconds,
-                                  t: text, c: conf.map { Double($0) }))
             }
         }
         let seg = Segment(index: i,

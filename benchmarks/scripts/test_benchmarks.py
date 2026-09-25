@@ -6,7 +6,6 @@ import os
 import sys
 import unittest
 import xml.etree.ElementTree as ET
-from unittest import mock
 
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -17,7 +16,6 @@ from fetch_top100 import chapters_from_item, chapters_from_json, chapters_from_s
 from lexical_detector import detect  # noqa: E402
 from score_chapters import match_chapters  # noqa: E402
 from score import load_gt, score_episode  # noqa: E402
-import evaluate_lexical_v3 as lexical_evaluator  # noqa: E402
 
 
 class LexicalDetectorTests(unittest.TestCase):
@@ -135,26 +133,6 @@ class LexicalDetectorTests(unittest.TestCase):
         predictions = detect(segments)
         self.assertEqual([(row["startSec"], row["endSec"]) for row in predictions],
                          [(0.0, 10.0)])
-
-
-class LexicalEvaluatorTests(unittest.TestCase):
-    def test_missing_transcripts_fail_closed(self):
-        with mock.patch.object(lexical_evaluator, "_resolve_segments",
-                               return_value=None):
-            with self.assertRaisesRegex(ValueError, "missing transcripts"):
-                lexical_evaluator.evaluate("v4", {"train"})
-
-    def test_unknown_partition_scores_nothing_and_fails(self):
-        with self.assertRaisesRegex(ValueError, "scored 0 of 0"):
-            lexical_evaluator.evaluate("v3", {"not-a-partition"})
-
-    def test_invalid_label_interval_fails_closed(self):
-        with self.assertRaisesRegex(ValueError, "invalid label interval"):
-            lexical_evaluator._score_episode(
-                "bad", "test", 10.0,
-                [{"start": 9.0, "end": 12.0}], [],
-                [{"start": 0.0, "end": 10.0, "text": "content"}],
-                audio_verified=True, label_origin="manual")
 
 
 class ChapterMetadataTests(unittest.TestCase):

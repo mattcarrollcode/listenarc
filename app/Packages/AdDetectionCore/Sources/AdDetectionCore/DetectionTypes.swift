@@ -1,15 +1,31 @@
 import Foundation
 
 /// One time-aligned transcript row consumed by the pure detector.
+public struct TranscriptWordTiming: Codable, Sendable, Hashable {
+    public var start: Double
+    public var end: Double
+    public var text: String
+    public var confidence: Double
+
+    public init(start: Double, end: Double, text: String, confidence: Double = 1.0) {
+        self.start = start
+        self.end = end
+        self.text = text
+        self.confidence = confidence
+    }
+}
+
 public struct TranscriptSegment: Codable, Sendable, Hashable {
     public var start: Double
     public var end: Double
     public var text: String
+    public var words: [TranscriptWordTiming]?
 
-    public init(start: Double, end: Double, text: String) {
+    public init(start: Double, end: Double, text: String, words: [TranscriptWordTiming]? = nil) {
         self.start = start
         self.end = end
         self.text = text
+        self.words = words
     }
 }
 

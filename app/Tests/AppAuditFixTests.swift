@@ -143,7 +143,7 @@ final class AppAuditFixTests: XCTestCase {
                              Chapter.self, Annotation.self])
         let container = try ModelContainer(
             for: schema,
-            configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+            configurations: ModelConfiguration(isStoredInMemoryOnly: true, cloudKitDatabase: .none))
         let context = container.mainContext
         let episode = Episode(
             guid: "default-queue-pending", title: "Queued",

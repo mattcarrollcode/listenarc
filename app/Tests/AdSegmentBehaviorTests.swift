@@ -95,7 +95,7 @@ final class AdSegmentBehaviorTests: XCTestCase {
     }
 
     func testReprocessingKeepsLastDurableRowsUntilReplacementCommits() throws {
-        let configuration = ModelConfiguration(isStoredInMemoryOnly: true)
+        let configuration = ModelConfiguration(isStoredInMemoryOnly: true, cloudKitDatabase: .none)
         let container = try ModelContainer(
             for: Schema([
                 Podcast.self, Episode.self, AdSegment.self,
@@ -124,7 +124,7 @@ final class AdSegmentBehaviorTests: XCTestCase {
 
     func testReanalysisCannotRestoreAnAdjustedBoundary() throws {
         let container = try ModelContainer(for: Schema([Podcast.self, Episode.self, AdSegment.self,
-            Chapter.self, Annotation.self]), configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+            Chapter.self, Annotation.self]), configurations: ModelConfiguration(isStoredInMemoryOnly: true, cloudKitDatabase: .none))
         let context = ModelContext(container)
         let episode = makeEpisode(); context.insert(episode)
         let segment = addSegment(to: episode, start: 10, end: 30, source: .model)

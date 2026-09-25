@@ -40,7 +40,8 @@ public enum AdSpanDecoder {
         transcript: [TranscriptSegment], probabilities: [Double],
         lexical: [AdDetector.Block], enter: Double, stay: Double,
         policy: Policy = Policy(), trained: Scores = Scores(),
-        emitModelOnly: Bool = true, collectTrace: Bool = false
+        emitModelOnly: Bool = true, collectTrace: Bool = false,
+        useLexicalHeuristics: Bool = true
     ) -> AdEngineResult {
         let n = transcript.count
         func validScores(_ values: [Double]) -> Bool {
@@ -54,7 +55,12 @@ public enum AdSpanDecoder {
               zip(transcript, transcript.dropFirst()).allSatisfy({ $0.start <= $1.start })
         else { return AdEngineResult(blocks: [], rejected: []) }
         let p = probabilities.isEmpty ? [Double](repeating: 0, count: n) : probabilities
-        let signals = AdDetector.signals(for: transcript)
+        // A ModernBERT-only release must not inherit the legacy keyword/CTA
+        // detector as an untracked second model. The default remains true for
+        // the existing decoder callers; the new runtime opts out explicitly.
+        let signals = useLexicalHeuristics
+            ? AdDetector.signals(for: transcript)
+            : transcript.map { _ in AdDetector.evidence("") }
         var seeds: [(Int, Int, Bool)] = []
         if emitModelOnly {
             for i in 0..<n where p[i] >= enter { seeds.append((i, i, false)) }

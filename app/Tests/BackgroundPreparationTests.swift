@@ -21,7 +21,7 @@ final class BackgroundPreparationTests: XCTestCase {
                              Chapter.self, Annotation.self])
         let container = try ModelContainer(
             for: schema,
-            configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+            configurations: ModelConfiguration(isStoredInMemoryOnly: true, cloudKitDatabase: .none))
         containers.append(container)
         return container.mainContext
     }

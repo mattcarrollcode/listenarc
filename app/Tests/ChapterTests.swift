@@ -71,7 +71,7 @@ func makeChapterFixtureContainer() throws -> ModelContainer {
     try ModelContainer(
         for: Schema([Podcast.self, Episode.self, AdSegment.self,
                      Chapter.self, Annotation.self]),
-        configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+        configurations: ModelConfiguration(isStoredInMemoryOnly: true, cloudKitDatabase: .none))
 }
 
 /// A ready episode whose 48 lines of ~200 characters each form three chunks

@@ -29,6 +29,8 @@ benchmarks/data/analysis/*.chunks.jsonl
 benchmarks/devicebench/build/
 benchmarks/tools/*.dSYM
 app/.build*/
+app/build/
+app/ListenArc/Resources/AdModel/ModernBERTPOC/
 app/.uv-cache/
 app/*.xcodeproj/
 benchmarks/goldentest/.build/

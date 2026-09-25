@@ -4,6 +4,12 @@ A feasibility experiment: can an iOS podcast app transcribe episodes and detect 
 entirely on device, using Apple's `SpeechAnalyzer` (Speech framework) and
 `SystemLanguageModel` (FoundationModels)?
 
+The learned-model matrix, W7 replay, v3/v4 corpus evaluator, and tuning scripts
+were retired on 2026-09-24. ASR, chapter tools, and the standalone lexical
+baseline remain. Historical reports below do not describe a currently shipped
+learned model. The curated corpus and its validator live in
+[`ad-detection-model/`](../ad-detection-model/README.md).
+
 **Read [`ASSESSMENT.md`](ASSESSMENT.md) for the original four-show results and
 [`ASSESSMENT2.MD`](ASSESSMENT2.MD) for the chart-corpus results.**
 
@@ -24,7 +30,7 @@ entirely on device, using Apple's `SpeechAnalyzer` (Speech framework) and
 
 > **Canonical lexical-v3:** `scripts/lexical_detector.py` is the current
 > model-free Python detector. See [`LEXICAL-V3.md`](LEXICAL-V3.md) for its
-> evidence design, exact acceptance gates, corpus caveats, and evaluator/golden
+> evidence design, exact acceptance gates, historical corpus caveats, and regression/golden
 > test commands. The standalone Swift golden executable now validates the
 > lexical-v3 port against its versioned Python fixture.
 

@@ -36,7 +36,7 @@ final class AdModelAdapterTests: XCTestCase {
         let decoded = try JSONDecoder().decode(AdModelConfig.self, from: JSONEncoder().encode(config))
         XCTAssertEqual(decoded.startCalibration, calibration)
         XCTAssertEqual(decoded.endCalibration, calibration)
-        XCTAssertTrue(AdModelStore.supportedSchemaVersions.contains(5))
+        XCTAssertEqual(decoded.schemaVersion, 5)
     }
 
     func testCalibrationInterpolatesAndClampsIsotonicKnots() throws {
@@ -94,24 +94,6 @@ final class AdModelAdapterTests: XCTestCase {
 
         let config = try JSONDecoder().decode(AdModelConfig.self, from: data)
         XCTAssertNil(config.calibration)
-    }
-
-    func testV2AdapterWithoutCalibrationIsShadowOnlyAndPreservesEmptyLineCount() async throws {
-        let detector = try await AdModelStore.shared.makeDetector()
-        let config = AdModelConfig(
-            schemaVersion: 2,
-            modelVersion: "v2",
-            experimental: true,
-            gatePassed: false,
-            failedCriteria: [],
-            windowTokens: 512,
-            strideTokens: 256)
-        let adapter = AdModelV2Adapter(detector: detector, config: config)
-
-        XCTAssertEqual(adapter.version, "v2")
-        XCTAssertFalse(adapter.isCalibrated)
-        let values = try await adapter.lineProbabilities(for: [])
-        XCTAssertEqual(values, [])
     }
 
     func testIncompleteInstalledReleaseCannotContributeAStrayVocabulary() throws {
@@ -180,18 +162,6 @@ final class AdModelAdapterTests: XCTestCase {
         }
     }
 
-    func testCompiledCacheInvalidatesForMissingOrDifferentPackageIdentity() {
-        XCTAssertTrue(AdModelStore.needsCompilation(
-            compiledExists: false, compiledIdentity: "same",
-            packageIdentity: "same"))
-        XCTAssertTrue(AdModelStore.needsCompilation(
-            compiledExists: true, compiledIdentity: "old",
-            packageIdentity: "new"))
-        XCTAssertFalse(AdModelStore.needsCompilation(
-            compiledExists: true, compiledIdentity: "same",
-            packageIdentity: "same"))
-    }
-
     func testInvalidActivationPreservesLastWorkingRelease() throws {
         let parent = temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: parent) }
@@ -247,6 +217,50 @@ final class AdModelAdapterTests: XCTestCase {
         XCTAssertEqual(try AdModelReleaseLayout.validateInstalled(at: active).identity,
                        identity)
         XCTAssertFalse(FileManager.default.fileExists(atPath: previous.path))
+    }
+
+    func testExplicitRollbackSwapsOnlyValidatedReleasesAndSupportsRetry() throws {
+        enum ProbeFailure: Error { case unusable }
+        let parent = temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: parent) }
+        try FileManager.default.createDirectory(at: parent, withIntermediateDirectories: true)
+        let active = parent.appending(path: "models")
+        let previous = parent.appending(path: "models.previous")
+        try makeLegacyRelease(at: active, modelBytes: "active")
+        try makeLegacyRelease(at: previous, modelBytes: "previous")
+        let activeIdentity = try AdModelReleaseLayout.validateInstalled(at: active).identity
+        let previousIdentity = try AdModelReleaseLayout.validateInstalled(at: previous).identity
+
+        XCTAssertThrowsError(try AdModelReleaseLayout.rollback(
+            activeDirectory: active, validateUsability: { _ in throw ProbeFailure.unusable }))
+        XCTAssertEqual(try AdModelReleaseLayout.validateInstalled(at: active).identity, activeIdentity)
+        XCTAssertEqual(try AdModelReleaseLayout.validateInstalled(at: previous).identity, previousIdentity)
+
+        let restored = try AdModelReleaseLayout.rollback(activeDirectory: active)
+        XCTAssertEqual(restored.identity, previousIdentity)
+        XCTAssertEqual(try AdModelReleaseLayout.validateInstalled(at: active).identity, previousIdentity)
+        XCTAssertEqual(try AdModelReleaseLayout.validateInstalled(at: previous).identity, activeIdentity)
+    }
+
+    func testInterruptedRollbackReconstitutesActiveAndPreviousPair() throws {
+        let parent = temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: parent) }
+        try FileManager.default.createDirectory(at: parent, withIntermediateDirectories: true)
+        let active = parent.appending(path: "models")
+        let previous = parent.appending(path: "models.previous")
+        let staging = parent.appending(path: ".models-rollback-in-progress")
+        try makeLegacyRelease(at: active, modelBytes: "active")
+        try makeLegacyRelease(at: previous, modelBytes: "previous")
+        let oldActive = try AdModelReleaseLayout.validateInstalled(at: active).identity
+        let rollbackTarget = try AdModelReleaseLayout.validateInstalled(at: previous).identity
+        try FileManager.default.moveItem(at: active, to: staging)
+        try FileManager.default.moveItem(at: previous, to: active)
+
+        try AdModelReleaseLayout.recoverInterruptedActivation(activeDirectory: active)
+
+        XCTAssertEqual(try AdModelReleaseLayout.validateInstalled(at: active).identity, rollbackTarget)
+        XCTAssertEqual(try AdModelReleaseLayout.validateInstalled(at: previous).identity, oldActive)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: staging.path))
     }
 
     private func temporaryDirectory() -> URL {

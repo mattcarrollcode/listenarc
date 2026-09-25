@@ -888,6 +888,8 @@ final class Pipeline {
             // provenance to one release for the whole run. Activation cannot
             // interleave and produce a mixed-release result.
             release = try await AdModelStore.shared.detectionReleaseSnapshot()
+        } catch is CancellationError {
+            throw CancellationError()
         } catch {
             try ensureLive(episodeID)
             Diagnostics.emit("Pipeline.error", outcome: "failed", error: error)
@@ -901,110 +903,85 @@ final class Pipeline {
         try Task.checkCancellation()
         progress(Self.analysisPolicyLoaded)
 
-        // Do not let model availability determine whether the lexical pass
-        // runs. The adapter is an optional enhancement to the same engine
-        // invocation, never a second producer of SwiftData segments.
+        // A qualified text model owns the dense word intervals. Lexical
+        // detection remains available when the model cannot be used.
         let adapter = release.adapter
         let modelReleaseIdentity = release.identity
         // Compiling or loading the Core ML release is the one part of this
         // stage the first episode after launch pays for and later ones don't.
         progress(Self.analysisModelReady)
 
-        var modelProbabilities: [Double]?
-        var trainedBoundaries = AdDetectionCore.AdSpanDecoder.Scores()
-        var verificationContext: AdVerificationContext?
+        var denseDetectionResult: AdEngineResult?
         var degradation: String?
-        var modelIsCalibrated = false
         if let adapter {
-            modelIsCalibrated = adapter.isCalibrated
-            if modelIsCalibrated {
+            if adapter.isCalibrated {
                 do {
                     // Inference is the long pole; the detector reports one
                     // step per window and this maps that onto the stage's
                     // share of the bar. The callback arrives on the model
                     // actor, so hop before touching progress state.
                     let span = Self.analysisFusionStart - Self.analysisModelReady
-                    let prediction = try await adapter.prediction(
-                        for: transcript, episodeDuration: episode.duration > 0 ? episode.duration : nil
-                    ) { window in
+                    let reportProgress: @Sendable (Double) -> Void = { window in
                         Task { @MainActor in
                             progress(Self.analysisModelReady + window * span)
                         }
                     }
-                    modelProbabilities = prediction.probabilities
-                    verificationContext = prediction.verificationContext
-                    trainedBoundaries = .init(starts: prediction.boundaries.starts, ends: prediction.boundaries.ends,
-                        deferVerification: adapter.hasVerifier && prediction.verificationContext != nil)
+                    guard let densePrediction = try await adapter.densePredictionIfAvailable(
+                        for: transcript, episodeDuration: episode.duration > 0 ? episode.duration : nil,
+                        progress: reportProgress) else { throw ModernBERTInferenceError.invalidOutput }
+                    denseDetectionResult = try ModernBERTPipelineIntegration
+                        .detectionResult(from: densePrediction)
                     try ensureLive(episodeID)
                 } catch is CancellationError {
                     throw CancellationError()
                 } catch {
                     try ensureLive(episodeID)
                     degradation = "inference_failed"
-                    // A malformed output (including a wrong line count) is not a
-                    // reason to drop lexical results. Ignore just this model pass.
+                    // Ignore the failed model pass and run lexical detection.
                     Diagnostics.emit("detection.inference", outcome: "failed", episode: episodeID, error: error)
-                    modelProbabilities = nil
-                    modelIsCalibrated = false
+                    denseDetectionResult = nil
                 }
             } else {
                 degradation = "uncalibrated_release"
-                // Raw scores from an uncalibrated release are shadow-only. Do
-                // not spend a Core ML pass on probabilities that the engine
-                // is forbidden to consume.
-                modelProbabilities = nil
             }
         } else {
-            degradation = "model_unavailable"
-            modelProbabilities = nil
+            degradation = release.modelLoadFailure == nil ? "model_unavailable" : "model_load_failed"
+            if let failure = release.modelLoadFailure {
+                Diagnostics.emit("detection.model_load", outcome: "failed", episode: episodeID,
+                                 fields: ["reason": failure])
+            }
         }
 
         progress(Self.analysisFusionStart)
 
         let duration = max(episode.duration, transcript.last?.end ?? 0)
-        let emitModelOnly = modelIsCalibrated && AdModelSettings.skipModelBlocks
         let showTitle = episode.podcast?.title
-        let detection = await Self.runDetection(
-            transcript: transcript,
-            episodeDuration: duration,
-            modelProbabilities: modelProbabilities,
-            policy: policy,
-            modelIsCalibrated: modelIsCalibrated,
-            emitModelOnly: emitModelOnly,
-            showTitle: showTitle, trainedBoundaries: trainedBoundaries)
+        let detection: DetectionExecution
+        if let denseDetectionResult {
+            detection = DetectionExecution(result: denseDetectionResult, ranOnMainThread: false)
+        } else {
+            detection = await Self.runDetection(
+                transcript: transcript,
+                episodeDuration: duration,
+                modelProbabilities: nil,
+                policy: policy,
+                modelIsCalibrated: false,
+                emitModelOnly: false,
+                showTitle: showTitle)
+        }
         try ensureLive(episodeID)
         try Task.checkCancellation()
-        var result = detection.result
-        if let adapter, adapter.hasVerifier {
-            do {
-                guard let verificationContext else { throw AdModelAdapterError.invalidVerificationContext }
-                let scores = try await adapter.verify(result.blocks.map { .init(start: $0.start, end: $0.end) },
-                                                      context: verificationContext)
-                try ensureLive(episodeID)
-                result = try result.applyingVerification(scores, threshold: adapter.verifierThreshold)
-            } catch is CancellationError { throw CancellationError() }
-            catch {
-                try ensureLive(episodeID)
-                degradation = "verification_failed"
-                result = .init(blocks: [])
-                Diagnostics.emit("detection.verification", outcome: "failed", episode: episodeID, error: error)
-            }
-        }
+        let result = detection.result
         Diagnostics.emit("detection.fusion", outcome: "succeeded", episode: episodeID,
-                         fields: ["blocks": "\(result.blocks.count)", "calibrated": "\(modelIsCalibrated)", "model_consumed": "\(modelProbabilities != nil)"])
+                         fields: ["blocks": "\(result.blocks.count)", "calibrated": "\(adapter?.isCalibrated == true)", "model_consumed": "\(denseDetectionResult != nil)"])
         progress(Self.analysisFusionDone)
         if let generation {
             try requireCurrentGeneration(generation, episodeID: episodeID)
         }
 
-        let mayPersistModelOnly = modelIsCalibrated && emitModelOnly
-
         var committedSegments: [DetectionSegmentCommit] = []
         for block in result.blocks {
-            // Keep this persistence-side guard even though uncalibrated scores
-            // are withheld from the engine above. It protects this boundary
-            // if a future engine policy exposes a diagnostic model-only block.
-            guard block.source != .model || mayPersistModelOnly else { continue }
+            guard block.source != .model || denseDetectionResult != nil else { continue }
 
             committedSegments.append(DetectionSegmentCommit(
                 start: block.start, end: block.end,
@@ -1015,7 +992,7 @@ final class Pipeline {
             .replaceDetectionResults(
                 episode, segments: committedSegments,
                 policyVersion: policy.policyVersion,
-                modelVersion: modelProbabilities == nil
+                modelVersion: denseDetectionResult == nil
                     ? "model-none" : (adapter?.version ?? "model-unknown"),
                 buildIdentity: AppVersion.sourceHash,
                 releaseIdentity: modelReleaseIdentity, degradation: degradation)

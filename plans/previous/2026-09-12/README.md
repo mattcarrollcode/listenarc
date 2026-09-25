@@ -6,6 +6,6 @@ acquisition instructions. Their content is historical and may contain stale path
 counts, or proposed work that was never implemented. Archiving is not a claim that
 every task in every document was completed.
 
-Use `../../AD-DETECTION-TRAINING.md` for the current training plan. Paths inside
-the archived documents are preserved as originally written, not rewritten for this
-new directory. All older files already in `previous/` were left untouched.
+Obsolete model/acquisition plans were removed in the September24 reset. Use
+`../../AD-DETECTION-MODERNBERT-TRAINING.md` for current training work. Remaining
+documents describe historical app logging/background work.

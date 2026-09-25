@@ -18,7 +18,7 @@ final class CarPlayTests: XCTestCase {
 
     func testCarPlayUsesPersistentQueueOrderAndFollowedShowsWithoutPhoneView() throws {
         let container = try ModelContainer(for: Podcast.self, Episode.self, AdSegment.self, Chapter.self, Annotation.self,
-            configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+            configurations: ModelConfiguration(isStoredInMemoryOnly: true, cloudKitDatabase: .none))
         let context = container.mainContext
         let show = Podcast(feedURL: "https://example.test/feed", title: "Show")
         let unfollowed = Podcast(feedURL: "https://example.test/other", title: "Other"); unfollowed.isFollowed = false

@@ -31,12 +31,20 @@ enum AdModelReleaseLayout {
     struct Validated: Sendable {
         let descriptor: AdModelReleaseDescriptor
         let identity: String
+        var isNextGen: Bool = false
+        var isModernBERT: Bool = false
     }
 
     static func validateInstalled(
         at directory: URL,
         fileManager: FileManager = .default
     ) throws -> Validated {
+        if fileManager.fileExists(atPath: directory.appending(path: "manifest.json").path) {
+            return try validateModernBERT(at: directory, fileManager: fileManager)
+        }
+        if AdNextGenArtifact.isDeclared(at: directory) {
+            return try validateNextGen(at: directory, fileManager: fileManager)
+        }
         let package = directory.appending(path: packageName)
         let config = directory.appending(path: configName)
         let vocabulary = directory.appending(path: vocabularyPath)
@@ -106,6 +114,56 @@ enum AdModelReleaseLayout {
             identity: SHA256.hash(data: identityData).hexString)
     }
 
+    private static func validateModernBERT(
+        at directory: URL,
+        fileManager: FileManager
+    ) throws -> Validated {
+        let artifact = try ModernBERTArtifactLoader.load(at: directory, requireQualified: true, fileManager: fileManager)
+        let policyURL = directory.appending(path: policyName)
+        guard fileManager.fileExists(atPath: policyURL.path) else {
+            throw AdModelReleaseError.missingResource(policyName)
+        }
+        _ = try AdEnginePolicy.load(from: policyURL)
+        let manifest = directory.appending(path: "manifest.json")
+        let descriptor = AdModelReleaseDescriptor(
+            schemaVersion: AdModelReleaseDescriptor.currentSchemaVersion,
+            releaseID: artifact.manifest.artifactID,
+            modelSHA256: artifact.manifest.model.sha256,
+            configSHA256: try contentSHA256(manifest, fileManager: fileManager),
+            vocabularySHA256: artifact.manifest.tokenizer.sha256,
+            policySHA256: try contentSHA256(policyURL, fileManager: fileManager))
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        return Validated(
+            descriptor: descriptor,
+            identity: SHA256.hash(data: try encoder.encode(descriptor)).hexString,
+            isModernBERT: true)
+    }
+
+    /// Same descriptor and activation/rollback directory transaction as every
+    /// other release. The config hash binds the export report, which in turn
+    /// binds encoder, heads, calibration, vocabulary, policies and release gate.
+    private static func validateNextGen(at directory: URL, fileManager: FileManager) throws -> Validated {
+        let descriptor = try JSONDecoder().decode(AdModelReleaseDescriptor.self,
+            from: Data(contentsOf: directory.appending(path: descriptorName)))
+        guard descriptor.schemaVersion == AdModelReleaseDescriptor.currentSchemaVersion else {
+            throw AdModelReleaseError.unsupportedDescriptorSchema(descriptor.schemaVersion)
+        }
+        guard descriptor.configSHA256 == (try contentSHA256(directory.appending(path: AdNextGenArtifact.reportName))),
+              descriptor.modelSHA256 == (try contentSHA256(directory.appending(path: "AdNextGenScorer.mlpackage"))),
+              descriptor.vocabularySHA256 == (try contentSHA256(directory.appending(path: "vocab.txt"))),
+              descriptor.policySHA256 == (try contentSHA256(directory.appending(path: policyName))) else {
+            throw AdModelReleaseError.hashMismatch
+        }
+        let artifact = try AdNextGenArtifact(directory: directory, requireQualified: true)
+        guard descriptor.releaseID == artifact.config.modelVersion else { throw AdModelReleaseError.hashMismatch }
+        _ = try AdEnginePolicy.load(from: directory.appending(path: policyName))
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        return Validated(descriptor: descriptor,
+            identity: SHA256.hash(data: try encoder.encode(descriptor)).hexString, isNextGen: true)
+    }
+
     /// Validates a complete staged release, then swaps the directory as one
     /// activation. The last working directory remains available for rollback.
     static func activate(
@@ -117,6 +175,14 @@ enum AdModelReleaseLayout {
         _ = try validateInstalled(at: stagedDirectory, fileManager: fileManager)
         let parent = activeDirectory.deletingLastPathComponent()
         try fileManager.createDirectory(at: parent, withIntermediateDirectories: true)
+        // Finish a crash-interrupted activation/rollback before replacing any
+        // directory. If an active package exists, it must be a validated
+        // release; never overwrite an unknown directory as though it were a
+        // known-good rollback point.
+        try recoverInterruptedActivation(activeDirectory: activeDirectory, fileManager: fileManager)
+        if fileManager.fileExists(atPath: activeDirectory.path) {
+            _ = try validateInstalled(at: activeDirectory, fileManager: fileManager)
+        }
         let candidate = parent.appending(
             path: ".model-activation-\(UUID().uuidString)")
         let previous = parent.appending(path: "models.previous")
@@ -159,6 +225,7 @@ enum AdModelReleaseLayout {
         activeDirectory: URL,
         fileManager: FileManager = .default
     ) throws {
+        try recoverInterruptedRollback(activeDirectory: activeDirectory, fileManager: fileManager)
         if (try? validateInstalled(
             at: activeDirectory, fileManager: fileManager)) != nil {
             return
@@ -184,6 +251,75 @@ enum AdModelReleaseLayout {
         }
     }
 
+    /// Explicitly swap the last validated release back into service. Both
+    /// sides are probed before mutation, and failures restore the original
+    /// active/previous pair. No model bytes are deleted by this operation.
+    @discardableResult
+    static func rollback(
+        activeDirectory: URL,
+        fileManager: FileManager = .default,
+        validateUsability: (URL) throws -> Void = { _ in }
+    ) throws -> Validated {
+        try recoverInterruptedActivation(activeDirectory: activeDirectory, fileManager: fileManager)
+        let parent = activeDirectory.deletingLastPathComponent()
+        let previous = parent.appending(path: "models.previous")
+        let staging = parent.appending(path: ".models-rollback-in-progress")
+        guard !fileManager.fileExists(atPath: staging.path) else {
+            throw AdModelReleaseError.rollbackInProgress
+        }
+        guard fileManager.fileExists(atPath: activeDirectory.path),
+              fileManager.fileExists(atPath: previous.path) else {
+            throw AdModelReleaseError.rollbackUnavailable
+        }
+        _ = try validateInstalled(at: activeDirectory, fileManager: fileManager)
+        let previousValidated = try validateInstalled(at: previous, fileManager: fileManager)
+        try validateUsability(previous)
+
+        try fileManager.moveItem(at: activeDirectory, to: staging)
+        do {
+            try fileManager.moveItem(at: previous, to: activeDirectory)
+            let restored = try validateInstalled(at: activeDirectory, fileManager: fileManager)
+            guard restored.identity == previousValidated.identity else {
+                throw AdModelReleaseError.hashMismatch
+            }
+            try validateUsability(activeDirectory)
+            try fileManager.moveItem(at: staging, to: previous)
+            return restored
+        } catch {
+            // Best-effort transactional recovery. Keep both directories if a
+            // filesystem error prevents a full swap; never remove either one.
+            if fileManager.fileExists(atPath: activeDirectory.path),
+               !fileManager.fileExists(atPath: previous.path) {
+                try? fileManager.moveItem(at: activeDirectory, to: previous)
+            }
+            if fileManager.fileExists(atPath: staging.path),
+               !fileManager.fileExists(atPath: activeDirectory.path) {
+                try? fileManager.moveItem(at: staging, to: activeDirectory)
+            }
+            throw error
+        }
+    }
+
+    private static func recoverInterruptedRollback(
+        activeDirectory: URL,
+        fileManager: FileManager
+    ) throws {
+        let parent = activeDirectory.deletingLastPathComponent()
+        let previous = parent.appending(path: "models.previous")
+        let staging = parent.appending(path: ".models-rollback-in-progress")
+        guard fileManager.fileExists(atPath: staging.path),
+              (try? validateInstalled(at: staging, fileManager: fileManager)) != nil else { return }
+
+        let activeValid = (try? validateInstalled(at: activeDirectory, fileManager: fileManager)) != nil
+        let previousValid = (try? validateInstalled(at: previous, fileManager: fileManager)) != nil
+        if !activeValid, previousValid {
+            try fileManager.moveItem(at: previous, to: activeDirectory)
+            try fileManager.moveItem(at: staging, to: previous)
+        } else if activeValid, !fileManager.fileExists(atPath: previous.path) {
+            try fileManager.moveItem(at: staging, to: previous)
+        }
+    }
+
     static func contentSHA256(
         _ url: URL, fileManager: FileManager = .default
     ) throws -> String {
@@ -192,6 +328,13 @@ enum AdModelReleaseLayout {
             throw AdModelReleaseError.missingResource(url.lastPathComponent)
         }
         var digest = SHA256()
+        func hashFile(_ file: URL) throws {
+            let handle = try FileHandle(forReadingFrom: file)
+            defer { try? handle.close() }
+            while let chunk = try handle.read(upToCount: 1_048_576), !chunk.isEmpty {
+                digest.update(data: chunk)
+            }
+        }
         if isDirectory.boolValue {
             let keys: [URLResourceKey] = [.isRegularFileKey]
             let files = try fileManager.contentsOfDirectory(
@@ -213,11 +356,11 @@ enum AdModelReleaseLayout {
                 let relative = String(file.path.dropFirst(url.path.count))
                 digest.update(data: Data(relative.utf8))
                 digest.update(data: Data([0]))
-                digest.update(data: try Data(contentsOf: file))
+                try hashFile(file)
                 digest.update(data: Data([0]))
             }
         } else {
-            digest.update(data: try Data(contentsOf: url))
+            try hashFile(url)
         }
         return digest.finalize().hexString
     }
@@ -264,6 +407,8 @@ enum AdModelReleaseError: LocalizedError {
     case unsupportedDescriptorSchema(Int)
     case hashMismatch
     case emptyVocabulary
+    case rollbackUnavailable
+    case rollbackInProgress
 
     var errorDescription: String? {
         switch self {
@@ -272,6 +417,8 @@ enum AdModelReleaseError: LocalizedError {
             return "Unsupported model release descriptor schema \(version)."
         case .hashMismatch: return "The model release does not match its descriptor hashes."
         case .emptyVocabulary: return "The model release vocabulary is empty."
+        case .rollbackUnavailable: return "No validated previous model release is available to restore."
+        case .rollbackInProgress: return "A previous model rollback transaction must be recovered first."
         }
     }
 }

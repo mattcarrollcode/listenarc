@@ -1,26 +1,30 @@
 # ListenArc
 
-ListenArc is an iPhone podcast player that transcribes episodes on device and combines lexical and learned signals to identify skippable ad blocks. This repository contains the generated iOS app project specification, the pure detection package, Python model/corpus tooling, reproducible benchmarks, release evidence, and the static project site.
+ListenArc is an iPhone podcast player that transcribes episodes on device and identifies skippable ad blocks. The learned-model system is being reset; the app currently retains its lexical fallback while a new text-only ModernBERT model is planned. This repository contains the iOS app, shared detection code, preserved training/benchmark inputs and the static project site.
 
 ## Prerequisites
 
 - macOS with Xcode 27 or later and at least one available iPhone simulator runtime for app tests. The app still supports iOS 26.
 - The watchOS platform (Xcode → Settings → Components). The `ListenArc` scheme embeds the Apple Watch app, and Xcode refuses to build it without watchOS installed.
 - Swift 6 and [XcodeGen](https://github.com/yonaskolb/XcodeGen).
-- Python 3.12 and [uv](https://docs.astral.sh/uv/).
-- Git LFS for the bundled model weights. After cloning, run `git lfs install`
-  and `git lfs pull` before building the app.
+- Python 3.12 or later; `pytest` for the general repository script tests.
+- No model weights are currently bundled. Git LFS rules remain for future model artifacts.
 - A connected, unlocked, trusted iPhone for device-only validation.
 - `ffmpeg` and enabled Apple Intelligence/Speech assets only for the optional transcription and Foundation Models benchmarks.
 
-Create the locked Python environment once:
+Validate the preserved model inputs (no model-training dependencies required):
 
 ```bash
-cd ad-detection-model
-uv sync --locked
+python3 ad-detection-model/corpus.py
 ```
 
-`pytest` is in the development dependency group and is installed by the default development sync. Ordinary verification never trains a production model, exports a release, signs, uploads, downloads a corpus, or consumes a one-shot evaluation receipt. Training-resume tests use small synthetic fixtures in temporary directories.
+Ordinary verification never trains a production model, exports a release, signs,
+uploads or downloads a corpus. A new training environment will be pinned as part
+of the ModernBERT implementation plan.
+
+For the repository's pytest-based release/premerge tests, install
+`scripts/requirements-test.txt` into your own virtual environment. The retired
+model-training environment is not required; corpus validation uses only stdlib.
 
 ## Repository map
 
@@ -33,8 +37,8 @@ uv sync --locked
 | `app/Packages/AdDetectionCore` | Pure detection library plus the shared `ad-engine-replay` executable. |
 | `app/Packages/LibraryTransferCore` | Portable library schema, encrypted streaming archives, and causal-register prototype. |
 | `app/Tests` | Hosted app, persistence, integration, migration, and behavior tests. |
-| `ad-detection-model` | Fresh, resumable top-100 YouTube podcast / SponsorBlock corpus collector. |
-| `benchmarks` | Historical fixtures, frozen parser snapshots, replay matrix, macOS/device experiments, and reports. |
+| `ad-detection-model` | Preserved 1,000 transcript/annotation pairs, 32 manual benchmark episodes, backups and validator. |
+| `benchmarks` | Retained ASR/chapter tools and app regression fixtures; not model-training inputs. |
 | `scripts` | Build identity, device installation, release, and tiered verification entry points. |
 | `website` | Static public site and its fallback/accessibility tests. |
 | `plans` | Active implementation records and archived design inputs; not an authoritative dataset location. |
@@ -99,7 +103,7 @@ It requires an available iPhone simulator as well as the SDKs. An explicit
 The tiers are independent; `all` runs fast, corpus, and simulator, but never the device tier.
 
 ```bash
-scripts/verify.sh fast       # hermetic Python, shell/matrix/replay, Node, Swift, resources
+scripts/verify.sh fast       # corpus-validator tests, app/native/Swift checks
 scripts/verify.sh corpus     # cached corpus tests, offline validation, stored evidence
 scripts/verify.sh sdk        # compile iPhone, Watch, widgets and hosted tests; no test execution
 scripts/verify.sh simulator  # discover an installed runtime, regenerate, test the app
@@ -107,15 +111,25 @@ LISTENARC_DEVICE_ID=<uuid> scripts/verify.sh device
 scripts/verify.sh all
 ```
 
-The fast tier includes the collector's Python tests, browser acquisition/review checks, both Swift packages, and native storage/feed/Watch contract tests. The native harnesses run actual app sources with small platform-boundary shims; they do not simulate iOS or WatchConnectivity. The corpus tier audits locally acquired pairs without network access. The simulator tier discovers an available installed iPhone runtime, or accepts an explicit `LISTENARC_SIMULATOR_DESTINATION`. The SDK tier needs the iOS and watchOS SDKs, but no simulator runtime. Run verification locally; this repository has no GitHub Actions CI workflows. Signing, TestFlight upload, expensive inference, corpus downloads, training, and Core ML export are separate operations.
+The fast tier includes corpus-validator unit tests, both Swift packages, website
+checks and native storage/feed/Watch contracts. The corpus tier validates all
+preserved input hashes and identities offline. Native harnesses use actual app
+sources with platform-boundary shims, not iOS/WatchConnectivity simulation. Simulator
+verification discovers an installed iPhone runtime or uses
+`LISTENARC_SIMULATOR_DESTINATION`; SDK verification needs iOS/watchOS SDKs but no
+runtime. Signing, TestFlight, training and Core ML export are separate operations.
 
 The latest [repository review](docs/2026-09-20-repository-review.md) records verified fixes, validation limits, and recommended next work.
 
 ## Data and model workflow
 
-The model directory was reset at the user's request on September 8, 2026. Previous model tooling, datasets, reports, and release evidence there are retired; old plans and benchmark instructions may reference those removed files. The active runtime bundle at `app/ListenArc/Resources/AdModel` is unchanged.
-
-See [the new collector](ad-detection-model/README.md) for acquisition, quality filters, resume/stop commands, rate-limit handling, and licensing. It targets 5,000 eligible transcript/SponsorBlock pairs from the frozen YouTube US top-100 podcast chart. Acquired data stays local and gitignored. The first model trained on that corpus ships in the bundle; see [its delivery report](ad-detection-model/reports/PRODUCTION-MODEL.md) for results and open work.
+The September24 reset preserves 1,000 Apple-transcribed, ad-annotated episodes and
+the 32 user-reviewed benchmark episodes. Old training systems and bundled model
+artifacts are retired. No replacement model is claimed to be trained or shipped.
+See [corpus preservation/restore](ad-detection-model/README.md) and the active
+[ModernBERT training plan](plans/AD-DETECTION-MODERNBERT-TRAINING.md). Training uses
+only the preserved corpus; manual reviews are benchmark-only. Playback, Apple ASR,
+and the existing deployment mechanism are retained.
 
 ## Chapters
 

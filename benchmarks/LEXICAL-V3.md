@@ -8,8 +8,9 @@ load a learned model, publisher chapters, or SponsorBlock at detection time.
 
 The metric snapshots named below live in `/private/tmp` and are deliberately
 not benchmark source files. They are useful provenance for the candidate run,
-but they are not a checked-in release result. Re-run the evaluator after
-changing the detector and record the resulting artifact alongside the change.
+but they are not a checked-in release result. The v3/v4 corpus evaluator and
+W7 replay were retired on 2026-09-24 along with the old model corpus. Their
+results below are historical; use the retained regression commands below.
 
 ## Design
 
@@ -119,7 +120,7 @@ These are precision safeguards, not post-hoc labels. The detector's emitted
 
 ## Evaluation semantics
 
-[`scripts/evaluate_lexical_v3.py`](scripts/evaluate_lexical_v3.py) resolves
+The retired `evaluate_lexical_v3.py` resolved
 transcripts and labels from the read-only `ad-detection-model` corpus, with
 the local benchmark transcript fallback. It reports interval seconds, not
 transcript-row counts:
@@ -238,46 +239,17 @@ corpus-level CPR/precision and per-rule audit in the release decision.
   fixture. The `goldentest` Swift executable validates the lexical-v3 port
   against its versioned Python output fixture.
 
-## Reproduce the evaluator and tests
+## Run the retained regression tests
 
 From the repository root:
 
 ```bash
-cd benchmarks
-
-# Current v3 and v4 partition report (reads the model corpus; no model training)
-python3 scripts/evaluate_lexical_v3.py --corpus both
-
-# Focused hard-negative census
-python3 scripts/evaluate_lexical_v3.py \
-  --corpus v3 --partitions hard_negative
-
-# Optional JSON report for review or comparison
-python3 scripts/evaluate_lexical_v3.py --corpus both \
-  --out /private/tmp/lexical-v3-current.json
-
-# Feed freshly generated v3 candidates through the exact Swift engine replay.
-python3 scripts/lexical_detector.py --manifest data/top100/manifest.json \
-  --out /private/tmp/top100-lexical-v3.json
-python3 scripts/lexical_detector.py \
-  --out /private/tmp/gold-lexical-v3.json
-python3 scripts/run_ad_engine_w7.py \
-  --top100-lexical /private/tmp/top100-lexical-v3.json \
-  --gold-lexical /private/tmp/gold-lexical-v3.json \
-  --output /private/tmp/ad-engine-lexical-v3.json
-
-# Deterministic Python parser and metadata regression tests
-python3 scripts/test_benchmarks.py
-
-# Swift lexical-v3 golden parity fixture
-swift build --package-path goldentest -c release
-goldentest/.build/release/goldentest "$(pwd)/golden"
+python3 -B -m unittest discover -s benchmarks/scripts -p 'test_benchmarks.py' -v
+swift build --package-path benchmarks/goldentest -c release
+benchmarks/goldentest/.build/release/goldentest "$(pwd)/benchmarks/golden"
+swift test --package-path app/Packages/AdDetectionCore
 ```
 
-The evaluator discovers episode paths under `../ad-detection-model` and falls
-back to `benchmarks/data` when available. If a transcript or label is missing,
-the run fails closed. Before
-accepting a detector change, inspect both the printed partition report and the
-JSON `falseAlarms`/`perEpisode` traces, then run the four-gold Swift fixture
-and the Python regression suite. Do not describe v4 train-only output or a
+The removed v3/v4 evaluator and W7 replay commands cannot be rerun against
+the retired corpus. Do not describe the historical v4 train-only output or
 12-episode zero-error hard-negative result as an independent production FPR.

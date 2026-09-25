@@ -1,9 +1,0 @@
-{
-  "cause": "The archived decoder artifacts are not compatible with the current pinned policy/input validation. Their shared mutable lexical input no longer exists; matrix.json is the newly pinned baseline.",
-  "error": "V3EvaluationError: prediction decoder policy does not match the frozen policy",
-  "models": {},
-  "schemaVersion": 1,
-  "status": "not-reproduced",
-  "target": "ad-detection-model/reports/023-sponsorblock-only-model-benchmark.json",
-  "targetSha256": "db15103881bccb88d52a7c5457973a4a35c12bd165dde90105be9a6fa508793b"
-}

@@ -133,7 +133,7 @@ final class BackgroundReliabilityTests: XCTestCase {
 
     func testCheckpointRecordsTimebaseAndAudioIdentity() throws {
         let container = try ModelContainer(for: Episode.self, Podcast.self, AdSegment.self, Chapter.self, Annotation.self,
-            configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+            configurations: ModelConfiguration(isStoredInMemoryOnly: true, cloudKitDatabase: .none))
         let episode = Episode(guid: "fixture", title: "Fixture", pubDate: .now, duration: 100,
                               enclosureURL: "https://example.invalid/audio")
         container.mainContext.insert(episode)

@@ -9,10 +9,8 @@ settings:
   base:
     SWIFT_VERSION: "6.0"
     SWIFT_APPROACHABLE_CONCURRENCY: YES
-    # The ad model is loaded by name through `AdModelStore`, never through a
-    # generated wrapper class. Xcode still compiles the .mlpackage into
-    # AdClassifier.mlmodelc in the bundle; this only suppresses the unused
-    # Swift interface it would otherwise emit alongside it.
+    # A qualified text ModernBERT artifact is loaded at runtime through
+    # AdModelStore. No model package is bundled by the project.
     COREML_CODEGEN_LANGUAGE: None
     # Xcode's recommended settings, applied here rather than through the
     # "Update to recommended settings" sheet, which would edit the generated
@@ -48,6 +46,17 @@ schemes:
     test:
       targets:
         - ListenArcTests
+      environmentVariables:
+        LISTENARC_MODERNBERT_SMOKE_MODEL_PATH: $(LISTENARC_MODERNBERT_SMOKE_MODEL_PATH)
+        LISTENARC_MODERNBERT_SMOKE_TOKENIZER_PATH: $(LISTENARC_MODERNBERT_SMOKE_TOKENIZER_PATH)
+        LISTENARC_MODERNBERT_CANDIDATE_PATH: $(LISTENARC_MODERNBERT_CANDIDATE_PATH)
+        LISTENARC_MODERNBERT_FREEZE_PATH: $(LISTENARC_MODERNBERT_FREEZE_PATH)
+        LISTENARC_MODERNBERT_HUMAN32_MANIFEST_PATH: $(LISTENARC_MODERNBERT_HUMAN32_MANIFEST_PATH)
+        LISTENARC_MODERNBERT_RUNS_PATH: $(LISTENARC_MODERNBERT_RUNS_PATH)
+  ListenArcWatch:
+    build:
+      targets:
+        ListenArcWatch: all
 targets:
   ListenArc:
     type: application
