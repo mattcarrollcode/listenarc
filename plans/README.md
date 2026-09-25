@@ -8,6 +8,15 @@ are the final grader, never fitting/calibration data. Obsolete ad-model,
 acquisition, SponsorBlock, NextGen, POC and recovery plans have been removed;
 Git history retains them. See [preservation instructions](../ad-detection-model/README.md).
 
+[Google Colab execution plan](AD-DETECTION-MODERNBERT-COLAB.md) covers the CUDA
+port, private corpus transfer, interruption recovery and return to the Mac for
+Core ML export and the same human32 benchmark. It does not change the model or
+data requirements of the active training plan.
+
+[Runpod A100 executable handoff](AD-DETECTION-MODERNBERT-RUNPOD.md) provides the
+implemented CUDA/BF16 workflow, automatic corpus restore, pilot, resumable campaign,
+and verified return to the Mac. Use this for the current cloud training attempt.
+
 ## App work (retained)
 
 - [Performance audit](PERFORMANCE-AUDIT.md)

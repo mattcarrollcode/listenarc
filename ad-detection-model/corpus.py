@@ -296,6 +296,23 @@ class Validator:
 
 def validate(root, *, expected_episodes=1000, expected_shows=399, expected_benchmark=32):
     """Validate without writing. Count overrides support small isolated fixtures."""
+    return _validate(root, expected_episodes=expected_episodes, expected_shows=expected_shows,
+                     expected_benchmark=expected_benchmark, training_scope=False)
+
+
+def validate_training(root, *, expected_episodes=1000, expected_shows=399, expected_benchmark=32):
+    """Validate all training bytes, but only benchmark manifest and transcript inputs.
+
+    Benchmark inventory, recovery copies, manual labels, source records and audio
+    are deliberately outside this scope, even when present on disk.
+    A tracked archive containing manual labels stays compressed and unused;
+    cloud restores need only human32/manifest.json and human32/transcripts/*.
+    """
+    return _validate(root, expected_episodes=expected_episodes, expected_shows=expected_shows,
+                     expected_benchmark=expected_benchmark, training_scope=True)
+
+
+def _validate(root, *, expected_episodes, expected_shows, expected_benchmark, training_scope):
     root = Path(root).resolve()
     validator = Validator()
     training_base, human_base = root / "text-corpus-v1", root / "human32"
@@ -303,7 +320,9 @@ def validate(root, *, expected_episodes=1000, expected_shows=399, expected_bench
         training_base, "listenarc_text_corpus", expected_episodes))
     human = validator.attempt("benchmark manifest", lambda: validator.manifest(
         human_base, "listenarc_human32_benchmark", expected_benchmark))
-    originals = validator.attempt("benchmark recovery", lambda: validator.recovery(human_base, expected_benchmark))
+    originals = None
+    if not training_scope:
+        originals = validator.attempt("benchmark recovery", lambda: validator.recovery(human_base, expected_benchmark))
     if training:
         validator.attempt("training inventory", lambda: validator.inventory(training_base, training))
         def training_policy():
@@ -318,7 +337,18 @@ def validate(root, *, expected_episodes=1000, expected_shows=399, expected_bench
         for row in training["records"]:
             validator.attempt(row["episode_id"], lambda row=row: validator.training_row(training_base, row))
     if human:
-        validator.attempt("benchmark inventory", lambda: validator.inventory(human_base, human, benchmark=True))
+        if training_scope:
+            def benchmark_input(row):
+                descriptor = row["files"]["transcript"]
+                require(Path(descriptor["path"]).parts[0] == "transcripts",
+                        "unexpected benchmark transcript location")
+                transcript = read_json(validator.file(human_base, descriptor))
+                require(isinstance(transcript, dict) and isinstance(transcript.get("segments"), list),
+                        "invalid benchmark transcript")
+            for row in human["records"]:
+                validator.attempt(row["episode_id"], lambda row=row: benchmark_input(row))
+        else:
+            validator.attempt("benchmark inventory", lambda: validator.inventory(human_base, human, benchmark=True))
         validator.attempt("benchmark policy", lambda: require(
             human["training_allowed"] is False and human["calibration_allowed"] is False
             and human["historically_exposed"] is True and human["label_authority"] == "user_manual_reviews",
@@ -329,11 +359,14 @@ def validate(root, *, expected_episodes=1000, expected_shows=399, expected_bench
             for row in human["records"]:
                 validator.attempt(row["episode_id"], lambda row=row: validator.benchmark_row(
                     human_base, row, originals[row["episode_id"]]))
-    if training and originals:
+    reserved_rows = human["records"] if training_scope and human else list((originals or {}).values())
+    if training and reserved_rows:
         def disjoint():
             for field in ("episode_id", "episode_guid", "show", "audio_sha256", "transcript_sha256",
                           "feed_url", "enclosure_url", "collection_id"):
-                reserved = {r.get(field) for r in originals.values()} - {None, ""}
+                reserved = {r.get(field) or (r["files"]["transcript"]["sha256"]
+                            if field == "transcript_sha256" and training_scope else None)
+                            for r in reserved_rows} - {None, ""}
                 candidates = set()
                 for row in training["records"]:
                     metadata = row.get("source_metadata", {})

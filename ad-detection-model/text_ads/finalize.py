@@ -22,8 +22,14 @@ def _invoke(*args: str) -> None:
 def finalize(campaign_directory: Path) -> dict:
     parent = Path(campaign_directory).resolve()
     campaign = json.loads((parent / "campaign-result.json").read_text())
-    run = Path(campaign["selected_run"]).resolve()
-    if run.parent != parent or not run.is_dir() or not (run / "training-result.json").is_file():
+    selected = campaign["selected_run"]
+    if not isinstance(selected, str) or not selected or ".." in Path(selected).parts:
+        raise ValueError("selected run is not a completed campaign child")
+    # Historical receipts may name the cloud checkout. Never follow that path:
+    # only a direct child of the campaign being finalized is eligible.
+    run = parent / Path(selected).name
+    if (run.is_symlink() or run.resolve().parent != parent or not run.is_dir()
+            or not (run / "training-result.json").is_file()):
         raise ValueError("selected run is not a completed campaign child")
     config = json.loads((run / "config.json").read_text())
     if config.get("train_limit") is not None or config.get("selection_limit") is not None:
@@ -31,6 +37,9 @@ def finalize(campaign_directory: Path) -> dict:
     checkpoint = run / "best-model.safetensors"
     if not checkpoint.is_file():
         raise FileNotFoundError(checkpoint)
+    training = json.loads((run / "training-result.json").read_text())
+    if checkpoint.is_symlink() or training.get("checkpoint_sha256") != sha256(checkpoint):
+        raise ValueError("selected checkpoint digest differs from training-result")
     model = parent / "selected-model.mlpackage"
     export_receipt = parent / "selected-export.json"
     if model.exists() != export_receipt.exists():
@@ -73,9 +82,20 @@ def finalize(campaign_directory: Path) -> dict:
               "shipping_path_grade": "not_run", "physical_iphone_receipt": "not_run"}
     destination = parent / "finalize-result.json"
     content = json.dumps(result, indent=2, sort_keys=True) + "\n"
-    if destination.exists() and destination.read_text() != content:
-        raise ValueError("finalize result changed")
-    destination.write_text(content)
+    if destination.exists():
+        previous = json.loads(destination.read_text())
+        # Preserve historical receipts byte-for-byte after relocating a campaign.
+        for field in ("selected_run", "checkpoint", "coreml_package", "export_receipt",
+                      "pytorch_grade", "candidate"):
+            old_path = previous.get(field)
+            if (not isinstance(old_path, str) or ".." in Path(old_path).parts
+                    or Path(old_path).name != Path(result[field]).name):
+                raise ValueError("finalize result changed")
+            previous[field] = result[field]
+        if previous != result:
+            raise ValueError("finalize result changed")
+    else:
+        destination.write_text(content)
     return result
 
 

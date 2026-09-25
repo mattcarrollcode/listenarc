@@ -8,6 +8,12 @@ checkpoint is an integration test, **not** a qualified or released ad model.
 
 The sole implementation specification is [the training plan](../plans/AD-DETECTION-MODERNBERT-TRAINING.md).
 
+For **Runpod A100**, follow the detailed [ready-to-run cloud handoff](../plans/AD-DETECTION-MODERNBERT-RUNPOD.md).
+It includes clone/setup commands, automatic restoration of tracked corpus archives,
+CUDA BF16 pilot and smoke, the full resumable campaign, and returning weights to
+the Mac. Linux setup deliberately excludes Core ML. No A100 run has been performed
+during local preparation; its pilot is required before the full paid run.
+
 ## Validate
 
 ```sh
@@ -41,11 +47,11 @@ existing lexical detector; no smoke checkpoint is activated for users.
 FP32 is deliberate: the 2,048-token FP16 conversion smoke exceeded the plan's
 mean-logit-error tolerance (0.0105 versus 0.005), while FP32 passed.
 
-On the local M1 Pro, the full first-seed receipt counts 12,903 windows per epoch;
-this is a multi-day training campaign. `runs/full-v1/seed-20260924-lr-1e-05/`
-holds the in-progress first run. Re-running the same campaign command resumes
-from its last atomic `training-state.pt` if interrupted. Keep the Mac awake and
-monitor free disk space; do not treat a partial run as a completed model.
+On the local M1 Pro, the full first-seed receipt counts 12,903 windows per epoch.
+The local campaign is **stopped at the user's request**, including its restart
+and keep-awake jobs. Its partial files remain under `runs/full-v1`; no checkpoint
+was available when stopped. Use a fresh `runs/runpod-a100-v1` CUDA campaign, not
+the stopped Mac run's directory. Do not treat a partial run as a completed model.
 
 The 32 manual reviews currently contain 150 ads and four ad-free episodes, but
 lack explicit creative IDs, DAI flags, and multi-ad break groupings. The preserved

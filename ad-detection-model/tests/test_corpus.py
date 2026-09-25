@@ -104,6 +104,66 @@ class CorpusTests(unittest.TestCase):
     def validate(self):
         return corpus.validate(self.root, expected_episodes=1, expected_shows=1, expected_benchmark=1)
 
+    def validate_training(self):
+        return corpus.validate_training(self.root, expected_episodes=1,
+                                        expected_shows=1, expected_benchmark=1)
+
+    def test_training_scope_and_default_catalog_never_open_benchmark_labels(self):
+        sys.path.insert(0, str(MODULE.parent))
+        from text_ads.data import Catalog
+        self.write(self.train, "provenance/full-1000-v3-roles.jsonl",
+                   {"episode_id": "train", "split": "train"})
+        self.seal()
+        original_open = Path.open
+        opened = set()
+
+        def input_only(path, *args, **kwargs):
+            if path.resolve().is_relative_to(self.human.resolve()):
+                relative = path.resolve().relative_to(self.human.resolve()).as_posix()
+                self.assertIn(relative, {"manifest.json", "transcripts/human.json"})
+                opened.add(relative)
+            return original_open(path, *args, **kwargs)
+
+        with patch.object(Path, "open", input_only):
+            self.assertTrue(self.validate_training()["ok"])
+            Catalog(self.root, expected_episodes=1, expected_shows=1, expected_benchmark=1)
+        self.assertEqual(opened, {"manifest.json", "transcripts/human.json"})
+
+    def test_training_scope_accepts_only_restored_benchmark_inputs(self):
+        for path in self.human.rglob("*"):
+            if path.is_file() and path.relative_to(self.human).as_posix() not in {
+                    "manifest.json", "SHA256SUMS.json", "transcripts/human.json"}:
+                path.unlink()
+        self.assertTrue(self.validate_training()["ok"])
+        self.assertFalse(self.validate()["ok"])
+
+    def test_training_scope_checks_training_inventory_and_provenance(self):
+        for relative in ("annotations/train.json", "reviews/primary.json",
+                         "provenance/file-map.json", "SHA256SUMS.json"):
+            with self.subTest(relative=relative):
+                path = self.train / relative
+                before = path.read_bytes()
+                path.write_text("{}")
+                self.assertFalse(self.validate_training()["ok"])
+                path.write_bytes(before)
+
+    def test_training_scope_checks_benchmark_transcripts_and_isolation(self):
+        path = self.human / "transcripts/human.json"
+        before = path.read_bytes()
+        path.write_text("{}")
+        self.assertFalse(self.validate_training()["ok"])
+        path.write_bytes(before)
+        self.hm["records"][0]["show"] = "Training Show"
+        self.seal()
+        self.assertFalse(self.validate_training()["ok"])
+
+    def test_training_scope_rejects_label_disguised_as_transcript_before_open(self):
+        self.hm["records"][0]["files"]["transcript"] = self.hm["records"][0]["files"]["annotation"]
+        self.seal()
+        result = self.validate_training()
+        self.assertFalse(result["ok"])
+        self.assertTrue(any("transcript location" in e["message"] for e in result["errors"]))
+
     def change_annotation(self):
         self.tm["records"][0]["files"]["annotation"] = self.write(
             self.train, "annotations/train.json", self.annotation)

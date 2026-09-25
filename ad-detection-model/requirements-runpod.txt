@@ -1,0 +1,8 @@
+# Linux CUDA runtime is installed separately from the official cu128 wheel index.
+# Core ML export is intentionally a Mac-only step.
+torch==2.8.0
+transformers==4.56.2
+tokenizers==0.22.2
+safetensors==0.8.0
+numpy==2.2.6
+huggingface-hub==0.35.3

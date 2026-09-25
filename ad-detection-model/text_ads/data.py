@@ -67,7 +67,7 @@ class Catalog:
         self.base = self.root / "text-corpus-v1"
         self.benchmark_base = self.root / "human32"
         if verify:
-            result = corpus.validate(self.root, expected_episodes=expected_episodes,
+            result = corpus.validate_training(self.root, expected_episodes=expected_episodes,
                                      expected_shows=expected_shows,
                                      expected_benchmark=expected_benchmark)
             if not result["ok"]:
