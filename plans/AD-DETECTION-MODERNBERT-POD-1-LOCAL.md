@@ -1,7 +1,7 @@
 # ModernBERT + episode timing on a Runpod Pod — Phase 1: local preparation
 
-Status: **implemented** on branch `modernbert-timing-pod`, September 25, 2026
-(not yet committed). This phase needs no Runpod account, volume, Pod or spend.
+Status: **implemented** and committed to `main` as `b75f6f1`, September 25,
+2026. Bundle that commit for training (Phase 2). This phase needs no Runpod account, volume, Pod or spend.
 It ends with code and tests that pass locally and a frozen source commit.
 
 Implementation notes (where the code differs from the text below):
