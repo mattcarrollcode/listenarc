@@ -17,6 +17,11 @@ data requirements of the active training plan.
 implemented CUDA/BF16 workflow, automatic corpus restore, pilot, resumable campaign,
 and verified return to the Mac. Use this for the current cloud training attempt.
 
+[Runpod Flash + episode-timing plan](AD-DETECTION-MODERNBERT-FLASH.md) is the new
+implementation proposal: full-parameter ModernBERT-base fine-tuning with absolute
+word timestamps and episode duration, resumable Flash jobs, and a text-only control.
+Unlike the Pod workflow, its Flash runner and timing inputs are not yet implemented.
+
 ## App work (retained)
 
 - [Performance audit](PERFORMANCE-AUDIT.md)
