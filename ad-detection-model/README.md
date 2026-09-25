@@ -26,17 +26,20 @@ cached `answerdotai/ModernBERT-base` revision in `text_ads/__init__.py`:
 
 ```sh
 HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 .venv/bin/python -m text_ads.campaign runs/full-v1
-.venv/bin/python -m text_ads.grade run --run runs/full-v1/<selected-run> --out runs/full-v1/human32-grade
+.venv/bin/python -m text_ads.finalize runs/full-v1
 ```
 
 The campaign predeclares two learning rates at seed 20260924, then repeats the
 selected rate at seeds 20260925 and 20260926. It resumes interrupted runs from
-identity-checked checkpoints. Read `runs/full-v1/campaign-result.json` for the
-selected run; the placeholder above is not a literal directory. Grade reads the
-32 manual annotations only after freezing all 32 predictions. A PyTorch grade
-is not the final Core ML/iPhone shipping-path grade. The app will use a qualified
+identity-checked checkpoints. The finalizer requires a completed campaign;
+it exports the selected checkpoint as FP32 Core ML, freezes and grades all 32,
+and stages only an **unqualified** candidate. Grade reads the 32 manual
+annotations only after freezing all 32 predictions. A PyTorch grade is not the
+final Core ML/iPhone shipping-path grade. The app will use a qualified
 ModernBERT artifact when one is available and otherwise reports/falls back to its
 existing lexical detector; no smoke checkpoint is activated for users.
+FP32 is deliberate: the 2,048-token FP16 conversion smoke exceeded the plan's
+mean-logit-error tolerance (0.0105 versus 0.005), while FP32 passed.
 
 On the local M1 Pro, the full first-seed receipt counts 12,903 windows per epoch;
 this is a multi-day training campaign. `runs/full-v1/seed-20260924-lr-1e-05/`

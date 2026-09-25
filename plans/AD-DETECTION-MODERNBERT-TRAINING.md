@@ -9,6 +9,9 @@ Implementation progress: the preserved corpus and human32 inventories validate;
 the new `text_ads` package has role isolation, word-window supervision, the
 three-head ModernBERT, resumable campaign training, calibration, semi-Markov
 decoding, immutable benchmark grading, Core ML export and Swift app integration.
+The campaign finalizer exports and grades the selected run without app activation;
+the opt-in Swift harness and shipping-path grader can then process the same 32
+transcripts through Core ML while preserving prediction-before-label order.
 The tiny fit/export/Core ML parity is an unqualified integration test. The
 predeclared full campaign is running under `ad-detection-model/runs/full-v1/`;
 no full checkpoint, human32 score, iPhone device receipt or public release is

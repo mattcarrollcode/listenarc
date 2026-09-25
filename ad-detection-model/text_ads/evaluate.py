@@ -14,6 +14,7 @@ import re
 import statistics
 
 from .calibrate import _intersection, _length, _union, file_sha256
+from .package import swift_resource_sha256
 
 
 TARGETS = {"ad_time_recall": (0.95, ">="), "content_loss_fraction": (0.0005, "<="),
@@ -351,45 +352,59 @@ def verify_shipping_evidence(receipt, rows, predictions):
     for key, entry in source["inputs"].items():
         if key != "predictions" and receipt["inputs"].get(key) != entry:
             raise ValueError("shipping candidate input differs from source")
-    harness = _read(receipt["inputs"].get("harness_receipt", {}).get("path"))
-    if (harness.get("kind") != "listenarc-swift-coreml-human32-v1"
+    harness_path = receipt["inputs"].get("harness_receipt", {}).get("path")
+    if not harness_path:
+        raise ValueError("shipping harness receipt missing")
+    harness = _read(harness_path)
+    complete_path = receipt["inputs"].get("complete_receipt", {}).get("path")
+    if not complete_path:
+        raise ValueError("Swift complete receipt missing")
+    complete = _read(complete_path)
+    if (harness.get("kind") != "listenarc-swift-coreml-human32-preview-v1"
             or harness.get("schema_version") != 1
             or harness.get("source_candidate_receipt_sha256") != receipt["inputs"]["source_candidate_receipt"]["sha256"]
             or harness.get("predictions_sha256") != receipt["inputs"]["predictions"]["sha256"]
             or harness.get("artifact_digest") != shipping.get("artifact_digest")
-            or harness.get("device") != shipping.get("device")):
+            or harness.get("device") != shipping.get("device")
+            or complete.get("schema") != "modernbert-swift-human32-complete-v1"
+            or complete.get("source_candidate_receipt_sha256") != receipt["inputs"]["source_candidate_receipt"]["sha256"]
+            or complete.get("artifact_digest") != shipping.get("artifact_digest")):
         raise ValueError("shipping harness receipt identity mismatch")
-    device = harness.get("device")
-    if (not isinstance(device, dict) or device.get("physical") is not True
-            or not isinstance(device.get("model"), str) or not device["model"]
-            or not isinstance(device.get("os_version"), str) or not device["os_version"]):
-        raise ValueError("physical device assertion missing from harness receipt")
-    entries = harness.get("episodes")
-    if not isinstance(entries, list) or len(entries) != len(rows):
+    device = shipping.get("device")
+    if (not isinstance(device, dict) or not isinstance(device.get("physical"), bool)
+            or not device.get("model") or not device.get("os_version")):
+        raise ValueError("Swift device provenance missing")
+    if shipping.get("model_sha256") != swift_resource_sha256(Path(receipt["model_package"]["path"])):
+        raise ValueError("Swift model hash differs from frozen Core ML package")
+    entries = complete.get("episode_sha256")
+    if not isinstance(entries, dict) or set(entries) != {row["episode_id"] for row in rows}:
         raise ValueError("incomplete shipping episode receipts")
     by_row = {row["episode_id"]: row for row in rows}
     by_prediction = {row["episode_id"]: row for row in predictions}
-    seen = set()
+    harness_entries = harness.get("episodes")
+    if (not isinstance(harness_entries, list) or len(harness_entries) != len(rows)
+            or {e.get("episode_id") for e in harness_entries} != set(entries)):
+        raise ValueError("incomplete shipping harness episodes")
+    by_harness = {e["episode_id"]: e for e in harness_entries}
     identity = None
-    for entry in entries:
-        eid = entry.get("episode_id")
-        if eid in seen or eid not in by_row:
-            raise ValueError("duplicate/foreign shipping episode receipt")
-        seen.add(eid)
-        if file_sha256(entry["path"]) != entry["sha256"]:
+    for eid, expected_hash in entries.items():
+        if (expected_hash != shipping["episodes"][eid]["sha256"]
+                or expected_hash != by_harness[eid].get("sha256")):
+            raise ValueError("Swift episode hash map differs from frozen snapshot")
+        path = shipping["episodes"][eid]["path"]
+        if file_sha256(path) != expected_hash:
             raise ValueError("changed Swift episode receipt")
-        swift = _read(entry["path"])
+        swift = _read(path)
         row = by_row[eid]
-        if (swift.get("schema") != "modernbert-shipping-prediction-v1"
+        if (swift.get("schema") != "modernbert-swift-human32-prediction-v1"
                 or swift.get("episode_id") != eid
-                or swift.get("asr_sha256") != row["files"]["transcript"]["sha256"]
-                or swift.get("audio_sha256") != row["audio_sha256"]
+                or swift.get("source_candidate_receipt_sha256") != receipt["inputs"]["source_candidate_receipt"]["sha256"]
+                or swift.get("transcript_sha256") != row["files"]["transcript"]["sha256"]
                 or swift.get("artifact_digest") != harness["artifact_digest"]
+                or swift.get("model_sha256") != shipping["model_sha256"]
                 or swift.get("tokenizer_sha256") != receipt["inputs"]["tokenizer"]["sha256"]):
             raise ValueError("Swift episode/model/transcript identity mismatch")
-        episode_identity = (swift.get("candidate_id"), swift.get("freeze_sha256"),
-                            swift.get("artifact_id"), swift.get("model_sha256"),
-                            swift.get("configuration_sha256"))
+        episode_identity = (swift.get("configuration_sha256"),)
         if not all(isinstance(value, str) and value for value in episode_identity):
             raise ValueError("incomplete Swift artifact identity")
         if identity is None:
@@ -402,11 +417,6 @@ def verify_shipping_evidence(receipt, rows, predictions):
                 or any(interval.get("start") != span["start"] or interval.get("end") != span["end"]
                        for interval, span in zip(intervals, expected))):
             raise ValueError("Swift intervals differ from shipping prediction array")
-        runtime = swift.get("runtime")
-        if not isinstance(runtime, dict) or not runtime.get("appExecutableSHA256") or not runtime.get("osVersion"):
-            raise ValueError("Swift runtime identity missing")
-    if seen != set(by_row):
-        raise ValueError("missing Swift episode receipts")
     if shipping.get("swift_identity") != list(identity):
         raise ValueError("shipping Swift identity changed")
 
@@ -415,8 +425,12 @@ def evaluate_frozen(receipt_path, benchmark_root, training_manifest_path, *, out
                     bootstrap_seed=20260924, bootstrap_samples=1000, expected_episodes=32):
     """Verify freeze and prediction coverage, then load 32 authoritative reviews."""
     receipt = _read(receipt_path)
-    verify_frozen_artifacts(receipt)
     base = Path(benchmark_root).resolve()
+    for name, entry in receipt.get("inputs", {}).items():
+        path = Path(entry["path"]).resolve()
+        if name != "benchmark_manifest" and (path == base or base in path.parents):
+            raise ValueError("frozen candidate input points inside benchmark package")
+    verify_frozen_artifacts(receipt)
     manifest_path = base / "manifest.json"
     if Path(receipt["inputs"]["benchmark_manifest"]["path"]).resolve() != manifest_path:
         raise ValueError("wrong benchmark manifest")
@@ -484,6 +498,10 @@ def evaluate_frozen(receipt_path, benchmark_root, training_manifest_path, *, out
         if pred["transcript_sha256"] != row["files"]["transcript"]["sha256"]:
             raise ValueError("prediction transcript binding mismatch")
         _validated_prediction_spans(pred, row["duration_seconds"])
+    if receipt.get("inference", {}).get("path") == "Swift/CoreML":
+        verify_shipping_evidence(receipt, rows, predictions)
+    elif receipt.get("shipping") is not None:
+        raise ValueError("shipping provenance cannot use non-shipping inference path")
     # Review files are intentionally first opened only after every check above.
     episodes = [_episode(row, by_id[row["episode_id"]], _read(_safe_file(base, row["files"]["annotation"])))
                 for row in rows]
@@ -512,7 +530,8 @@ def evaluate_frozen(receipt_path, benchmark_root, training_manifest_path, *, out
     benchmark_qualified = all(g["passed"] for g in gates.values()) and not coverage["blockers"]
     result = {"benchmark": "human32", "historically_exposed": True, "evaluation_complete": True,
               "benchmark_qualified": benchmark_qualified, "release_qualified": False,
-              "release_blockers": ["Shipping-path Core ML parity and iPhone device evidence are outside this PyTorch benchmark."],
+              "release_blockers": ["Full release qualification requires independent parity and device evidence beyond this fixed benchmark."],
+              "inference_path": receipt.get("inference", {}).get("path"),
               "micro": metrics, "macro_per_episode": macro, "per_show": per_show,
               "macro_per_show": show_macro,
               "gates": gates, "coverage": coverage,

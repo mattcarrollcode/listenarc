@@ -12,6 +12,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from text_ads import grade
 from text_ads.calibrate import file_sha256
 from text_ads.decode import DecodeConfig, DurationPrior
+from text_ads.package import swift_resource_sha256
+import hashlib
 
 
 class GradeTests(unittest.TestCase):
@@ -271,6 +273,120 @@ class GradeTests(unittest.TestCase):
                                          "--calibration", str(self.run / "calibration.json"),
                                          "--out", str(self.out)]), 0)
         self.assertEqual(events, ["freeze", "evaluate"])
+
+    def shipping_fixture(self):
+        package = self.home / "model.mlpackage"
+        model_file = self.write(package / "Data" / "weights.bin", "weights")
+        export = self.write(self.home / "export.json", {
+            "kind": "modernbert-coreml-export", "smoke_only": False,
+            "checkpoint_sha256": file_sha256(self.run / "best-model.safetensors"),
+            "files": {"Data/weights.bin": file_sha256(model_file)}})
+        source = self.freeze(export_receipt=export, model_package=package)
+        harness_dir = self.home / "swift-harness"
+        rows = json.loads((self.human / "manifest.json").read_text())["records"]
+        original_predictions = {p["episode_id"]: p for p in json.loads((self.out / "predictions.json").read_text())}
+        hashes = {}
+        episode_entries = []
+        for row in rows:
+            eid = row["episode_id"]
+            # Match EpisodeOutput.CodingKeys and ModernBERTDetectedInterval.CodingKeys.
+            # Neither the new output nor the grader has legacy audio/freeze fields.
+            swift = {"schema": "modernbert-swift-human32-prediction-v1",
+                     "episode_id": eid, "source_candidate_receipt_sha256": file_sha256(source),
+                     "artifact_digest": "artifact-1",
+                     "transcript_sha256": row["files"]["transcript"]["sha256"],
+                     "model_sha256": swift_resource_sha256(package),
+                     "tokenizer_sha256": file_sha256(self.tokenizer),
+                     "configuration_sha256": "config-1",
+                     "prediction": {"textSHA256": "text-hash", "words": [], "tokens": [],
+                                    "windows": [], "logits": {"adness": [], "starts": [], "ends": []},
+                                    "adness": [], "intervals": [
+                                        {"start": span["start"], "end": span["end"],
+                                         "start_score": 0.9, "end_score": 0.9,
+                                         "start_uncertainty": 0.1, "end_uncertainty": 0.1}
+                                        for span in original_predictions[eid]["spans"]]}}
+            filename = hashlib.sha256(eid.encode()).hexdigest() + ".json"
+            path = self.write(harness_dir / "episodes" / filename, swift)
+            hashes[eid] = file_sha256(path)
+            episode_entries.append({"episode_id": eid, "path": str(path), "sha256": hashes[eid]})
+        self.write(harness_dir / "predictions.json", list(original_predictions.values()))
+        complete = self.write(harness_dir / "complete.json", {
+            "schema": "modernbert-swift-human32-complete-v1",
+            "source_candidate_receipt_sha256": file_sha256(source),
+            "artifact_digest": "artifact-1", "episode_sha256": hashes})
+        harness = self.write(harness_dir / "harness-receipt.json", {
+            "kind": "listenarc-swift-coreml-human32-preview-v1", "schema_version": 1,
+            "source_candidate_receipt_sha256": file_sha256(source),
+            "predictions_sha256": file_sha256(harness_dir / "predictions.json"),
+            "artifact_digest": "artifact-1",
+            "device": {"physical": False, "model": "simulator", "os_version": "test"},
+            "episodes": episode_entries})
+        return source, harness
+
+    def test_exact_swift_codable_schema_freezes_then_grades_without_legacy_fields(self):
+        source, complete = self.shipping_fixture()
+        shipping_out = self.home / "shipping-grade"
+        original = grade._read
+        def no_reviews(path):
+            if "reviews" in Path(path).parts:
+                self.fail("shipping freeze opened reviews")
+            return original(path)
+        with patch.object(grade, "_read", side_effect=no_reviews):
+            receipt = grade.freeze_shipping(root=self.root, candidate_receipt=source,
+                                            harness_receipt=complete, out=shipping_out)
+        self.assertEqual(json.loads(receipt.read_text())["inference"]["path"], "Swift/CoreML")
+        frozen_swift = json.loads((shipping_out / "swift-episodes" / "human-00.json").read_text())
+        self.assertNotIn("audio_sha256", frozen_swift)
+        self.assertNotIn("freeze_sha256", frozen_swift)
+        self.assertEqual(frozen_swift["episode_id"], "human-00")
+        result = grade.grade(receipt, root=self.root, out=shipping_out, bootstrap_samples=10)
+        self.assertEqual(result["inference_path"], "Swift/CoreML")
+        self.assertEqual(result["micro"]["episodes"], 32)
+        self.assertFalse(result["release_qualified"])
+
+    def test_shipping_tamper_and_missing_episode_rejected(self):
+        source, complete = self.shipping_fixture()
+        complete_path = complete.parent / "complete.json"
+        value = json.loads(complete_path.read_text())
+        value["episode_sha256"].pop("human-31")
+        self.write(complete_path, value)
+        with self.assertRaisesRegex(ValueError, "incomplete or unbound"):
+            grade.freeze_shipping(root=self.root, candidate_receipt=source,
+                                  harness_receipt=complete, out=self.home / "shipping-grade")
+        self.assertFalse((self.home / "shipping-grade").exists())
+        value["episode_sha256"]["human-31"] = file_sha256(complete.parent / "episodes" /
+            (hashlib.sha256(b"human-31").hexdigest() + ".json"))
+        self.write(complete_path, value)
+        receipt = grade.freeze_shipping(root=self.root, candidate_receipt=source,
+                                        harness_receipt=complete, out=self.home / "shipping-grade")
+        frozen_path = self.home / "shipping-grade" / "swift-episodes" / "human-00.json"
+        frozen_path.chmod(0o644)
+        frozen_path.write_text("{}")
+        with self.assertRaisesRegex(ValueError, "changed Swift episode receipt"):
+            grade.grade(receipt, root=self.root, out=self.home / "shipping-grade")
+
+    def test_shipping_rejects_compact_interval_disagreement_before_reviews(self):
+        source, harness = self.shipping_fixture()
+        predictions_path = harness.parent / "predictions.json"
+        predictions = json.loads(predictions_path.read_text())
+        predictions[0]["spans"] = [{"start": 1.0, "end": 2.0}]
+        self.write(predictions_path, predictions)
+        receipt = json.loads(harness.read_text())
+        receipt["predictions_sha256"] = file_sha256(predictions_path)
+        self.write(harness, receipt)
+        with self.assertRaisesRegex(ValueError, "Swift intervals differ"):
+            grade.freeze_shipping(root=self.root, candidate_receipt=source,
+                                  harness_receipt=harness, out=self.home / "shipping-grade")
+        self.assertFalse((self.home / "shipping-grade" / "candidate-receipt.json").exists())
+
+    def test_shipping_rejects_wrong_source_receipt(self):
+        source, harness = self.shipping_fixture()
+        receipt = json.loads(harness.read_text())
+        receipt["source_candidate_receipt_sha256"] = "0" * 64
+        self.write(harness, receipt)
+        with self.assertRaisesRegex(ValueError, "incomplete or unbound"):
+            grade.freeze_shipping(root=self.root, candidate_receipt=source,
+                                  harness_receipt=harness, out=self.home / "shipping-grade")
 
 
 if __name__ == "__main__":

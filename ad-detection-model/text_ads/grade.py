@@ -28,6 +28,14 @@ keys, and ``audioDurationSec``. It is not the curated training transcript schema
 Reference audio is not loaded, re-downloaded, or re-transcribed. A grade made from
 this PyTorch path is not a Core ML/device result. The fixed human32 benchmark was
 historically exposed, so results are regression evidence, not a pristine holdout.
+
+For app-path grading, ``shipping-run`` (or ``shipping-freeze`` followed by
+``shipping-evaluate``) reads the harness's ``harness-receipt.json``, sibling
+``complete.json`` and ``predictions.json``, and 32 hashed
+``modernbert-swift-human32-prediction-v1`` receipts. The prediction array is
+``{"episode_id": str, "transcript_sha256": str,
+"spans": [{"start": sec, "end": sec}]}`` and is frozen before opening reviews.
+The source candidate must bind an exported Core ML package.
 """
 
 from __future__ import annotations
@@ -43,7 +51,8 @@ import re
 from .calibrate import calibrate, file_sha256, freeze_candidate, select_decoder
 from .data import Episode, Word
 from .decode import DecodeConfig, DurationPrior, Word as EvidenceWord, fit_duration_prior, semi_markov
-from .evaluate import evaluate_frozen
+from .evaluate import (_validated_prediction_spans, evaluate_frozen,
+                       verify_frozen_artifacts, verify_shipping_evidence)
 
 
 PACKAGE = Path(__file__).resolve().parents[1]
@@ -440,9 +449,128 @@ def grade(receipt_path: Path, *, root: Path, out: Path, bootstrap_samples: int =
                            output_dir=out, bootstrap_samples=bootstrap_samples)
 
 
+def freeze_shipping(*, root: Path, candidate_receipt: Path, harness_receipt: Path,
+                    out: Path) -> Path:
+    """Snapshot 32 app predictions and verify their provenance before review access."""
+    root, candidate_receipt, harness_receipt, out = (
+        Path(p).resolve() for p in (root, candidate_receipt, harness_receipt, out))
+    benchmark = root / "human32"
+    if out.exists():
+        raise FileExistsError(f"shipping grade output already exists: {out}")
+    if out == root or root in out.parents or out == candidate_receipt.parent:
+        raise ValueError("shipping output overlaps immutable inputs")
+    for source_path in (candidate_receipt, harness_receipt):
+        if source_path == benchmark or benchmark in source_path.parents:
+            raise ValueError("shipping input points inside benchmark package")
+    source = _read(candidate_receipt)
+    for name, binding in source.get("inputs", {}).items():
+        source_file = Path(binding["path"]).resolve()
+        if name != "benchmark_manifest" and (source_file == benchmark or benchmark in source_file.parents):
+            raise ValueError("source candidate input points inside benchmark package")
+    verify_frozen_artifacts(source)
+    if not source.get("model_package") or source.get("inference", {}).get("path") != "PyTorch":
+        raise ValueError("shipping source must be frozen exported PyTorch candidate")
+    if (Path(source["inputs"]["benchmark_manifest"]["path"]).resolve() != benchmark / "manifest.json"
+            or Path(source["inputs"]["corpus_manifest"]["path"]).resolve() != root / "text-corpus-v1" / "manifest.json"):
+        raise ValueError("shipping source uses different corpus or benchmark")
+    rows = _read(benchmark / "manifest.json")["records"]
+    ids = {row["episode_id"] for row in rows}
+    if len(rows) != 32 or len(ids) != 32 or set(source.get("prediction_ids", [])) != ids:
+        raise ValueError("shipping requires complete human32 membership")
+    harness = _read(harness_receipt)
+    complete_path = harness_receipt.parent / "complete.json"
+    predictions_path = harness_receipt.parent / "predictions.json"
+    for path in (complete_path, predictions_path):
+        if path.resolve() == benchmark or benchmark in path.resolve().parents:
+            raise ValueError("shipping input points inside benchmark package")
+    complete = _read(complete_path)
+    episode_hashes = complete.get("episode_sha256")
+    predictions = _read(predictions_path)
+    if (harness.get("kind") != "listenarc-swift-coreml-human32-preview-v1"
+            or harness.get("schema_version") != 1
+            or harness.get("source_candidate_receipt_sha256") != file_sha256(candidate_receipt)
+            or harness.get("predictions_sha256") != file_sha256(predictions_path)
+            or complete.get("schema") != "modernbert-swift-human32-complete-v1"
+            or complete.get("source_candidate_receipt_sha256") != file_sha256(candidate_receipt)
+            or complete.get("artifact_digest") != harness.get("artifact_digest")
+            or not isinstance(episode_hashes, dict) or set(episode_hashes) != ids
+            or not isinstance(predictions, list) or len(predictions) != 32):
+        raise ValueError("incomplete or unbound shipping harness receipt")
+    by_id = {}
+    for prediction in predictions:
+        if not isinstance(prediction, dict) or set(prediction) != {"episode_id", "transcript_sha256", "spans"}:
+            raise ValueError("shipping prediction contains unexpected fields or labels")
+        eid = prediction["episode_id"]
+        if eid not in ids or eid in by_id:
+            raise ValueError("duplicate or foreign shipping prediction")
+        by_id[eid] = prediction
+    entries = harness.get("episodes")
+    if not isinstance(entries, list) or len(entries) != 32 or {e.get("episode_id") for e in entries} != ids:
+        raise ValueError("incomplete Swift episode receipt list")
+    originals = {}
+    for entry in entries:
+        eid = entry["episode_id"]
+        path = Path(entry["path"]).resolve()
+        row = next(row for row in rows if row["episode_id"] == eid)
+        if path.resolve() == benchmark or benchmark in path.resolve().parents or file_sha256(path) != episode_hashes[eid]:
+            raise ValueError("invalid or changed Swift episode receipt")
+        if entry.get("sha256") != episode_hashes[eid]:
+            raise ValueError("Swift episode hash list differs from complete receipt")
+        swift = _read(path)
+        if swift.get("schema") != "modernbert-swift-human32-prediction-v1" or swift.get("episode_id") != eid:
+            raise ValueError("invalid Swift episode receipt")
+        intervals = swift.get("prediction", {}).get("intervals")
+        if not isinstance(intervals, list):
+            raise ValueError("Swift intervals missing")
+        prediction = by_id[eid]
+        if prediction["transcript_sha256"] != row["files"]["transcript"]["sha256"]:
+            raise ValueError("shipping transcript hash mismatch")
+        _validated_prediction_spans(prediction, row["duration_seconds"])
+        originals[eid] = path
+    out.mkdir(parents=True, exist_ok=False)
+
+    def snapshot(source_path: Path, destination: Path) -> None:
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        with destination.open("xb") as stream:
+            stream.write(source_path.read_bytes())
+            stream.flush()
+            os.fsync(stream.fileno())
+        destination.chmod(0o444)
+
+    frozen_predictions = out / "predictions.json"
+    snapshot(predictions_path, frozen_predictions)
+    frozen_episodes = {}
+    for eid, original in originals.items():
+        frozen_path = out / "swift-episodes" / f"{eid}.json"
+        snapshot(original, frozen_path)
+        frozen_episodes[eid] = {"path": str(frozen_path), "sha256": file_sha256(frozen_path)}
+    harness_path = out / "harness-receipt.json"
+    snapshot(harness_receipt, harness_path)
+    complete_copy = out / "complete.json"
+    snapshot(complete_path, complete_copy)
+    first = _read(out / "swift-episodes" / f"{predictions[0]['episode_id']}.json")
+    identity = [first.get("configuration_sha256")]
+    receipt = json.loads(json.dumps(source))
+    receipt["inputs"]["predictions"] = {"path": str(frozen_predictions), "sha256": file_sha256(frozen_predictions)}
+    receipt["inputs"]["source_candidate_receipt"] = {"path": str(candidate_receipt),
+                                                       "sha256": file_sha256(candidate_receipt)}
+    receipt["inputs"]["harness_receipt"] = {"path": str(harness_path), "sha256": file_sha256(harness_path)}
+    receipt["inputs"]["complete_receipt"] = {"path": str(complete_copy), "sha256": file_sha256(complete_copy)}
+    receipt["inference"] = {"path": "Swift/CoreML", "manual_reviews_opened_before_freeze": False}
+    receipt["shipping"] = {"artifact_digest": harness.get("artifact_digest"),
+                           "swift_identity": identity, "model_sha256": first.get("model_sha256"),
+                           "device": harness.get("device"), "episodes": frozen_episodes}
+    receipt["code"] = {str(path): file_sha256(path) for path in CODE_FILES}
+    verify_frozen_artifacts(receipt)
+    verify_shipping_evidence(receipt, rows, predictions)
+    path = out / "candidate-receipt.json"
+    _write_once(path, receipt)
+    return path
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("command", choices=("freeze", "evaluate", "run"))
+    parser.add_argument("command", choices=("freeze", "evaluate", "run", "shipping-freeze", "shipping-evaluate", "shipping-run"))
     parser.add_argument("--root", type=Path, default=PACKAGE / "data",
                         help="directory containing text-corpus-v1 and human32")
     parser.add_argument("--run", type=Path, help="training run with best-model.safetensors")
@@ -453,10 +581,20 @@ def main(argv=None) -> int:
                         help="Core ML .mlpackage directory paired with --export-receipt")
     parser.add_argument("--out", type=Path, required=True, help="new grade directory")
     parser.add_argument("--receipt", type=Path, help="candidate-receipt.json for evaluate")
+    parser.add_argument("--candidate-receipt", type=Path, help="frozen exported Python candidate for shipping inference")
+    parser.add_argument("--harness-receipt", type=Path, help="Swift harness-receipt.json")
     parser.add_argument("--device", choices=("auto", "cpu", "mps"), default="auto")
     parser.add_argument("--bootstrap-samples", type=int, default=1000)
     args = parser.parse_args(argv)
-    if args.command in {"freeze", "run"}:
+    if args.command in {"shipping-freeze", "shipping-run"}:
+        if args.candidate_receipt is None or args.harness_receipt is None or args.receipt or args.run:
+            parser.error("shipping freeze/run require --candidate-receipt and --harness-receipt")
+        receipt = freeze_shipping(root=args.root, candidate_receipt=args.candidate_receipt,
+                                  harness_receipt=args.harness_receipt, out=args.out)
+        if args.command == "shipping-freeze":
+            print(json.dumps({"receipt": str(receipt), "predictions_frozen": 32}, sort_keys=True))
+            return 0
+    elif args.command in {"freeze", "run"}:
         if args.run is None or args.receipt is not None:
             parser.error("freeze/run require --run, without --receipt")
         receipt = freeze(root=args.root, run=args.run, calibration_path=args.calibration,
