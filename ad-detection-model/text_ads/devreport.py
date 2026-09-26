@@ -19,8 +19,9 @@ import statistics
 
 from .data import Catalog
 from .model import cached_backbone_path, load_checkpoint, load_tokenizer
-from .train import (WindowCache, _digest, _overlap, _selection_evaluation, _union,
-                    CONTENT_LOSS_LIMIT)
+from .runtime import _digest
+from .selection import CONTENT_LOSS_LIMIT, _overlap, _selection_evaluation, _union
+from .window_cache import WindowCache
 
 METRICS = ("ad_time_recall", "content_loss_fraction", "complete_ad_rate",
            "ad_free_edge_false_fraction")

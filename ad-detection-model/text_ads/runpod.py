@@ -1,4 +1,4 @@
-"""Runpod transfer, preflight and measured A100 pilot. Never opens human labels."""
+"""Runpod transfer, preflight, GPU benchmark and campaign export. Never opens human labels."""
 from __future__ import annotations
 
 import argparse
@@ -161,7 +161,9 @@ def preflight(allowed=ALLOWED_GPUS):
 def _time_training(model, cache, items, *, microbatch, pos_weight, timed):
     """Seconds per window over ``items[16:]`` after a 16-window warmup."""
     import torch
-    from .train import _batch, _optimizer_step, window_losses
+    from .model import window_losses
+    from .train import _optimizer_step
+    from .window_cache import _batch
     optimizer = torch.optim.AdamW(model.parameters(), lr=1e-5, weight_decay=0.01, fused=True)
     scheduler = torch.optim.lr_scheduler.LambdaLR(optimizer, lambda step: 1.0)
     model.train()
@@ -191,7 +193,10 @@ def benchmark(price=None, microbatches=(1, 2, 4, 8, 16), attentions=("sdpa", "fl
     from .data import Catalog
     from .model import ModernBertAdModel, cached_backbone_path, load_tokenizer
     from .splits import audit
-    from .train import WindowCache, _atomic_torch, _selection_evaluation, _digest as file_digest
+    from .runtime import _digest as file_digest
+    from .selection import _selection_evaluation
+    from .train import _atomic_torch
+    from .window_cache import WindowCache
     if not torch.cuda.is_available() or not torch.cuda.is_bf16_supported():
         raise RuntimeError("CUDA BF16 required")
     catalog = Catalog(PACKAGE / "data")
@@ -325,16 +330,17 @@ def export(campaign):
         if digest(child / "best-model.safetensors") != receipt["checkpoint_sha256"]:
             raise ValueError(f"Checkpoint checksum mismatch: {child}")
         children.append(child)
+    if result.get("kind") != "modernbert-timing-campaign-v1":
+        raise ValueError("Only timing campaigns are exported")
     # Stage A alone returns 2 runs; a completed Stage B returns 5.
-    expected = {"A": 2, "B": 5}.get(result.get("stage"), 4)
+    expected = {"A": 2, "B": 5}[result["stage"]]
     if len(children) != expected or len(set(children)) != expected:
         raise ValueError(f"Expected {expected} completed campaign runs, found {len(children)}")
     if Path(result["selected_run"]).name not in {child.name for child in children}:
         raise ValueError("Selected run not in completed campaign")
-    if result.get("kind") == "modernbert-timing-campaign-v1":
-        selected = campaign / Path(result["selected_run"]).name
-        if json.loads((selected / "config.json").read_text()).get("architecture") != "timed":
-            raise ValueError("Selected run must be the timed baseline, not the text ablation")
+    selected = campaign / Path(result["selected_run"]).name
+    if json.loads((selected / "config.json").read_text()).get("architecture") != "timed":
+        raise ValueError("Selected run must be the timed baseline, not the text ablation")
     archive = campaign.parent / f"{campaign.name}-return.tar.gz"
     if archive.exists():
         raise FileExistsError(f"Preserve existing export: {archive}")

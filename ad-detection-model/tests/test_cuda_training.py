@@ -15,7 +15,7 @@ import torch
 from safetensors.torch import load_file
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from text_ads import campaign, train
+from text_ads import campaign, selection, train
 
 
 class DeviceTests(unittest.TestCase):
@@ -114,9 +114,9 @@ class DeviceTests(unittest.TestCase):
         cache.get.return_value = (packed, np.zeros((1, 5), np.float32))
         model = Mock(timing=False, return_value=tuple(torch.full((1, 4), float("nan")) for _ in range(3)))
         split = {"eligible_roles": {"selection": ["selection-only"]}}
-        with patch.object(train, "require_role"), patch.object(train, "_progress"):
+        with patch.object(selection, "require_role"), patch.object(selection, "_progress"):
             with self.assertRaisesRegex(FloatingPointError, "selection loss"):
-                train._selection_evaluation(model, Mock(), split, cache, device="cpu", pos_weight=1)
+                selection._selection_evaluation(model, Mock(), split, cache, device="cpu", pos_weight=1)
         cache.get.assert_called_once_with("selection-only")
 
 

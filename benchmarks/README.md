@@ -11,7 +11,7 @@ learned model. The curated corpus and its validator live in
 [`ad-detection-model/`](../ad-detection-model/README.md).
 
 **Read [`ASSESSMENT.md`](ASSESSMENT.md) for the original four-show results and
-[`ASSESSMENT2.MD`](ASSESSMENT2.MD) for the chart-corpus results.**
+[`ASSESSMENT2.md`](ASSESSMENT2.md) for the chart-corpus results.**
 
 > **Headline:** transcription works well and is fast enough on a real iPhone
 > (39.5x sustained, no thermal decay). The on-device LLM runs reliably but
@@ -26,7 +26,7 @@ learned model. The curated corpus and its validator live in
 > the four hand-labelled regression episodes, lexical v2 reaches **1.000 precision,
 > 1.000 recall, 1.0000 content preservation, and 13/13 blocks**; the chart corpus
 > reports publisher chapter coverage instead of pretending that missing metadata
-> is a model failure. See ASSESSMENT2.MD.
+> is a model failure. See ASSESSMENT2.md.
 
 > **Canonical lexical-v3:** `scripts/lexical_detector.py` is the current
 > model-free Python detector. See [`LEXICAL-V3.md`](LEXICAL-V3.md) for its
@@ -68,7 +68,7 @@ benchmarks/
   data/transcripts/             # .txt + .json + .metrics.json per episode
   data/analysis/                # chunk plans, prompts, token measurements
   ASSESSMENT.md                # original four-show assessment
-  ASSESSMENT2.MD               # top-100 extension assessment
+  ASSESSMENT2.md               # top-100 extension assessment
 ```
 
 ## Re-running everything

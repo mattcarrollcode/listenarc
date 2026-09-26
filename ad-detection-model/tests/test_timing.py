@@ -23,7 +23,7 @@ from safetensors.torch import save_file
 from transformers import ModernBertConfig, ModernBertModel
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from text_ads import model as model_module, time_features, train
+from text_ads import model as model_module, selection, time_features, train
 from text_ads.data import Episode, Word
 from text_ads.model import (TEXT_SCHEMA, TIMED_SCHEMA, ModernBertAdModel, checkpoint_schema,
                             require_full_fine_tuning, window_losses)
@@ -242,9 +242,21 @@ class OrderTests(unittest.TestCase):
         self.assertEqual(train._epoch_sequence(ids, cache, 20260924, 1),
                          train._epoch_sequence(ids, cache, 20260924, 1))
 
+    def test_campaign_derived_values_are_keyed_by_their_inputs(self):
+        from text_ads.window_cache import WindowCache
+        with tempfile.TemporaryDirectory() as directory:
+            cache = object.__new__(WindowCache)
+            cache.root = Path(directory)
+            calls = []
+            compute = lambda: calls.append(1) or {"value": len(calls)}
+            self.assertEqual(cache.derived("audit", {"code": "a"}, compute), {"value": 1})
+            self.assertEqual(cache.derived("audit", {"code": "a"}, compute), {"value": 1})
+            self.assertEqual(cache.derived("audit", {"code": "b"}, compute), {"value": 2})
+            self.assertEqual(len(calls), 2)
+
     def test_edge_region(self):
-        self.assertEqual(train._edge_region(1000.0), [(0.0, 120.0), (880.0, 1000.0)])
-        self.assertEqual(train._edge_region(200.0), [(0.0, 200.0)])
+        self.assertEqual(selection._edge_region(1000.0), [(0.0, 120.0), (880.0, 1000.0)])
+        self.assertEqual(selection._edge_region(200.0), [(0.0, 200.0)])
 
 
 class FakeCatalog:

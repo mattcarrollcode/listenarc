@@ -53,19 +53,9 @@ class RunpodTests(unittest.TestCase):
 
     def test_export_roundtrip_excludes_optimizer_states(self):
         with tempfile.TemporaryDirectory() as directory:
-            campaign = Path(directory) / "campaign"
-            campaign.mkdir()
-            rows = []
-            for index in range(4):
-                run = campaign / f"seed-{index}"
-                run.mkdir()
-                (run / "best-model.safetensors").write_bytes(b"fixture")
+            campaign = self.timing_campaign(Path(directory), "A", ["timed", "text"], 0)
+            for run in campaign.glob("run-*"):
                 (run / "training-state.pt").write_bytes(b"optimizer")
-                (run / "training-result.json").write_text(json.dumps({
-                    "checkpoint_sha256": digest(run / "best-model.safetensors")}))
-                rows.append({"path": str(run)})
-            (campaign / "campaign-result.json").write_text(json.dumps({
-                "runs": rows, "selected_run": rows[0]["path"]}))
             with patch("text_ads.runpod.tarfile.open", side_effect=OSError("interrupted export")):
                 with self.assertRaisesRegex(OSError, "interrupted export"):
                     export(campaign)
@@ -74,8 +64,8 @@ class RunpodTests(unittest.TestCase):
             verify_return(campaign)
             with tarfile.open(campaign.parent / "campaign-return.tar.gz") as bundle:
                 self.assertFalse(any(name.endswith(".pt") for name in bundle.getnames()))
-                self.assertEqual(sum(name.endswith(".safetensors") for name in bundle.getnames()), 4)
-            (campaign / "seed-0/best-model.safetensors").write_bytes(b"changed")
+                self.assertEqual(sum(name.endswith(".safetensors") for name in bundle.getnames()), 2)
+            (campaign / "run-0/best-model.safetensors").write_bytes(b"changed")
             with self.assertRaisesRegex(ValueError, "checksum mismatch"):
                 verify_return(campaign)
 
