@@ -1,5 +1,8 @@
 # Plans
 
+[Repository cleanup](REPO-CLEANUP.md) — plan to archive finished plans, add CLAUDE.md,
+refresh docs, and remove retired model code.
+
 ## Ad model — one active plan
 
 [ModernBERT training and human32 benchmark](AD-DETECTION-MODERNBERT-TRAINING.md)

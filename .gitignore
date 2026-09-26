@@ -1,9 +1,8 @@
 .DS_Store
 benchmarks/backups/
 
-AuthKey_ZU7K5JQQ4G.p8
-s3-api-key.txt
-runpod-api-key.txt
+# Local credentials (App Store Connect key, Runpod keys). Never committed.
+.secrets/
 
 # User-exported diagnostics may contain private notes and training excerpts.
 /diagnostics/

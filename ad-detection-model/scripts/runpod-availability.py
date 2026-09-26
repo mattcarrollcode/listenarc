@@ -8,7 +8,7 @@ A100) had Secure Cloud stock. Read-only; creates nothing and spends nothing.
 
     python3 scripts/runpod-availability.py --minutes 60
 
-The API key comes from RUNPOD_API_KEY or ../runpod-api-key.txt (git-ignored).
+The API key comes from RUNPOD_API_KEY or .secrets/runpod-api-key.txt (git-ignored).
 """
 
 from __future__ import annotations
@@ -36,10 +36,10 @@ SCORE = {"High": 3, "Medium": 2, "Low": 1}
 def api_key() -> str:
     key = os.environ.get("RUNPOD_API_KEY")
     if not key:
-        path = Path(__file__).resolve().parents[2] / "runpod-api-key.txt"
+        path = Path(__file__).resolve().parents[2] / ".secrets" / "runpod-api-key.txt"
         key = path.read_text().strip() if path.is_file() else ""
     if not key:
-        raise SystemExit("Set RUNPOD_API_KEY or create runpod-api-key.txt at the repository root")
+        raise SystemExit("Set RUNPOD_API_KEY or create .secrets/runpod-api-key.txt")
     return key
 
 
