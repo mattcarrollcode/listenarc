@@ -1,0 +1,8 @@
+{
+  "decided_utc": "2026-09-26T00:30:37+00:00",
+  "gate_reasons": [
+    "baseline_content_loss_above_limit",
+    "baseline_ad_free_edge_false_skips_above_limit"
+  ],
+  "reason": "User override 2026-09-26 00:3x UTC: gate judged safety at the fixed uncalibrated ranking threshold, where the text ablation fails by a similar margin (content 1.24% vs 0.86%, ad-free edge 3.78% vs 3.69%); Stage B measures LR and seed variance. campaign.py replaced with commit 2e779cc (sha 4c2d083b) to add --override-gate; training code unchanged from b75f6f1."
+}

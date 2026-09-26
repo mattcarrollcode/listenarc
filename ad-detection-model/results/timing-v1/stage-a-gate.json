@@ -1,0 +1,20 @@
+{
+  "ablation": "8fb4de3cc7a443eaa9bdc9d880936416-text-seed-20260924-lr-1e-05",
+  "baseline": "8fb4de3cc7a443eaa9bdc9d880936416-timed-seed-20260924-lr-1e-05",
+  "edge_check": {
+    "evaluated": true,
+    "false_fraction": 0.0368888888888891,
+    "limit": 0.0005
+  },
+  "passed": false,
+  "reasons": [
+    "baseline_content_loss_above_limit",
+    "baseline_ad_free_edge_false_skips_above_limit"
+  ],
+  "timed_minus_text": {
+    "ad_time_recall": -0.0066505861449431825,
+    "complete_ad_rate": -0.01672240802675584,
+    "content_loss_fraction": -0.0038298504670884175
+  },
+  "timed_worse_than_text": true
+}

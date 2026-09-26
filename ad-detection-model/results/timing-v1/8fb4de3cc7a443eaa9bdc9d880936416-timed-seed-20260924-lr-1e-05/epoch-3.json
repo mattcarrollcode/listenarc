@@ -1,0 +1,21 @@
+{
+  "elapsed_seconds": 974.4445926118642,
+  "epoch": 3,
+  "selection_loss": 0.16944179925502295,
+  "selection_metrics": {
+    "ad_free_edge_false_fraction": 0.03208333333333336,
+    "ad_free_edge_false_seconds": 69.30000000000005,
+    "ad_free_edge_seconds": 2160.0,
+    "ad_free_episodes": 9,
+    "ad_seconds": 24178.319999999996,
+    "ad_time_recall": 0.9550192072898368,
+    "complete_ad_rate": 0.8779264214046822,
+    "content_loss_fraction": 0.008016437056594248,
+    "content_seconds": 308126.9125625
+  },
+  "selection_safety_met": false,
+  "training_loss": 0.3492075056937636,
+  "training_seconds": 917.593142923899,
+  "validation_seconds": 56.851449687965214,
+  "windows": 12903
+}

@@ -1,0 +1,92 @@
+{
+  "checkpoint_bytes": 1788987583,
+  "checkpoint_load_seconds": 4.401529541937634,
+  "checkpoint_reload_equal": true,
+  "checkpoint_save_seconds": 5.612813093001023,
+  "epoch_windows": 12903,
+  "gpu": "NVIDIA A40",
+  "note": "Upper bound: runs stop early at patience 2. Excludes setup and restarts.",
+  "price_per_hour": 0.49,
+  "projected_dollars": {
+    "epoch": 0.1328617399308497,
+    "run_5_epochs": 0.6643086996542485,
+    "stage_a_2_runs": 1.328617399308497,
+    "stage_b_3_runs": 1.992926098962746
+  },
+  "projected_hours": {
+    "epoch": 0.2711464080221423,
+    "run_5_epochs": 1.3557320401107114,
+    "stage_a_2_runs": 2.7114640802214227,
+    "stage_b_3_runs": 4.0671961203321345
+  },
+  "selected": {
+    "attention": "sdpa",
+    "microbatch": 16,
+    "peak_allocated_bytes": 25929569792,
+    "seconds_per_window": 0.06773475840964238
+  },
+  "source_sha256": {
+    "corpus.py": "9a567e1f1911fbf0c2dd6ac5a35dcf968fc33aef4344bc11f56675dbddba51ab",
+    "text_ads/__init__.py": "19509b00c11082d114b6755a0749c615bc0f3cc86e6cf1cd46c681a2b6be0cc5",
+    "text_ads/bundle.py": "c4cbba1c84a3882a06d53d3deaae9c8809cab044e90d775e7dadb3f49e0a3aa3",
+    "text_ads/calibrate.py": "a978ea7b8eb05e9d651495ad8db00aca1590ed9b28a337cf7779f2c2112851a8",
+    "text_ads/campaign.py": "2e2055f13fd3530f1be79f998b1fc3c29332c9a26ddabf4cacc918ff40fcda0d",
+    "text_ads/data.py": "f6dae557250f1ee7e5784527816e9dfe83203437cd659f341a667d29daa3034f",
+    "text_ads/decode.py": "95572667249dc322d23663d50bd81f79912cdd1ffd400af580ef49008ba5b9a4",
+    "text_ads/devreport.py": "634e948952b47565964d88c6a22fecb5c9dee1de3da7db3e4b02b6a03bd93d67",
+    "text_ads/diagnostic.py": "dff0823f02d97c75a2531d686bd46153454d60af41794f18debfe2eff95c75b6",
+    "text_ads/evaluate.py": "d09959920f4341ecbe5cf191390fda12c8e33b08c5baaa60b06ab6c0448503b8",
+    "text_ads/export_coreml.py": "c4e22ee92c9ddf39d868507110daa6b88923089a8d82aef7b65386bea850c1ba",
+    "text_ads/finalize.py": "2a60a1e6a7a0b2fa6abcac0e8cf7f827ffb47be162efa499f94e651e56c7bd14",
+    "text_ads/grade.py": "f5f768ba2d9853a4b018c039696bf178a0393ef952d7240201526de46ccc5893",
+    "text_ads/model.py": "29e1d8ec104af1ea5f0474b6a2ffcf9f72b5ee88e6970203e88bcb0ea99fb115",
+    "text_ads/package.py": "2ce1e8642b03be95aa9682302ec4388fddb3fef4371b1f6cb3ed44426c509cf8",
+    "text_ads/predict.py": "04f5a76ff1919877d36e14c7bc6e7a98aea6dd026f3c66619d29f14a8fd50727",
+    "text_ads/proof.py": "39efd9d2ac4f471517b5b2130ebb31e47c61e502ff398ed4249cf6e44ddc92fc",
+    "text_ads/runpod.py": "ddf258742489265ea327fca42fc9ef8a016999b1d85564b8680a42daf48f34d0",
+    "text_ads/source.py": "e8a88f4afdcb778b4d152d65d86dd900a2ceb9269701b730453e145f695d246c",
+    "text_ads/splits.py": "7a0499ae14b4a43339824d6f3c887848b727e9def8bfb1ae04eb05ddc669f773",
+    "text_ads/time_features.py": "51bb83ad4854feaee04d9711d89be15297094ed64e96a9bb1a296d3a9873f1a7",
+    "text_ads/train.py": "add113c86fbcad7b83a3fc60c9badd312daf5aef033c9f8997bf7fab06fd39ed",
+    "text_ads/windows.py": "248e80260400df39c88f0fba282b516b2bf5f00e6116317e1ef5fd26e55472f9"
+  },
+  "timestamp_unix": 1790371251.79048,
+  "trials": [
+    {
+      "attention": "sdpa",
+      "microbatch": 1,
+      "peak_allocated_bytes": 4119747072,
+      "seconds_per_window": 0.17786421272103325
+    },
+    {
+      "attention": "sdpa",
+      "microbatch": 2,
+      "peak_allocated_bytes": 7306338304,
+      "seconds_per_window": 0.11546657309372677
+    },
+    {
+      "attention": "sdpa",
+      "microbatch": 4,
+      "peak_allocated_bytes": 10018885632,
+      "seconds_per_window": 0.07969163287634728
+    },
+    {
+      "attention": "sdpa",
+      "microbatch": 8,
+      "peak_allocated_bytes": 15530618880,
+      "seconds_per_window": 0.07543661200179486
+    },
+    {
+      "attention": "sdpa",
+      "microbatch": 16,
+      "peak_allocated_bytes": 25929569792,
+      "seconds_per_window": 0.06773475840964238
+    },
+    {
+      "attention": "flash_attention_2",
+      "error": "ImportError: FlashAttention2 has been toggled on, but it cannot be used due to the following error: the package flash_attn seems to be not installed. Please refer to the documentation of https://huggingface.co/docs/transformers/perf_infer_gpu_one#flashattention-2 to install Flash Attention 2.",
+      "microbatch": 1
+    }
+  ],
+  "validation_seconds": 62.85578946908936
+}

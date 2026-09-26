@@ -1,0 +1,95 @@
+{
+  "architecture": "timed",
+  "best_epoch": 2,
+  "checkpoint_sha256": "e069dc7e93c860e51a4ba3d0f5b5216bc59bdcb55ff82ab279853beefe326334",
+  "history": [
+    {
+      "elapsed_seconds": 1038.2268102420494,
+      "epoch": 1,
+      "selection_loss": 0.223176253966696,
+      "selection_metrics": {
+        "ad_free_edge_false_fraction": 0.11024149305555574,
+        "ad_free_edge_false_seconds": 238.1216250000004,
+        "ad_free_edge_seconds": 2160.0,
+        "ad_free_episodes": 9,
+        "ad_seconds": 24178.319999999996,
+        "ad_time_recall": 0.9423334623745573,
+        "complete_ad_rate": 0.8511705685618729,
+        "content_loss_fraction": 0.02489091243675223,
+        "content_seconds": 308126.9125625
+      },
+      "selection_safety_met": false,
+      "training_loss": 0.6579206967724185,
+      "training_seconds": 967.7503480550367,
+      "validation_seconds": 70.47646218701266,
+      "windows": 12903
+    },
+    {
+      "elapsed_seconds": 1027.0180397500517,
+      "epoch": 2,
+      "selection_loss": 0.15266617610907418,
+      "selection_metrics": {
+        "ad_free_edge_false_fraction": 0.0368888888888891,
+        "ad_free_edge_false_seconds": 79.68000000000046,
+        "ad_free_edge_seconds": 2160.0,
+        "ad_free_episodes": 9,
+        "ad_seconds": 24178.319999999996,
+        "ad_time_recall": 0.9575578452100889,
+        "complete_ad_rate": 0.8846153846153846,
+        "content_loss_fraction": 0.008619305525483076,
+        "content_seconds": 308126.9125625
+      },
+      "selection_safety_met": false,
+      "training_loss": 0.44339744180890145,
+      "training_seconds": 956.3070962399943,
+      "validation_seconds": 70.7109435100574,
+      "windows": 12903
+    },
+    {
+      "elapsed_seconds": 974.4445926118642,
+      "epoch": 3,
+      "selection_loss": 0.16944179925502295,
+      "selection_metrics": {
+        "ad_free_edge_false_fraction": 0.03208333333333336,
+        "ad_free_edge_false_seconds": 69.30000000000005,
+        "ad_free_edge_seconds": 2160.0,
+        "ad_free_episodes": 9,
+        "ad_seconds": 24178.319999999996,
+        "ad_time_recall": 0.9550192072898368,
+        "complete_ad_rate": 0.8779264214046822,
+        "content_loss_fraction": 0.008016437056594248,
+        "content_seconds": 308126.9125625
+      },
+      "selection_safety_met": false,
+      "training_loss": 0.3492075056937636,
+      "training_seconds": 917.593142923899,
+      "validation_seconds": 56.851449687965214,
+      "windows": 12903
+    },
+    {
+      "elapsed_seconds": 975.2664625030011,
+      "epoch": 4,
+      "selection_loss": 0.1742255584653622,
+      "selection_metrics": {
+        "ad_free_edge_false_fraction": 0.03511111111111114,
+        "ad_free_edge_false_seconds": 75.84000000000006,
+        "ad_free_edge_seconds": 2160.0,
+        "ad_free_episodes": 9,
+        "ad_seconds": 24178.319999999996,
+        "ad_time_recall": 0.9552673634892747,
+        "complete_ad_rate": 0.882943143812709,
+        "content_loss_fraction": 0.006459611020171027,
+        "content_seconds": 308126.9125625
+      },
+      "selection_safety_met": false,
+      "training_loss": 0.3259027574775003,
+      "training_seconds": 914.1830232749926,
+      "validation_seconds": 61.0834392280085,
+      "windows": 12903
+    }
+  ],
+  "run": "runs/timing-v1/8fb4de3cc7a443eaa9bdc9d880936416-timed-seed-20260924-lr-1e-05",
+  "schema": "modernbert-time-v1",
+  "selection_loss": 0.15266617610907418,
+  "selection_safety_met": false
+}

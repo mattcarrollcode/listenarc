@@ -1,0 +1,13 @@
+{
+  "corpus_manifest_sha256": "316df8b2be0fcb6ce37428ceadf2e499503fde53d86d712292b09aef92e1b0d2",
+  "kind": "window-cache-v1",
+  "max_length": 2048,
+  "overlap": 512,
+  "source_sha256": {
+    "data.py": "f6dae557250f1ee7e5784527816e9dfe83203437cd659f341a667d29daa3034f",
+    "time_features.py": "51bb83ad4854feaee04d9711d89be15297094ed64e96a9bb1a296d3a9873f1a7",
+    "windows.py": "248e80260400df39c88f0fba282b516b2bf5f00e6116317e1ef5fd26e55472f9"
+  },
+  "time_features": "9a87c06b8141725052e1f423a910fbf8dbe3772b3bc4da288cba188e9f754c52",
+  "tokenizer_sha256": "9fd55248d51d33976b324fc11592e28071da7d41e0e9401dfb7082e30574b7b1"
+}

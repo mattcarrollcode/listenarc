@@ -1,0 +1,24 @@
+{
+  "backbone_sha256": "340ac08b74eef0d7bdec2d7981a6a3d4249bf0e6aab60634b72ad02c2b8023a9",
+  "cuda_runtime": "12.8",
+  "eligible_roles": {
+    "calibration": 100,
+    "selection": 99,
+    "train": 793
+  },
+  "free_bytes": 243640515166208,
+  "git_commit": "b75f6f11b51ac1622153788489935a272d0323be",
+  "gpu": "NVIDIA A40",
+  "nvidia_smi": "Fri Sep 25 21:52:12 2026       \n+-----------------------------------------------------------------------------------------+\n| NVIDIA-SMI 595.91.07              Driver Version: 595.91.07      CUDA Version: 13.2     |\n+-----------------------------------------+------------------------+----------------------+\n| GPU  Name                 Persistence-M | Bus-Id          Disp.A | Volatile Uncorr. ECC |\n| Fan  Temp   Perf          Pwr:Usage/Cap |           Memory-Usage | GPU-Util  Compute M. |\n|                                         |                        |               MIG M. |\n|=========================================+========================+======================|\n|   0  NVIDIA A40                     On  |   00000000:98:00.0 Off |                    0 |\n|  0%   33C    P8             33W /  300W |       3MiB /  46068MiB |      0%      Default |\n|                                         |                        |                  N/A |\n+-----------------------------------------+------------------------+----------------------+\n\n+-----------------------------------------------------------------------------------------+\n| Processes:                                                                              |\n|  GPU   GI   CI              PID   Type   Process name                        GPU Memory |\n|        ID   ID                                                               Usage      |\n|=========================================================================================|\n|  No running processes found                                                             |\n+-----------------------------------------------------------------------------------------+\n",
+  "packages": {
+    "huggingface-hub": "0.35.3",
+    "numpy": "2.2.6",
+    "safetensors": "0.8.0",
+    "tokenizers": "0.22.2",
+    "torch": "2.8.0+cu128",
+    "transformers": "4.56.2"
+  },
+  "python": "3.12.3",
+  "timestamp_unix": 1790373132.4537551,
+  "vram_bytes": 47699722240
+}

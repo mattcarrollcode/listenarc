@@ -1,0 +1,28 @@
+{
+  "ablation_architecture": "text",
+  "attention": "sdpa",
+  "baseline_architecture": "timed",
+  "benchmark_role": "grade-once-after-candidate-freeze",
+  "checkpoint_every_windows": 2048,
+  "content_loss_limit": 0.0005,
+  "device_policy": "cuda",
+  "effective_batch": 16,
+  "first_seed": 20260924,
+  "gpu": "NVIDIA A40",
+  "kind": "modernbert-timing-campaign-v1",
+  "learning_rates": [
+    1e-05,
+    2e-05
+  ],
+  "max_epochs": 5,
+  "max_length": 2048,
+  "microbatch": 16,
+  "overlap": 512,
+  "precision": "bf16",
+  "repeat_seeds": [
+    20260925,
+    20260926
+  ],
+  "run_id": "8fb4de3cc7a443eaa9bdc9d880936416",
+  "source": "plans/AD-DETECTION-MODERNBERT-POD-1-LOCAL.md"
+}

@@ -1,0 +1,22 @@
+{
+  "cuda_device": "NVIDIA A40",
+  "cuda_device_count": 1,
+  "cuda_version": "12.8",
+  "device": "cuda",
+  "git_commit": "b75f6f11b51ac1622153788489935a272d0323be",
+  "packages": {
+    "huggingface-hub": "0.35.3",
+    "numpy": "2.2.6",
+    "safetensors": "0.8.0",
+    "tokenizers": "0.22.2",
+    "torch": "2.8.0+cu128",
+    "transformers": "4.56.2"
+  },
+  "platform": "Linux-6.8.0-134-generic-x86_64-with-glibc2.39",
+  "precision": "bf16",
+  "python": "3.12.3 (main, Aug 14 2025, 17:47:21) [GCC 13.3.0]",
+  "requested_device": "cuda",
+  "resume": false,
+  "started_utc": "2026-09-26T02:59:27.848456+00:00",
+  "torch": "2.8.0+cu128"
+}

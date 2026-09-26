@@ -1,0 +1,23 @@
+{
+  "architecture": "text",
+  "attention": "sdpa",
+  "auxiliary_loss_weight": 0.25,
+  "checkpoint_every_windows": 2048,
+  "effective_batch": 16,
+  "epochs": 5,
+  "gradient_clip": 1.0,
+  "learning_rate": 1e-05,
+  "max_length": 2048,
+  "microbatch": 16,
+  "overlap": 512,
+  "positive_weight": 12.51799192117634,
+  "precision": "bf16",
+  "schema": "modernbert-text-v1",
+  "seed": 20260924,
+  "selection_limit": null,
+  "time_features": null,
+  "timing_dropout": 0.0,
+  "train_limit": null,
+  "warmup_fraction": 0.05,
+  "weight_decay": 0.01
+}
