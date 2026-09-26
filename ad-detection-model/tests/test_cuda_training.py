@@ -343,6 +343,13 @@ class CampaignCudaTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "Stage B is not allowed"):
                 campaign.campaign(parent, stage="B", device="cpu")
             self.assertEqual(run.call_count, 4)  # two Stage A runs, twice; no Stage B run
+            result = campaign.campaign(parent, stage="B", device="cpu", override_gate="user decision")
+            self.assertEqual(result["gate_override"]["reason"], "user decision")
+            self.assertEqual(result["gate_override"]["gate_reasons"], ["x"])
+            self.assertFalse(result["gate"]["passed"])
+            self.assertEqual(len(result["runs"]), 5)
+            with self.assertRaisesRegex(ValueError, "different gate override"):
+                campaign.campaign(parent, stage="B", device="cpu", override_gate="another reason")
 
     def test_gate_uses_safety_and_edge_check_not_text_comparison(self):
         def run(directory, name, *, safe, content, recall, edge):

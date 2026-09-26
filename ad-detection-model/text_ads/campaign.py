@@ -16,6 +16,7 @@ checkpoint, and completed runs are reused.
 from __future__ import annotations
 
 import argparse
+from datetime import datetime, timezone
 import json
 from pathlib import Path
 import subprocess
@@ -104,7 +105,8 @@ def _gpu_name(device: str) -> str:
 
 
 def campaign(parent: Path, *, stage: str, device: str = "auto", precision: str = "fp32",
-             microbatch: int = 1, attention: str = "sdpa", log_every_windows: int = 16) -> dict:
+             microbatch: int = 1, attention: str = "sdpa", log_every_windows: int = 16,
+             override_gate: str | None = None) -> dict:
     if stage not in ("A", "B"):
         raise ValueError("stage must be A or B")
     if device not in ("auto", "cuda", "mps", "cpu") or precision not in ("fp32", "bf16"):
@@ -147,15 +149,27 @@ def campaign(parent: Path, *, stage: str, device: str = "auto", precision: str =
     a2 = _run(parent, "text", FIRST_SEED, LEARNING_RATES[0], **options)
     decision = _write_once(parent / "stage-a-gate.json", gate(a1, a2))
     timed_runs = [a1]
+    override = None
     if stage == "B":
         if not decision["passed"]:
-            raise ValueError(f"Stage A gate failed: {decision['reasons']}; Stage B is not allowed")
+            if not override_gate:
+                raise ValueError(f"Stage A gate failed: {decision['reasons']}; Stage B is not allowed "
+                                 "(pass --override-gate REASON only on the user's explicit decision)")
+            # A recorded human decision, never silent: the failed gate stays in
+            # stage-a-gate.json and the reason travels with every result.
+            path = parent / "stage-a-override.json"
+            prior = json.loads(path.read_text()) if path.exists() else None
+            override = prior or {"reason": override_gate, "gate_reasons": decision["reasons"],
+                                 "decided_utc": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+            if override["reason"] != override_gate:
+                raise ValueError("a different gate override is already recorded")
+            _write_once(path, override)
         b1 = _run(parent, "timed", FIRST_SEED, LEARNING_RATES[1], **options)
         rate = LEARNING_RATES[0] if _rank(a1) >= _rank(b1) else LEARNING_RATES[1]
         timed_runs += [b1] + [_run(parent, "timed", seed, rate, **options) for seed in REPEAT_SEEDS]
     selected = max(timed_runs, key=_rank)
     runs = timed_runs[:1] + [a2] + timed_runs[1:]
-    result = {"kind": KIND, "stage": stage, "gate": decision,
+    result = {"kind": KIND, "stage": stage, "gate": decision, "gate_override": override,
               "runs": [{"path": run.name, "architecture": "text" if run == a2 else "timed",
                         "selection_rank": _rank(run)} for run in runs],
               "selected_run": selected.name,
@@ -181,11 +195,13 @@ def main() -> None:
     parser.add_argument("--microbatch", type=int, default=1)
     parser.add_argument("--attention", choices=("sdpa", "eager", "flash_attention_2"), default="sdpa")
     parser.add_argument("--log-every-windows", type=int, default=16)
+    parser.add_argument("--override-gate", metavar="REASON",
+                        help="run Stage B despite a failed Stage A gate; recorded with the results")
     args = parser.parse_args()
     print(json.dumps(campaign(args.directory, stage=args.stage, device=args.device,
                               precision=args.precision, microbatch=args.microbatch,
-                              attention=args.attention,
-                              log_every_windows=args.log_every_windows), indent=2, sort_keys=True))
+                              attention=args.attention, log_every_windows=args.log_every_windows,
+                              override_gate=args.override_gate), indent=2, sort_keys=True))
 
 
 if __name__ == "__main__":
