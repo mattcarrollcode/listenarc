@@ -456,6 +456,9 @@ final class PlayerService: NSObject {
         isAdvancing = true
         defer { isAdvancing = false }
 
+        // Read the order first: finishing removes this episode from Up Next,
+        // and its place there decides what plays next.
+        let upcoming = nextQueuedEpisodes(after: finished.episodeID)
         guard positionPersistence.finish(episode: finished, measuredDuration: assetDuration) else {
             transport.pause()
             transportState.fail("Playback progress could not be saved. Free some storage and try again.")
@@ -474,7 +477,7 @@ final class PlayerService: NSObject {
             stop()
             return
         }
-        for next in nextQueuedEpisodes(excluding: finished.episodeID) {
+        for next in upcoming {
             if load(next, autoplay: true) { return }
         }
         stop()
@@ -487,18 +490,18 @@ final class PlayerService: NSObject {
         defer { isAdvancing = false }
 
         persistPosition(force: true)
-        for next in nextQueuedEpisodes(excluding: current.episodeID) {
+        for next in nextQueuedEpisodes(after: current.episodeID) {
             if load(next, autoplay: true) { return }
         }
     }
 
-    private func nextQueuedEpisodes(excluding episodeID: String?) -> [Episode] {
-        queueStore.nextEpisodes(excluding: episodeID)
+    private func nextQueuedEpisodes(after episodeID: String?) -> [Episode] {
+        queueStore.nextEpisodes(after: episodeID)
     }
 
     private func updateNextTrackCommand() {
         publisher.setNextEnabled(
-            current != nil && !nextQueuedEpisodes(excluding: current?.episodeID).isEmpty)
+            current != nil && !nextQueuedEpisodes(after: current?.episodeID).isEmpty)
     }
 
     private func showSkipToast(_ event: SkipEvent) {

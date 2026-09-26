@@ -7,8 +7,11 @@ struct LatestView: View {
     @Environment(\.modelContext) private var context
     @Environment(AppModel.self) private var app
     @Environment(Pipeline.self) private var pipeline
-    @Query private var episodes: [Episode]
     @Query(filter: #Predicate<Podcast> { $0.isFollowed }) private var podcasts: [Podcast]
+    /// Fetched by hand, not with @Query: a query refetches all of these after
+    /// every save, including the playback checkpoint every few seconds, which
+    /// stalled scrolling. Rows and grouping follow each episode's own changes.
+    @State private var episodes: [Episode] = []
     @State private var days: [DayGroup] = []
     @State private var played: [Episode] = []
     @State private var showsPlayed = false
@@ -17,15 +20,6 @@ struct LatestView: View {
         let id: Date
         let title: String
         let episodes: [Episode]
-    }
-
-    init() {
-        let cutoff = Date.now.addingTimeInterval(-31 * 24 * 60 * 60)
-        var descriptor = FetchDescriptor<Episode>(
-            predicate: #Predicate { $0.pubDate >= cutoff && $0.podcast?.isFollowed == true },
-            sortBy: [SortDescriptor(\Episode.pubDate, order: .reverse)])
-        descriptor.fetchLimit = 2_000
-        _episodes = Query(descriptor)
     }
 
     var body: some View {
@@ -57,7 +51,10 @@ struct LatestView: View {
                 await FeedRefresh.refreshAll(podcasts, context: context, app: app,
                                              pipeline: pipeline)
             }
-            .task { rebuild() }
+            .task { reload() }
+            .onReceive(NotificationCenter.default.publisher(for: ModelContext.didSave)) { note in
+                if Self.changesMembership(note) { reload() }
+            }
             // Track membership and grouping inputs, including same-count swaps.
             .onChange(of: revision) { _, _ in rebuild() }
             .onChange(of: app.playedRetention) { _, _ in rebuild() }
@@ -125,6 +122,28 @@ struct LatestView: View {
                      completed: $0.isCompleted, playedAt: $0.playedAt,
                      podcast: $0.podcast?.persistentModelID)
         }
+    }
+
+    private func reload() {
+        let cutoff = Date.now.addingTimeInterval(-31 * 24 * 60 * 60)
+        var descriptor = FetchDescriptor<Episode>(
+            predicate: #Predicate { $0.pubDate >= cutoff && $0.podcast?.isFollowed == true },
+            sortBy: [SortDescriptor(\Episode.pubDate, order: .reverse)])
+        descriptor.fetchLimit = 2_000
+        episodes = (try? context.fetch(descriptor)) ?? []
+        rebuild()
+    }
+
+    /// Episodes or shows added or removed, or a show followed or unfollowed.
+    /// Everything else (positions, preparation, played state) changes objects
+    /// this view already holds and observes.
+    static func changesMembership(_ note: Notification) -> Bool {
+        func entities(_ key: ModelContext.NotificationKey) -> [String] {
+            (note.userInfo?[key.rawValue] as? [PersistentIdentifier])?.map(\.entityName) ?? []
+        }
+        let added = entities(.insertedIdentifiers) + entities(.deletedIdentifiers)
+        return added.contains { $0 == "Episode" || $0 == "Podcast" }
+            || entities(.updatedIdentifiers).contains("Podcast")
     }
 
     private func rebuild() {

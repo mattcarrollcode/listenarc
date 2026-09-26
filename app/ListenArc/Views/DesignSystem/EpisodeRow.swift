@@ -45,6 +45,9 @@ struct EpisodeRow: View {
     private func accessibilityText(_ readiness: Readiness) -> String {
         var parts = [episode.title]
         if showsShow, let show = episode.podcast?.title { parts.append(show) }
+        if let fraction = EpisodeMetaLine.listenedFraction(episode) {
+            parts.append("Started, \(Int((fraction * 100).rounded())) percent played")
+        }
         parts.append(EpisodeMetaLine.spoken(episode: episode, readiness: readiness))
         return parts.joined(separator: ", ")
     }
@@ -57,9 +60,21 @@ struct EpisodeMetaLine: View {
     var progress: PipelineProgress?
 
     var body: some View {
-        Text(Self.text(episode: episode, readiness: readiness, progress: progress))
-            .font(.meta(.caption))
-            .foregroundStyle(readiness == .needsRetry ? Palette.attention : Palette.secondary)
+        HStack(spacing: 6) {
+            if let fraction = Self.listenedFraction(episode) {
+                ListenedBar(fraction: fraction)
+            }
+            Text(Self.text(episode: episode, readiness: readiness, progress: progress))
+                .font(.meta(.caption))
+                .foregroundStyle(readiness == .needsRetry ? Palette.attention : Palette.secondary)
+        }
+    }
+
+    /// How far into an episode you are, once you have started and until it is
+    /// played. The same threshold as the "left" time, so the two agree.
+    static func listenedFraction(_ episode: Episode) -> Double? {
+        guard !episode.isCompleted, episode.duration > 0, episode.playPosition > 30 else { return nil }
+        return min(1, episode.playPosition / episode.duration)
     }
 
     static func text(episode: Episode, readiness: Readiness,
@@ -111,5 +126,22 @@ struct EpisodeMetaLine: View {
 
     private static func dateText(_ episode: Episode) -> String {
         episode.pubDate.formatted(.dateTime.month(.abbreviated).day())
+    }
+}
+
+/// A short bar showing how much of a started episode has been played.
+private struct ListenedBar: View {
+    let fraction: Double
+
+    var body: some View {
+        Capsule()
+            .fill(Palette.rule)
+            .frame(width: 28, height: 4)
+            .overlay(alignment: .leading) {
+                Capsule()
+                    .fill(Palette.tint)
+                    .frame(width: max(4, 28 * fraction))
+            }
+            .accessibilityHidden(true)
     }
 }

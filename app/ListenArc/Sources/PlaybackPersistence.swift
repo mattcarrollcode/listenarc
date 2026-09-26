@@ -82,12 +82,12 @@ final class PlaybackQueueStore {
         self.modelContext = modelContext
     }
 
-    func nextEpisodes(excluding episodeID: String?) -> [Episode] {
+    func nextEpisodes(after episodeID: String?) -> [Episode] {
         guard let modelContext else { return [] }
         let descriptor = FetchDescriptor<Episode>(
             predicate: #Predicate { $0.addedToQueueAt != nil },
             sortBy: [SortDescriptor(\Episode.addedToQueueAt)])
         let episodes = ((try? modelContext.fetch(descriptor)) ?? []).sorted(by: Episode.queuePrecedes)
-        return PlaybackQueuePolicy.eligible(episodes, excluding: episodeID)
+        return PlaybackQueuePolicy.eligible(episodes, after: episodeID)
     }
 }

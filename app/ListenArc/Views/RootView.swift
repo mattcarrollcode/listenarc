@@ -38,7 +38,9 @@ struct RootView: View {
                 NavigationStack { SettingsView() }
             }
         }
-        .tabBarMinimizeBehavior(.onScrollDown)
+        // The bar stays full width: minimizing on scroll collapsed it to one
+        // corner, which read as the navigation disappearing.
+        .tabBarMinimizeBehavior(.never)
     }
 
     var body: some View {

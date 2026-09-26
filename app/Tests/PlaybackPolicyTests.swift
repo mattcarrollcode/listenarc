@@ -286,6 +286,15 @@ final class PlaybackPolicyTests: XCTestCase {
         XCTAssertEqual(transport.seeks.filter { $0 == 90 }.count, 1)
     }
 
+    func testUpNextContinuesBelowThePlayingEpisodeThenWraps() {
+        let queue = ["a", "b", "c", "d"].map { episode($0) }
+        queue[3].isPlayed = true
+        let ids = { (id: String?) in PlaybackQueuePolicy.eligible(queue, after: id).map(\.episodeID) }
+        XCTAssertEqual(ids("b"), ["c", "a"])
+        XCTAssertEqual(ids("c"), ["a", "b"])
+        XCTAssertEqual(ids("elsewhere"), ["a", "b", "c"])
+    }
+
     func testTransportReducerAndCompletionRejectInvalidInputs() {
         var state = PlaybackTransportState()
         state.requestPlay()

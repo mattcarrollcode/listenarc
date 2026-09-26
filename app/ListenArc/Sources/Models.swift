@@ -160,7 +160,9 @@ enum UserOverride: Int, Codable, Sendable { case none = 0, notAnAd, adjusted }
     var watchRequestedAt: Date?
     /// Rejects callbacks from a superseded preparation run.
     var preparationGeneration: String?
-    var transcriptJSON: Data?
+    /// Kept out of the episode row (existing stores migrate; older inline
+    /// blobs move out when rewritten), so list fetches don't load transcripts.
+    @Attribute(.externalStorage) var transcriptJSON: Data?
     var transcriptRevision: String?
     var analysisRevision: String?
     var analysisTranscriptRevision: String?
