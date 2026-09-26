@@ -1,0 +1,8 @@
+{
+  "approvedBy": "owner",
+  "approvedUTC": "2026-09-26T06:51:58+00:00",
+  "artifactDigest": "c34a8a542c9f85630c8a15f4eeea0627fa87285456aa5ee19c17916455f4603c",
+  "reason": "Owner-approved TestFlight preview of an UNQUALIFIED candidate: timed ModernBERT, seed 20260926 epoch 5 (lowest development false-skip rate), decoder threshold +0.5 / temperature 0.75. Human32 (PyTorch path): recall 90.5%, precision 96.5%, content skipped 0.27%, 0 of 4 ad-free episodes touched; release gates not met.",
+  "schemaVersion": 1,
+  "scope": "testflight-and-debug"
+}

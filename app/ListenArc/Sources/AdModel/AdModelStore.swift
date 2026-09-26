@@ -27,28 +27,55 @@ actor AdModelStore {
 
     private let modelsDirectory: URL
     private let bundle: Bundle
+    private let bundledRelease: URL?
+    /// Set when the bundled release could not be installed; reported instead
+    /// of silently falling back to lexical detection.
+    private var bundledInstallFailure: String?
     private let makeModernBERTAdapter: @Sendable (ModernBERTValidatedArtifact) throws -> any AdModelAdapter
-    private var cached: (fingerprint: String, adapter: any AdModelAdapter, identity: String)?
+    private var cached: (fingerprint: String, adapter: any AdModelAdapter, identity: String, preview: Bool)?
 
     init(
         modelsDirectory: URL? = nil,
         bundle: Bundle = .main,
+        bundledRelease: URL? = Bundle.main.url(forResource: "ModernBERT", withExtension: nil),
         makeModernBERTAdapter: @escaping @Sendable (ModernBERTValidatedArtifact) throws -> any AdModelAdapter = {
             try CoreMLModernBERTModelAdapter(artifact: $0)
         }
     ) {
         self.modelsDirectory = modelsDirectory ?? URL.documentsDirectory.appending(path: "models")
         self.bundle = bundle
+        self.bundledRelease = bundledRelease
         self.makeModernBERTAdapter = makeModernBERTAdapter
+    }
+
+    /// The app bundles one ModernBERT release (Resources/AdModel/ModernBERT).
+    /// Install it into the active models directory when nothing selectable is
+    /// installed there or a different bundled release shipped with this build.
+    /// The bundled copy must itself load as qualified or owner-approved preview.
+    func installBundledReleaseIfNeeded() {
+        guard ModernBERTFeatureFlag.isEnabled(), let bundled = bundledRelease else { return }
+        do {
+            let candidate = try ModernBERTArtifactLoader.load(at: bundled)
+            if let installed = try? ModernBERTArtifactLoader.load(at: modelsDirectory, requireQualified: false),
+               installed.identity == candidate.identity {
+                bundledInstallFailure = nil
+                return
+            }
+            try activateRelease(from: bundled)
+            bundledInstallFailure = nil
+        } catch {
+            bundledInstallFailure = "Bundled model not installed: \(error.localizedDescription)"
+        }
     }
 
     func availability() -> AdModelAvailability {
         guard ModernBERTFeatureFlag.isEnabled() else { return .absent }
+        installBundledReleaseIfNeeded()
         guard FileManager.default.fileExists(atPath: modelsDirectory.appending(path: "manifest.json").path)
-        else { return .absent }
+        else { return bundledInstallFailure.map { .failed($0) } ?? .absent }
         do {
             let selected = try selectedAdapter()
-            return .ready(version: selected.adapter.version, experimental: false)
+            return .ready(version: selected.adapter.version, experimental: selected.preview)
         } catch {
             return .failed(error.localizedDescription)
         }
@@ -60,6 +87,7 @@ actor AdModelStore {
 
     func makeAdapter() throws -> any AdModelAdapter {
         guard ModernBERTFeatureFlag.isEnabled() else { throw AdModelStoreError.unavailable }
+        installBundledReleaseIfNeeded()
         return try selectedAdapter().adapter
     }
 
@@ -105,16 +133,20 @@ actor AdModelStore {
         let bundledPolicy = try policyURL()
         let fallbackPolicy = try AdEnginePolicy.load(from: bundledPolicy)
         let fallbackIdentity = "lexical-only-\(try AdModelReleaseLayout.contentSHA256(bundledPolicy))"
-        guard ModernBERTFeatureFlag.isEnabled(),
-              FileManager.default.fileExists(atPath: modelsDirectory.appending(path: "manifest.json").path)
-        else {
+        guard ModernBERTFeatureFlag.isEnabled() else {
             return AdDetectionReleaseSnapshot(policy: fallbackPolicy, adapter: nil, identity: fallbackIdentity)
+        }
+        installBundledReleaseIfNeeded()
+        guard FileManager.default.fileExists(atPath: modelsDirectory.appending(path: "manifest.json").path) else {
+            return AdDetectionReleaseSnapshot(policy: fallbackPolicy, adapter: nil, identity: fallbackIdentity,
+                                              modelLoadFailure: bundledInstallFailure)
         }
         do {
             let selected = try selectedAdapter()
             let policy = try AdEnginePolicy.load(from: modelsDirectory.appending(path: "engine-policy.json"))
             return AdDetectionReleaseSnapshot(policy: policy, adapter: selected.adapter,
-                                              identity: "modernbert-\(selected.identity)")
+                                              identity: "modernbert-\(selected.identity)",
+                                              experimental: selected.preview)
         } catch is CancellationError {
             throw CancellationError()
         } catch {
@@ -125,7 +157,7 @@ actor AdModelStore {
         }
     }
 
-    private func selectedAdapter() throws -> (adapter: any AdModelAdapter, identity: String) {
+    private func selectedAdapter() throws -> (adapter: any AdModelAdapter, identity: String, preview: Bool) {
         try Task.checkCancellation()
         guard FileManager.default.fileExists(atPath: modelsDirectory.appending(path: "manifest.json").path)
         else { throw AdModelStoreError.unavailable }
@@ -133,14 +165,14 @@ actor AdModelStore {
         // package. The strict artifact loader below is the selection gate.
         try AdModelReleaseLayout.recoverInterruptedActivation(activeDirectory: modelsDirectory)
         let fingerprint = try AdModelReleaseLayout.metadataFingerprint(at: modelsDirectory)
-        if let cached, cached.fingerprint == fingerprint { return (cached.adapter, cached.identity) }
+        if let cached, cached.fingerprint == fingerprint { return (cached.adapter, cached.identity, cached.preview) }
         let validated = try AdModelReleaseLayout.validateInstalled(at: modelsDirectory)
         guard validated.isModernBERT else { throw AdModelStoreError.unsupportedRelease }
         let artifact = try ModernBERTArtifactLoader.load(at: modelsDirectory)
         let adapter = try makeModernBERTAdapter(artifact)
         guard adapter.isCalibrated else { throw AdModelStoreError.uncalibrated }
-        cached = (fingerprint, adapter, validated.identity)
-        return (adapter, validated.identity)
+        cached = (fingerprint, adapter, validated.identity, artifact.isPreviewApproved)
+        return (adapter, validated.identity, artifact.isPreviewApproved)
     }
 
     private func policyURL() throws -> URL {

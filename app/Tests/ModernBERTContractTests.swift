@@ -18,7 +18,7 @@ final class ModernBERTContractTests: XCTestCase {
         try FileManager.default.copyItem(at: policy, to: second.appending(path: "engine-policy.json"))
         let root = FileManager.default.temporaryDirectory.appending(path: "modernbert-store-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: root) }
-        let store = AdModelStore(modelsDirectory: root.appending(path: "models"),
+        let store = AdModelStore(modelsDirectory: root.appending(path: "models"), bundledRelease: nil,
             makeModernBERTAdapter: { artifact in TestModernBERTAdapter(version: artifact.identity) })
 
         let before = try await store.detectionReleaseSnapshot()
@@ -82,6 +82,59 @@ final class ModernBERTContractTests: XCTestCase {
         XCTAssertThrowsError(try ModernBERTArtifactLoader.load(at: directory)) {
             XCTAssertEqual($0 as? ModernBERTArtifactError, .invalidPath("../outside.bin"))
         }
+    }
+
+    func testPreviewApprovalAllowsOnlyTheApprovedUnqualifiedArtifactWhenBuildPermits() throws {
+        let directory = try makeArtifact(qualified: false)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        XCTAssertThrowsError(try ModernBERTArtifactLoader.load(at: directory, allowPreview: true))
+        let manifest = try ModernBERTArtifactLoader.load(at: directory, requireQualified: false).manifest
+        try approve(directory, digest: manifest.artifactDigest)
+        let preview = try ModernBERTArtifactLoader.load(at: directory, allowPreview: true)
+        XCTAssertTrue(preview.isPreviewApproved)
+        XCTAssertTrue(preview.isSelectable)
+        XCTAssertFalse(preview.isReleaseEligible)
+        XCTAssertFalse(preview.manifest.qualification.qualified)
+        // App Store builds (allowPreview false) and approvals for other bytes are refused.
+        XCTAssertThrowsError(try ModernBERTArtifactLoader.load(at: directory, allowPreview: false)) {
+            XCTAssertEqual($0 as? ModernBERTArtifactError, .notQualified)
+        }
+        try approve(directory, digest: String(repeating: "0", count: 64))
+        XCTAssertThrowsError(try ModernBERTArtifactLoader.load(at: directory, allowPreview: true)) {
+            XCTAssertEqual($0 as? ModernBERTArtifactError, .notQualified)
+        }
+    }
+
+    func testStoreInstallsBundledPreviewReleaseAndMarksItExperimental() async throws {
+        let bundled = try makeArtifact(qualified: false)
+        defer { try? FileManager.default.removeItem(at: bundled) }
+        let policy = try XCTUnwrap(Bundle.main.url(
+            forResource: "engine-policy", withExtension: "json", subdirectory: "AdModel")
+            ?? Bundle.main.url(forResource: "engine-policy", withExtension: "json"))
+        try FileManager.default.copyItem(at: policy, to: bundled.appending(path: "engine-policy.json"))
+        try approve(bundled, digest: try ModernBERTArtifactLoader.load(
+            at: bundled, requireQualified: false).manifest.artifactDigest)
+        let root = FileManager.default.temporaryDirectory.appending(path: "modernbert-bundled-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = AdModelStore(modelsDirectory: root.appending(path: "models"), bundledRelease: bundled,
+            makeModernBERTAdapter: { artifact in TestModernBERTAdapter(version: artifact.identity) })
+        let snapshot = try await store.detectionReleaseSnapshot()
+        XCTAssertNotNil(snapshot.adapter)
+        XCTAssertTrue(snapshot.experimental)
+        guard case .ready(_, let experimental) = await store.availability() else {
+            return XCTFail("Bundled preview model was not installed")
+        }
+        XCTAssertTrue(experimental)
+        XCTAssertTrue(FileManager.default.fileExists(
+            atPath: root.appending(path: "models/preview-approval.json").path))
+    }
+
+    private func approve(_ directory: URL, digest: String) throws {
+        let approval = ModernBERTPreviewApproval(schemaVersion: 1, artifactDigest: digest,
+            approvedBy: "owner", reason: "test", approvedUTC: "2026-09-26T00:00:00+00:00",
+            scope: ModernBERTPreviewApproval.scope)
+        try JSONEncoder().encode(approval).write(
+            to: directory.appending(path: ModernBERTPreviewApproval.fileName), options: .atomic)
     }
 
     func testSelectionStaysOnCurrentReleaseUntilFlagAndQualificationAreBothPresent() throws {

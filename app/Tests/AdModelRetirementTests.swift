@@ -12,7 +12,7 @@ final class AdModelRetirementTests: XCTestCase {
         let manifest = directory.appending(path: "manifest.json")
         let contents = Data("retired artifact".utf8)
         try contents.write(to: manifest)
-        let store = AdModelStore(modelsDirectory: directory)
+        let store = AdModelStore(modelsDirectory: directory, bundledRelease: nil)
         let snapshot = try await store.detectionReleaseSnapshot()
         XCTAssertNil(snapshot.adapter)
         XCTAssertNil(snapshot.nextGenAdapter)
@@ -30,7 +30,7 @@ final class AdModelRetirementTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: directory) }
         let marker = directory.appending(path: "legacy-marker")
         try Data("older model".utf8).write(to: marker)
-        let store = AdModelStore(modelsDirectory: directory.appending(path: "active"))
+        let store = AdModelStore(modelsDirectory: directory.appending(path: "active"), bundledRelease: nil)
         do {
             try await store.activateRelease(from: directory)
             XCTFail("Import must reject older formats")

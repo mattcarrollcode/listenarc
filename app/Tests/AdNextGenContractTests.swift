@@ -58,7 +58,7 @@ final class AdNextGenContractTests: XCTestCase {
     func testRetiredNextGenCannotOverrideLexicalDetection() async throws {
         let fixture = try ArtifactFixture()
         defer { fixture.remove() }
-        let store = AdModelStore(modelsDirectory: fixture.directory)
+        let store = AdModelStore(modelsDirectory: fixture.directory, bundledRelease: nil)
         let snapshot = try await store.detectionReleaseSnapshot()
         XCTAssertNil(snapshot.adapter)
         XCTAssertNil(snapshot.nextGenAdapter)
@@ -75,7 +75,7 @@ final class AdNextGenContractTests: XCTestCase {
         try FileManager.default.createDirectory(at: active, withIntermediateDirectories: true)
         let marker = active.appending(path: "existing-release")
         try Data("preserved".utf8).write(to: marker)
-        let store = AdModelStore(modelsDirectory: active)
+        let store = AdModelStore(modelsDirectory: active, bundledRelease: nil)
         do {
             try await store.activateRelease(from: fixture.directory)
             XCTFail("Matching metadata cannot make invalid Core ML usable")

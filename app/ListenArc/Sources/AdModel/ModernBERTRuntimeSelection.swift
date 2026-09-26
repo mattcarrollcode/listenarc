@@ -31,7 +31,7 @@ enum ModernBERTRuntimeSelection {
         featureEnabled: Bool,
         artifact: ModernBERTValidatedArtifact?
     ) -> AdModelRuntime {
-        guard featureEnabled, let artifact, artifact.isReleaseEligible else {
+        guard featureEnabled, let artifact, artifact.isSelectable else {
             return defaultRuntime
         }
         return .modernBERT

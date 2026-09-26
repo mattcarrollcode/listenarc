@@ -63,6 +63,14 @@ targets:
     platform: iOS
     sources:
       - path: ListenArc
+        excludes:
+          - Resources/AdModel/ModernBERT
+          - Resources/AdModel/ModernBERT/**
+      # Bundled ModernBERT release, copied verbatim as a folder so Xcode does
+      # not compile or rename model.mlpackage (the manifest hashes its bytes).
+      - path: ListenArc/Resources/AdModel/ModernBERT
+        type: folder
+        buildPhase: resources
       - path: Shared
     dependencies:
       - package: LibraryTransferCore

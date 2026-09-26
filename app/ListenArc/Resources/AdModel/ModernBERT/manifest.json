@@ -1,0 +1,23 @@
+{
+  "artifactID": "modernbert-0323871ef6d5e0dc4521",
+  "configuration": {
+    "path": "config.json",
+    "sha256": "29c3c018ef5a2cc6745c0221529f6292fc7eea2a2fc466b2e64c3420fdd42967"
+  },
+  "maxSequenceLength": 2048,
+  "model": {
+    "path": "model.mlpackage",
+    "sha256": "94b5c86385f740f4b61e1b519685c89b848bc6e14144c8ef5097f7eb858ab74a"
+  },
+  "qualification": {
+    "artifactDigest": "c34a8a542c9f85630c8a15f4eeea0627fa87285456aa5ee19c17916455f4603c",
+    "evaluationID": "candidate-0323871ef6d5e0dc4521",
+    "qualified": false
+  },
+  "runtime": "modernbert",
+  "schemaVersion": 1,
+  "tokenizer": {
+    "path": "tokenizer.json",
+    "sha256": "9fd55248d51d33976b324fc11592e28071da7d41e0e9401dfb7082e30574b7b1"
+  }
+}
