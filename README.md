@@ -3,7 +3,7 @@
 ListenArc is an iPhone and Apple Watch podcast player. It transcribes episodes on
 device, finds ad blocks with an on-device model and lexical rules, and skips them.
 This repository contains the app, the shared detection and transfer packages,
-the ad-model training code and data, benchmarks, and the project website.
+the ad-model training code and data, and the project website.
 
 ## Prerequisites
 
@@ -24,7 +24,6 @@ the ad-model training code and data, benchmarks, and the project website.
 | `app/Packages/LibraryTransferCore` | Portable library schema, encrypted archives, sync registers. |
 | `app/Tests` | Hosted app, persistence, integration, migration and model contract tests. |
 | `ad-detection-model` | Ad-model training, grading and export, with its corpus and results ([README](ad-detection-model/README.md)). |
-| `benchmarks` | ASR, chapter and lexical benchmarks, and regression fixtures ([README](benchmarks/README.md)). |
 | `design` | Brand asset generators, App Store art and mockups. |
 | `website` | Static project site and its tests. |
 | `scripts` | Build number, install, release, verification, and the diagnostics reader. |

@@ -1,7 +1,7 @@
 import Foundation
 
-/// Swift port of the frozen canonical lexical-v3 detector in
-/// benchmarks/scripts/lexical_detector.py.
+/// Swift port of the frozen canonical lexical-v3 detector (originally
+/// benchmarks/scripts/lexical_detector.py, kept at tag archive/benchmarks).
 ///
 /// The detector separates sponsor speech acts from bare URLs and creator
 /// self-promotion. URLs can extend an already armed candidate, but cannot arm

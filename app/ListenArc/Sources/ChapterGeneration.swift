@@ -14,7 +14,8 @@ enum ChapterService {
     /// Version 3 re-admits runs stopped by unmapped iOS 27 model errors.
     static let generatorVersion = 3
 
-    /// Calibrated against the 4,096-token context in benchmarks/ASSESSMENT.md §5.
+    /// Calibrated against the 4,096-token context in benchmarks/ASSESSMENT.md §5
+    /// (tag archive/benchmarks).
     static let chunker = ChapterChunker(bodyCharBudget: 3_500, overlapChars: 1_200)
 
     /// Identifies the inputs a generation attempt was made against. Candidates
@@ -394,7 +395,7 @@ enum ChapterLineParser {
     }
 
     /// Free text sometimes lists line after line instead of topics (measured
-    /// in benchmarks/data/analysis/top100: up to 36 "topics" in one chunk).
+    /// in the top-100 benchmark run: up to 36 "topics" in one chunk).
     /// An answer counts only if it looks like topic starts: at most four, no
     /// two within four lines of each other. At most three are kept.
     static func restrained(_ entries: [Entry]) -> [Entry]? {

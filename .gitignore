@@ -1,5 +1,4 @@
 .DS_Store
-benchmarks/backups/
 
 # Local credentials (App Store Connect key, Runpod keys). Never committed.
 .secrets/
@@ -9,32 +8,16 @@ benchmarks/backups/
 __pycache__/
 *.py[cod]
 .pytest_cache/
-benchmarks/data/audio/
-benchmarks/data/top100/chart.json
-benchmarks/data/top100/feeds/
-benchmarks/data/top100/manifest.json
-benchmarks/data/transcripts/top100/
-benchmarks/data/analysis/top100/
-benchmarks/data/analysis/top100_lexical.json
-benchmarks/data/analysis/top100_chapter_scores.json
-benchmarks/data/analysis/top100_summary.json
 *.mp3
 *.m4a
 *.wav
 .build/
 
-# Transcription checkpoint intermediates: regenerable, and redundant once the
-# final <slug>.json exists. Kept on disk so an interrupted run can resume.
-benchmarks/data/transcripts/*.segments.jsonl
-benchmarks/data/analysis/*.chunks.jsonl
-benchmarks/devicebench/build/
-benchmarks/tools/*.dSYM
 app/.build*/
 app/build/
 app/Packages/*/build/
 app/.uv-cache/
 app/*.xcodeproj/
-benchmarks/goldentest/.build/
 
 # Local release settings (ASC_KEY_PATH, ASC_BETA_GROUP_ID); keys live in .secrets/.
 .env

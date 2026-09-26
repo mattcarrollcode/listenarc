@@ -114,8 +114,8 @@ struct PipelineProgress: Sendable, Equatable {
 
 enum Estimates {
     /// Measured on iPhone 15 Pro Max: 39.5x realtime, sustained, no thermal
-    /// decay (benchmarks/ASSESSMENT.md). Used to predict transcription time
-    /// before it starts, and as the seed for the live estimator.
+    /// decay (benchmarks/ASSESSMENT.md, tag archive/benchmarks). Used to predict
+    /// transcription time before it starts, and as the seed for the live estimator.
     static let transcriptionRealtimeFactor: Double = 39.5
 
     /// The ad stage loads the Core ML release, runs one encoder prediction per

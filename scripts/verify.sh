@@ -52,8 +52,6 @@ verify_fast() {
         return 1
     fi
     python3 -m pytest "$REPOSITORY_ROOT/scripts/tests" -q
-    python3 -B -m unittest discover -s "$REPOSITORY_ROOT/benchmarks/scripts" -p 'test_benchmarks.py' -v
-    python3 -B -m unittest discover -s "$REPOSITORY_ROOT/benchmarks/scripts" -p 'test_cleanup_pcm.py' -v
     node --test "$REPOSITORY_ROOT/website/tests/site.test.js"
     local swift_module_cache="/private/tmp/listenarc-swift-module-cache"
     mkdir -p "$swift_module_cache"

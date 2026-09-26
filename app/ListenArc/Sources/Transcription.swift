@@ -5,7 +5,7 @@ import AVFoundation
 /// Wraps `SpeechAnalyzer` / `SpeechTranscriber`.
 ///
 /// Measured on iPhone 15 Pro Max: 39.5x realtime sustained, no timestamp
-/// drift, 13 MB. See benchmarks/ASSESSMENT.md.
+/// drift, 13 MB. See benchmarks/ASSESSMENT.md at tag archive/benchmarks.
 ///
 /// Degrades explicitly rather than silently: if the framework or its assets
 /// aren't available (notably in some Simulator configurations) this reports

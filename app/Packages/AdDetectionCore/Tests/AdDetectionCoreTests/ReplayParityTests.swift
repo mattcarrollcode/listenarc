@@ -11,11 +11,9 @@ final class ReplayParityTests: XCTestCase {
     }
 
     func testFrozenLexicalV3SnapshotsRemainExact() throws {
-        let repository = packageRoot
+        let golden = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent()
-            .deletingLastPathComponent()
-            .deletingLastPathComponent()
-        let golden = repository.appendingPathComponent("benchmarks/golden")
+            .appendingPathComponent("Golden")
         let expected = try JSONDecoder().decode(
             [String: [ExpectedLexicalBlock]].self,
             from: Data(contentsOf: golden.appendingPathComponent("lexical-v3-expected.json")))
@@ -227,12 +225,5 @@ final class ReplayParityTests: XCTestCase {
 
     private func jsonData(_ object: Any) throws -> Data {
         try JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])
-    }
-
-    private var packageRoot: URL {
-        URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent()
-            .deletingLastPathComponent()
-            .deletingLastPathComponent()
     }
 }

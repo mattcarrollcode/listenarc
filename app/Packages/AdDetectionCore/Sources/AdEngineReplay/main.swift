@@ -134,20 +134,24 @@ private struct Arguments {
 
         let root = URL(fileURLWithPath: values["root"] ?? FileManager.default.currentDirectoryPath,
                        isDirectory: true).standardizedFileURL
-        func resolve(_ key: String, _ fallback: String) -> URL {
-            let value = values[key] ?? fallback
+        func resolve(_ key: String, _ fallback: String? = nil) throws -> URL {
+            guard let value = values[key] ?? fallback else {
+                throw RunnerError.usage("missing --\(key)")
+            }
             let path = URL(fileURLWithPath: value)
             return path.isFileURL && path.path.hasPrefix("/")
                 ? path.standardizedFileURL
                 : root.appendingPathComponent(value).standardizedFileURL
         }
         self.root = root
-        self.manifest = resolve("manifest", "ad-detection-model/data/manifests/episodes.json")
-        self.top100Lexical = resolve("top100-lexical", "benchmarks/data/analysis/top100_lexical.json")
-        self.goldLexical = resolve("gold-lexical", "benchmarks/data/analysis/lexical_baseline.json")
-        self.policy = resolve("policy", "app/ListenArc/Resources/AdModel/engine-policy.json")
-        self.output = values["output"].map { resolve("output", $0) }
-        self.probabilities = values["probabilities"].map { resolve("probabilities", $0) }
+        // The benchmark corpus these once defaulted to is retired
+        // (tag archive/benchmarks); callers pass their own inputs.
+        self.manifest = try resolve("manifest")
+        self.top100Lexical = try resolve("top100-lexical")
+        self.goldLexical = try resolve("gold-lexical")
+        self.policy = try resolve("policy", "app/ListenArc/Resources/AdModel/engine-policy.json")
+        self.output = try values["output"].map { try resolve("output", $0) }
+        self.probabilities = try values["probabilities"].map { try resolve("probabilities", $0) }
         self.split = values["split"]
         let hasProbabilities = self.probabilities != nil
         self.modelIsCalibrated = values["model-calibrated"] == "true" || hasProbabilities
