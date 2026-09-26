@@ -31,6 +31,9 @@ actor AdModelStore {
     /// Set when the bundled release could not be installed; reported instead
     /// of silently falling back to lexical detection.
     private var bundledInstallFailure: String?
+    /// Manifest/approval bytes of the bundled release already installed in
+    /// this process, so repeated checks cost two small file reads.
+    private var installedBundledDescriptor: [Data?]?
     private let makeModernBERTAdapter: @Sendable (ModernBERTValidatedArtifact) throws -> any AdModelAdapter
     private var cached: (fingerprint: String, adapter: any AdModelAdapter, identity: String, preview: Bool)?
 
@@ -54,14 +57,24 @@ actor AdModelStore {
     /// The bundled copy must itself load as qualified or owner-approved preview.
     func installBundledReleaseIfNeeded() {
         guard ModernBERTFeatureFlag.isEnabled(), let bundled = bundledRelease else { return }
-        do {
-            let candidate = try ModernBERTArtifactLoader.load(at: bundled)
-            if let installed = try? ModernBERTArtifactLoader.load(at: modelsDirectory, requireQualified: false),
-               installed.identity == candidate.identity {
-                bundledInstallFailure = nil
-                return
+        // Compare the small manifest and approval files, not the 600 MB model:
+        // the manifest binds every resource hash, and selectedAdapter() fully
+        // validates the installed bytes the first time it loads them.
+        func descriptor(_ directory: URL) -> [Data?] {
+            [ModernBERTPreviewApproval.fileName, "manifest.json"].map {
+                try? Data(contentsOf: directory.appending(path: $0))
             }
+        }
+        let bundledDescriptor = descriptor(bundled)
+        if bundledDescriptor == installedBundledDescriptor { return }
+        if descriptor(modelsDirectory) == bundledDescriptor {
+            installedBundledDescriptor = bundledDescriptor
+            bundledInstallFailure = nil
+            return
+        }
+        do {
             try activateRelease(from: bundled)
+            installedBundledDescriptor = bundledDescriptor
             bundledInstallFailure = nil
         } catch {
             bundledInstallFailure = "Bundled model not installed: \(error.localizedDescription)"
@@ -161,11 +174,16 @@ actor AdModelStore {
         try Task.checkCancellation()
         guard FileManager.default.fileExists(atPath: modelsDirectory.appending(path: "manifest.json").path)
         else { throw AdModelStoreError.unavailable }
+        // An unchanged, already-validated release is reused without rehashing
+        // it. Activation and rollback clear the cache, and a crash mid-swap
+        // restarts the process, so recovery runs before any fresh selection.
+        if let cached, (try? AdModelReleaseLayout.metadataFingerprint(at: modelsDirectory)) == cached.fingerprint {
+            return (cached.adapter, cached.identity, cached.preview)
+        }
         // Recovery only uses validated releases and never selects a legacy
         // package. The strict artifact loader below is the selection gate.
         try AdModelReleaseLayout.recoverInterruptedActivation(activeDirectory: modelsDirectory)
         let fingerprint = try AdModelReleaseLayout.metadataFingerprint(at: modelsDirectory)
-        if let cached, cached.fingerprint == fingerprint { return (cached.adapter, cached.identity, cached.preview) }
         let validated = try AdModelReleaseLayout.validateInstalled(at: modelsDirectory)
         guard validated.isModernBERT else { throw AdModelStoreError.unsupportedRelease }
         let artifact = try ModernBERTArtifactLoader.load(at: modelsDirectory)

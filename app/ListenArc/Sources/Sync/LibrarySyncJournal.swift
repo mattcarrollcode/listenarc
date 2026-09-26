@@ -362,6 +362,7 @@ import LibraryTransferCore
 
     static let preparedKeys = ["audioSHA256", "assetDurationMeasured", "downloadedEnclosureURL",
         "transcriptJSON", "transcriptRevision", "transcriptCompleteThrough", "transcriptTimebaseVersion", "transcriptCheckpointAsset",
+        "transcriptAssetDuration",
         "analysisRevision", "analysisTranscriptRevision", "analysisPolicyVersion", "analysisModelVersion", "analysisAssetIdentity",
         "analysisBuildIdentity", "analysisReleaseIdentity", "analysisGeneratedAt", "analysisDegradation",
         "chapterInputRevision", "chapterLedgerJSON", "chapterAttemptRevision", "chapterOutcome", "publisherChaptersJSON"]

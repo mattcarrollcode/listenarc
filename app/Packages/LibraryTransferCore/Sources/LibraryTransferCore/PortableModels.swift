@@ -53,6 +53,8 @@ public struct PortableEpisode: Codable, Equatable, Sendable {
     public var transcriptCompleteThrough: Double? = nil
     public var transcriptTimebaseVersion: Int? = nil
     public var transcriptCheckpointAsset: String? = nil
+    /// AVAudioFile duration of the asset the complete transcript came from.
+    public var transcriptAssetDuration: Double? = nil
     public var chapterAttemptRevision: String? = nil
     public var chapterOutcome: String? = nil
     public var chapterRetryAfter: Date? = nil

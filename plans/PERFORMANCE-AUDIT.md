@@ -81,3 +81,38 @@ successfully archived and uploaded version 1.0 build `103.243313318`, source
 `0e80aaa67110`, and assigned it to the existing external TestFlight group
 `<beta-group>`. External availability remains subject
 to Apple's beta review. Release log: `/private/tmp/listenarc-release-e674f77.log`.
+
+## Follow-up: bundled ModernBERT model (September 26, 2026)
+
+Scope: everything changed in the app since the audit above, which is the ad
+model path (bundled timed ModernBERT release, store, Core ML adapter,
+detection pipeline). Other areas are unchanged since that audit.
+
+| Area | Finding and correction |
+| --- | --- |
+| Model hashing memory | Content hashing streamed 1 MB chunks but never drained their autorelease pool, so each validation kept the whole 598 MB model resident. One install reached a 5.27 GB footprint (the TestFlight crash). Each chunk now drains its own pool: install, load and a 1-hour detection peak at 54 MB. Fixed in `56c65cf`. |
+| Repeated validation | Every detection and every Settings availability check re-hashed the installed model (release recovery ran before the adapter cache) and the bundled-install check hashed both copies again: 0.94 s per call on the simulator, more on device. The cached, unchanged release is now reused first, and the bundled check compares the small manifest/approval files. Integrity is still fully verified on each process's first selection. Now 0.001 s per call. |
+| Core ML compilation | Each adapter compiled the 600 MB package into a new temporary directory, three times during the first install and again every launch. One compiled model per package hash and OS build is kept in Caches. First install 13.0 s → 6.3 s; first detection after relaunch 4.7 s → 1.2 s. |
+
+| Transfer/sync mapping (correctness, found by the full suite) | `Episode.transcriptAssetDuration`, added for timed ad detection, was not in the portable transfer record, so the existing "every stored attribute is mapped" test failed and library transfers dropped it. It now travels in `PortableEpisode` and with the transcript's prepared sync keys; older archives decode it as absent. |
+
+Reviewed and kept:
+
+- **CPU-only inference by default.** Detection also runs during background
+  preparation, where iOS forbids GPU work, and this FP32 model cannot use the
+  Neural Engine. Measured ~9 s per 2,048-token window on the simulator.
+- **Per-window input/output boxing** in the adapter (a few milliseconds per
+  multi-second window): not worth the risk of change.
+- **Dormant NextGen audio-model code**: never selected at runtime, so no cost.
+- **Pipeline changes**: inference stays off the main actor; the main-actor
+  interval conversion is linear in words and small.
+
+Verification: full simulator suite 393 tests (383 passed, 10 expected skips,
+no failures); native transfer/sync/storage 45 + 3 tests and shared 26 tests
+passed; LibraryTransferCore and AdDetectionCore package tests passed.
+
+Evidence: the opt-in simulator test `ModernBERTBundledReleaseMemoryTests`
+(`LISTENARC_BUNDLED_MODEL_MEMORY=1`) installs the real bundled release,
+records footprint, and times repeated and post-relaunch selection. These are
+simulator measurements; on-device latency, memory and energy for the model
+remain unmeasured.

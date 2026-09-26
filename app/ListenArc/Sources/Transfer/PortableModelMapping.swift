@@ -56,6 +56,7 @@ extension PortableEpisode {
         self.transcriptCompleteThrough = model.transcriptCompleteThrough
         self.transcriptTimebaseVersion = model.transcriptTimebaseVersion
         self.transcriptCheckpointAsset = model.transcriptCheckpointAsset
+        self.transcriptAssetDuration = model.transcriptAssetDuration
         self.chapterAttemptRevision = model.chapterAttemptRevision
         self.chapterOutcome = model.chapterOutcome
         self.chapterRetryAfter = model.chapterRetryAfter
@@ -114,6 +115,7 @@ extension PortableEpisode {
         model.transcriptCompleteThrough = transcriptCompleteThrough
         model.transcriptTimebaseVersion = transcriptTimebaseVersion
         model.transcriptCheckpointAsset = transcriptCheckpointAsset
+        model.transcriptAssetDuration = transcriptAssetDuration
         model.chapterAttemptRevision = chapterAttemptRevision
         model.chapterOutcome = chapterOutcome
         model.chapterRetryAfter = chapterRetryAfter

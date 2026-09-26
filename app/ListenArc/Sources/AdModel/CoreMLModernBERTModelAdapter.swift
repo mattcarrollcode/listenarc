@@ -47,7 +47,7 @@ actor CoreMLModernBERTModelAdapter: AdModelAdapter {
         let configuration = MLModelConfiguration()
         configuration.computeUnits = AdModelStore.preferredComputeUnits
         let url = artifact.modelURL.pathExtension == "mlpackage"
-            ? try MLModel.compileModel(at: artifact.modelURL) : artifact.modelURL
+            ? try Self.compiledModel(for: artifact) : artifact.modelURL
         let loaded = try MLModel(contentsOf: url, configuration: configuration)
         let config = try JSONDecoder().decode(ModernBERTRuntimeConfig.self, from: Data(contentsOf: artifact.configurationURL))
         let resolved = try config.resolved(sequenceLength: artifact.manifest.maxSequenceLength)
@@ -94,6 +94,32 @@ actor CoreMLModernBERTModelAdapter: AdModelAdapter {
         self.durationPrior = resolved.durationPrior
         self.isCalibrated = config.calibrated == true
         self.modernBERTDecoder = nil
+    }
+
+    /// Compiling the 600 MB package takes seconds and writes a new temporary
+    /// copy each time, so keep one compiled model per package hash and OS build
+    /// in Caches (the system may purge it; it is then recompiled).
+    private static func compiledModel(for artifact: ModernBERTValidatedArtifact) throws -> URL {
+        let fileManager = FileManager.default
+        let root = URL.cachesDirectory.appending(path: "ModernBERTCompiled", directoryHint: .isDirectory)
+        let os = ProcessInfo.processInfo.operatingSystemVersionString
+            .unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) }.map(String.init).joined()
+        let name = "\(artifact.manifest.model.sha256)-\(os).mlmodelc"
+        let target = root.appending(path: name, directoryHint: .isDirectory)
+        if fileManager.fileExists(atPath: target.path) { return target }
+        let compiled = try MLModel.compileModel(at: artifact.modelURL)
+        try fileManager.createDirectory(at: root, withIntermediateDirectories: true)
+        // Only one compiled model is kept; older packages or OS builds are removed.
+        for stale in (try? fileManager.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? []
+        where stale.lastPathComponent != name {
+            try? fileManager.removeItem(at: stale)
+        }
+        do {
+            try fileManager.moveItem(at: compiled, to: target)
+        } catch where fileManager.fileExists(atPath: target.path) {
+            try? fileManager.removeItem(at: compiled)  // another load cached it first
+        }
+        return target
     }
 
     func densePrediction(for transcript: [TranscriptSegment], episodeDuration: Double?,

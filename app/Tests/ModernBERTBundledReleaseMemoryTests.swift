@@ -35,6 +35,27 @@ final class ModernBERTBundledReleaseMemoryTests: XCTestCase {
         print("STEP after releasing 1st \(footprintMB()) MB \(first == nil) \(second.version)")
     }
 
+    func testRepeatedReleaseSelectionCost() async throws {
+        guard ProcessInfo.processInfo.environment["LISTENARC_BUNDLED_MODEL_MEMORY"] == "1" else {
+            throw XCTSkip("Set LISTENARC_BUNDLED_MODEL_MEMORY=1")
+        }
+        let root = FileManager.default.temporaryDirectory.appending(path: "bundled-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = AdModelStore(modelsDirectory: root.appending(path: "models"))
+        for call in 1...3 {
+            let started = Date()
+            let snapshot = try await store.detectionReleaseSnapshot()
+            XCTAssertNotNil(snapshot.adapter)
+            print("TIMING snapshot call \(call): \(Date().timeIntervalSince(started)) s")
+        }
+        // A new store (as after relaunch) reuses the installed release and compiled model.
+        let relaunched = AdModelStore(modelsDirectory: root.appending(path: "models"))
+        let started = Date()
+        let relaunchedSnapshot = try await relaunched.detectionReleaseSnapshot()
+        XCTAssertNotNil(relaunchedSnapshot.adapter)
+        print("TIMING relaunch first snapshot: \(Date().timeIntervalSince(started)) s")
+    }
+
     func testBundledReleaseInstallsAndDetectsWithinMemory() async throws {
         guard ProcessInfo.processInfo.environment["LISTENARC_BUNDLED_MODEL_MEMORY"] == "1" else {
             throw XCTSkip("Set LISTENARC_BUNDLED_MODEL_MEMORY=1")
