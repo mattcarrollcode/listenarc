@@ -1,8 +1,10 @@
 # ModernBERT: train from the preserved 1,000 episodes, grade on human32
 
-Status: implemented training/evaluation/app code; full-corpus training in progress,
-not a claim of trained-model quality or release qualification. September 24, 2026.
-This is the only active ad-model training plan. It supersedes the removed acquisition,
+Status: implemented. The timed model was trained on Runpod (`timing-v1`) and
+ships as an unqualified, owner-approved preview; release qualification is still
+open ([plans/AD-MODEL-NEXT.md](../../plans/AD-MODEL-NEXT.md)). Written
+September 24, 2026; the timing features were added afterward.
+This is the only active ad-model training specification. It supersedes the removed acquisition,
 NextGen, SponsorBlock, browser, POC, recovery, and multi-model recipes.
 
 Implementation progress: the preserved corpus and human32 inventories validate;

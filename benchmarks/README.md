@@ -6,9 +6,8 @@ entirely on device, using Apple's `SpeechAnalyzer` (Speech framework) and
 
 The learned-model matrix, W7 replay, v3/v4 corpus evaluator, and tuning scripts
 were retired on 2026-09-24. ASR, chapter tools, and the standalone lexical
-baseline remain. Historical reports below do not describe a currently shipped
-learned model. The curated corpus and its validator live in
-[`ad-detection-model/`](../ad-detection-model/README.md).
+baseline remain. The reports below predate the shipped timed ModernBERT model,
+which is trained and graded in [`ad-detection-model/`](../ad-detection-model/README.md).
 
 **Read [`ASSESSMENT.md`](ASSESSMENT.md) for the original four-show results and
 [`ASSESSMENT2.md`](ASSESSMENT2.md) for the chart-corpus results.**

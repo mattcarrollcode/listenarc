@@ -36,7 +36,7 @@ episodes are never retried.
 1. **One flagged chunk kills the episode.** `ChapterService.generate`
    (`Chapters.swift:62-91`) runs 3,500-character chunks in sequence and lets any
    error escape the loop. Episodes produce ~10–50 chunks; the macOS benchmark
-   already saw a guardrail hit in 1 of 35 chunks (`benchmarks/ASSESSMENT2.MD` §5).
+   already saw a guardrail hit in 1 of 35 chunks (`benchmarks/ASSESSMENT2.md` §5).
    News, crime, health and politics shows trip the default guardrails routinely.
 2. **Guided generation cannot relax guardrails.** Output is a `@Generable` type on
    the default model. Apple's `permissiveContentTransformations` suppresses

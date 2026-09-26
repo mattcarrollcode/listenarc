@@ -1,0 +1,77 @@
+# How the app works
+
+Behavior reference for ListenArc on iPhone and Apple Watch. For building and
+testing, see [testing.md](testing.md); for the visual system, see
+[design-system.md](design-system.md).
+
+## Browsing and preparation
+
+The tabs are Up Next, Latest, Library, and Settings. Library's search button opens podcast discovery. Open any search result to browse its episodes without following; add one episode to Up Next to prepare it under the queue preparation preference. Only followed shows appear in Library and Latest or receive automatic feed refreshes. Following a browsed show later preserves its queued episodes and their prepared artifacts.
+
+Preparation has four visible stages: Download, Transcribe, Ads, and Chapters. Chapter progress and retry controls live inside the same preparation card, and the queue, player, widgets, and Watch transfer eligibility use the fourth stage. If Apple Intelligence is unavailable, that stage says "Unavailable" rather than preventing listening indefinitely.
+
+## Background preparation
+
+ListenArc prepares only what was asked for: the episode playing, **Prepare now**, the queue when **Automatically prepare queued episodes** is on (including episodes a show's **Add new episodes to queue** puts there), and a show's **Prepare latest episodes**. `PreparationScheduler` orders that work in those tiers and starts, in each window, only the stages the window can finish: everything in the foreground and in `BGProcessingTask`s (one request requires power, one does not; **Only run background processing while charging** withdraws the second), downloads and a short ad pass in the ~30 seconds after leaving the app, and downloads alone in feed refreshes and download deliveries. Nothing shows system UI — there are no continued-processing tasks or notifications — so an episode left mid-way finishes while charging or at the next open. Settings → Developer shows the last 20 background windows and how much was ready at the last open. Design and device acceptance: [plans/archive/SILENT-BACKGROUND-PREPARATION.md](../plans/archive/SILENT-BACKGROUND-PREPARATION.md).
+
+## Ad detection
+
+Detection runs on the stored transcript. The bundled timed ModernBERT model
+(`app/ListenArc/Resources/AdModel/ModernBERT`, Git LFS) produces dense word
+scores that a semi-Markov decoder turns into ad intervals. The engine in
+`AdDetectionCore` then fuses them with the lexical rules under
+`engine-policy.json`. If the model is missing, invalid or fails, the lexical
+detector still produces a result.
+
+- **Install:** the app installs the bundled release into `Documents/models` and
+  validates it against `manifest.json`. An installed release from a retired
+  format is moved aside, not deleted. Activation and rollback keep the last
+  working release.
+- **Preview approval:** the model is unqualified. `preview-approval.json` lets
+  it run only in TestFlight and Debug builds.
+- **Compute:** the compiled model is cached in Caches, keyed by model hash and
+  OS build. The foreground uses the GPU (loaded per episode, then released) and
+  background work uses the CPU.
+- **Rescans:** a rescan keeps chapters that are current for the same transcript.
+- Training and grading live in [ad-detection-model/](../ad-detection-model/README.md).
+
+## Chapters
+
+Chapters come from three sources, in precedence order: the publisher's feed (`podcast:chapters` JSON or Podlove Simple Chapters), chapters muxed into the downloaded audio, and on-device Foundation Models generation from the transcript. `ChapterWorker` runs all of it: one episode at a time, checkpointed after every chunk, in the order `PreparationScheduler` gives it, and only where chapter work is admitted — the foreground and background processing tasks. Generation asks for structured topics first (capped at six per chunk); a chunk the guardrails refuse gets one plain-text retry under permissive guardrails, accepted only if it names a few separated topic starts, and otherwise just that chunk is skipped. Bump `ChapterService.generatorVersion` when generation changes enough that existing generated chapters should be replaced.
+
+## Backup and sync
+
+Full-library backup and restore is available under **Settings → Your data →
+Transfer & backup**. It transfers exact downloaded audio, preparation artifacts,
+queue/progress and portable settings in an encrypted `.listenarcbackup` file.
+Save the recovery key separately; it is required to import the file. Files,
+iCloud Drive and AirDrop can carry the archive.
+
+**Settings → Your data → Device sync** adds opt-in iCloud or encrypted nearby
+sync, including exact downloads and prepared results. Nearby pairing needs no
+account; iCloud uses the same Apple Account across devices. Production CloudKit
+schema deployment and two-phone qualification are still release gates; see
+[plans/SYNC-REMAINING.md](../plans/SYNC-REMAINING.md) and the
+[device acceptance procedure](TRANSFER-ACCEPTANCE.md).
+
+## Apple Watch
+
+The watch app (`app/Watch`) plays episodes offline and skips their ads by the same rule as the iPhone, `PlaybackSkipPolicy` in `app/Shared/SkipPolicy.swift`. The iPhone sends the exact file it prepared, with its ads, chapters, and position as the transfer's metadata (`WatchEpisode` in `app/Shared/WatchTransfer.swift`). The watch never downloads its own copy: with dynamic ad insertion, another download of the same episode can carry different ads at different times.
+
+- **Getting episodes there:** Open **Up Next → Apple Watch** and explicitly select episodes. A Watch copy is a subset of Up Next; queueing an episode alone does not send it. Preparation finishes download, transcription, ads, and chapters (or records why chapters are unavailable) before transfer. Removing an episode from Up Next cancels its transfer and removes its Watch copy. "On Apple Watch" means the Watch has reported the saved file, not just that the phone finished sending it. Copies selected in earlier versions remain available while queued.
+- **Back to the iPhone:** the watch reports its position on pause and every five minutes, and finished episodes. An episode playing on the iPhone at the time keeps the iPhone's position. Ad corrections made on the iPhone reach the watch copy at the next sync.
+- **On the watch:** a scrollable list of downloaded episode cards opens a full-screen, nonscrolling player with offline artwork, a scrolling title, time remaining, and 15-second back / 30-second forward controls. The top-right library button reopens the current or last episode without resuming paused audio. The player's ⋯ sheet has AirPlay and quarter-step playback speed (0.5–3×), with no Playing Next row. The crown controls system volume; its indicator briefly appears beside the cover. Ad skipping and Undo remain active. Artwork is attached to new audio transfers and backfilled separately for older downloads.
+- **Audio output:** the AirPlay row opens an in-app output sheet, never a second system player. Connecting requests the public watchOS audio-session route prompt without starting playback. Apple does not expose its always-presentable Podcasts route picker to third-party Watch apps; switching an existing output uses **side button → Control Center → AirPlay**.
+- **Code:** `WatchSync` on the iPhone; `WatchSession`, `WatchLibrary`, and `WatchPlayer` on the watch. Diagnostic events are `watch.*`.
+
+Installing a development build on a Watch is covered in [testing.md](testing.md#apple-watch-development-builds).
+
+## Diagnostic logging
+
+Diagnostic logging is available in Settings beside Developer, **off by default**. Enable it to reproduce a problem, then explicitly export and choose Save/Share. Captures stay local and are never uploaded automatically. See [diagnostics.md](diagnostics.md) for privacy, annotation content, and the offline reader.
+
+## Schema and export compatibility
+
+Annotation exports retain the existing episode/prediction/annotation/transcript fields and add versioned run provenance. Consumers must tolerate additive fields. An untouched prediction and an explicit user confirmation are distinct states; do not infer confirmation from a missing field. Export writes are atomic and failures must be surfaced rather than returning a stale file.
+
+Episode identity is feed-scoped. Code importing older stores or exports must preserve the legacy GUID while deriving the scoped identity; migration behavior belongs in on-disk persistence tests before schema removal. Detection results bind the model/config/tokenizer/policy/build identity that produced them so later model installation cannot rewrite history.

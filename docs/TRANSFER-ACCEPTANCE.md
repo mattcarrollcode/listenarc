@@ -68,16 +68,7 @@ if its index cannot be read. Valid incoming deliveries remain available for retr
 
 ## Detection qualification is a separate gate
 
-Follow the [audio review workflow](../ad-detection-model/quality/README.md).
-Freeze a representative show/campaign-separated holdout before selecting a
-candidate. Independent reviewers must listen to whole episodes, including
-negative content, and review audible joins blind to the candidate. Keep machine
-annotations classified as machine annotations.
-
-Bind device, parity and join evidence to both `candidate_identity` and the exact
-`export_manifest_sha256`. Include oldest-supported-device and background runs,
-latency, peak memory, thermal behavior, and retained measurement artifacts. Run
-`python -m quality.gates` with the resulting report/device/parity/join files.
-Missing, malformed and false evidence fails the gate. The bundled model's
-`experimental: true` and `gatePassed: false` stay in place until real evidence
-passes the existing promotion workflow.
+Ad-model qualification is not part of transfer acceptance. The shipped model is
+an unqualified, owner-approved preview; its release gates and the on-device
+measurements still owed are in [plans/AD-MODEL-NEXT.md](../plans/AD-MODEL-NEXT.md)
+and the [training spec](ad-model/training-spec.md).

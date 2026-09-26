@@ -1,6 +1,6 @@
 # Repository review implementation
 
-September 20, 2026. Follow-up to the [repository review](../../docs/2026-09-20-repository-review.md).
+September 20, 2026. Follow-up to the [repository review](../../docs/reviews/2026-09-20-repository-review.md).
 
 This pass implements storage recovery controls, durable artifact retention,
 transactional write fixes, complete Watch reconciliation, and repeatable
