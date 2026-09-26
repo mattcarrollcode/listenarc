@@ -328,6 +328,30 @@ final class ChapterTests: XCTestCase {
                        "new ad spans re-apply exclusions without another model run")
     }
 
+    func testAdRescanKeepsFinishedChaptersCurrent() async throws {
+        let (pipeline, episode, _) = try makeFixture(ScriptedChapterGenerator())
+        pipeline.requestChapters(episode)
+        await pipeline.chapterWork.waitUntilIdle()
+        XCTAssertEqual(episode.chapterOutcomeValue, .complete)
+        let chapters = episode.chapters.map(\.start).sorted()
+
+        // While a rescan runs, the last durable ad result stays current, so
+        // the finished chapter step must not look unfinished.
+        episode.processing = .analyzing
+        XCTAssertEqual(ChapterPreparation.state(for: episode).phase, .done)
+
+        // The rescan persists a new analysis; exclusions re-apply at once,
+        // without waiting for a chapter-work window or a model run.
+        episode.analysisRevision = "analysis-2"
+        episode.processing = .ready
+        pipeline.chapterWork.detectionDidComplete(episode)
+        XCTAssertEqual(episode.chapterInputRevision, "analysis-2")
+        XCTAssertTrue(episode.artifactState.chaptersAreCurrent)
+        XCTAssertNil(pipeline.chapterWork.statuses[episode.episodeID])
+        XCTAssertEqual(ChapterPreparation.state(for: episode).phase, .done)
+        XCTAssertEqual(episode.chapters.map(\.start).sorted(), chapters)
+    }
+
     /// Stands in for a view's `.task` being cancelled when the screen closes.
     func testDismissingTheRequesterDoesNotCancelGeneration() async throws {
         let generator = ScriptedChapterGenerator(delay: .milliseconds(30))

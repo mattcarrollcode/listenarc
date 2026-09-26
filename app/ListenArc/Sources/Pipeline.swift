@@ -889,11 +889,20 @@ final class Pipeline {
         do {
             // This single actor call binds policy, model/tokenizer/config and
             // provenance to one release for the whole run. Activation cannot
-            // interleave and produce a mixed-release result.
+            // interleave and produce a mixed-release result. The first run
+            // after installing a build also installs and compiles the model,
+            // which can take a while with no window progress, so say so.
+            mutate(episodeID) { $0.analyze.message = "Preparing ad model" }
             release = try await AdModelStore.shared.detectionReleaseSnapshot()
+            mutate(episodeID) { $0.analyze.message = nil }
+            Diagnostics.emit("detection.model_prepare", outcome: "succeeded", episode: episodeID, fields: [
+                "seconds": String(format: "%.2f", ProcessInfo.processInfo.systemUptime - started),
+                "model": release.adapter?.version ?? "none"])
         } catch is CancellationError {
+            mutate(episodeID) { $0.analyze.message = nil }
             throw CancellationError()
         } catch {
+            mutate(episodeID) { $0.analyze.message = nil }
             try ensureLive(episodeID)
             Diagnostics.emit("Pipeline.error", outcome: "failed", error: error)
             Diagnostics.emit("detection.release", outcome: "failed", episode: episodeID, error: error)

@@ -98,9 +98,15 @@ detection pipeline). Other areas are unchanged since that audit.
 
 Reviewed and kept:
 
-- **CPU-only inference by default.** Detection also runs during background
-  preparation, where iOS forbids GPU work, and this FP32 model cannot use the
-  Neural Engine. Measured ~9 s per 2,048-token window on the simulator.
+- **Inference compute units** (revised after a TestFlight report that
+  detection appeared to stop): the background model stays CPU-only (iOS
+  forbids background GPU work; FP32 cannot use the Neural Engine). In the
+  foreground each window now runs on the GPU, loaded on demand and released
+  after the episode, falling back to the CPU if the GPU refuses. Native macOS
+  Core ML: 0.95 s (CPU) vs 0.25 s (GPU) per window, max logit difference
+  6e-5. The first detection after install also shows "Preparing ad model"
+  instead of a frozen bar, and diagnostics record model setup and inference
+  seconds.
 - **Per-window input/output boxing** in the adapter (a few milliseconds per
   multi-second window): not worth the risk of change.
 - **Dormant NextGen audio-model code**: never selected at runtime, so no cost.

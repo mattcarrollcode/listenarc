@@ -2,6 +2,7 @@ import CoreML
 import AdDetectionCore
 import CryptoKit
 import Foundation
+import UIKit
 
 private final class ModernBERTFeatureProvider: NSObject, MLFeatureProvider, @unchecked Sendable {
     private let values: [String: MLFeatureValue]
@@ -31,7 +32,14 @@ actor CoreMLModernBERTModelAdapter: AdModelAdapter {
     nonisolated let hasVerifier = false
     nonisolated let verifierThreshold = 0.8
     nonisolated let modernBERTDecoder: ModernBERTDecoderConfiguration?
+    /// Background-safe model (CPU, or CPU+Neural Engine when enabled).
     private let model: ModernBERTModelBox
+    /// GPU model for the foreground, loaded on first foreground use. iOS
+    /// forbids GPU work in the background, and FP32 cannot use the Neural
+    /// Engine, so the GPU is only the foreground accelerator (~4x on a Mac).
+    private let compiledURL: URL
+    private var foregroundModel: ModernBERTModelBox?
+    private var foregroundUnavailable = false
     private let tokenizer: ModernBERTTokenizer
     private let maxSequenceLength: Int
     private let requiresPositionIDs: Bool
@@ -49,6 +57,7 @@ actor CoreMLModernBERTModelAdapter: AdModelAdapter {
         let url = artifact.modelURL.pathExtension == "mlpackage"
             ? try Self.compiledModel(for: artifact) : artifact.modelURL
         let loaded = try MLModel(contentsOf: url, configuration: configuration)
+        self.compiledURL = url
         let config = try JSONDecoder().decode(ModernBERTRuntimeConfig.self, from: Data(contentsOf: artifact.configurationURL))
         let resolved = try config.resolved(sequenceLength: artifact.manifest.maxSequenceLength)
         let inputNames = Set(loaded.modelDescription.inputDescriptionsByName.keys)
@@ -142,6 +151,8 @@ actor CoreMLModernBERTModelAdapter: AdModelAdapter {
         var timeHash = SHA256()
         var outputs: [ModernBERTLogits] = []
         outputs.reserveCapacity(windows.count)
+        let started = ContinuousClock.now
+        var foregroundWindows = 0
         for (index, window) in windows.enumerated() {
             try Task.checkCancellation()
             let features = try vectors.map {
@@ -149,9 +160,33 @@ actor CoreMLModernBERTModelAdapter: AdModelAdapter {
                     vectors: $0, sequenceLength: maxSequenceLength)
             }
             if let features { features.withUnsafeBytes { timeHash.update(bufferPointer: $0) } }
-            outputs.append(try score(tokens: tokens, window: window, timeFeatures: features))
+            // Chosen per window: the app may move between foreground and
+            // background during a long episode.
+            if await Self.appIsActive(), let accelerated = acceleratedModel() {
+                do {
+                    outputs.append(try score(tokens: tokens, window: window, timeFeatures: features, with: accelerated))
+                    foregroundWindows += 1
+                } catch {
+                    // GPU refused (for example, the app just left the
+                    // foreground): stay on the background-safe model.
+                    foregroundUnavailable = true
+                    foregroundModel = nil
+                    Diagnostics.emit("detection.accelerator", outcome: "failed", error: error)
+                    outputs.append(try score(tokens: tokens, window: window, timeFeatures: features, with: model))
+                }
+            } else {
+                outputs.append(try score(tokens: tokens, window: window, timeFeatures: features, with: model))
+            }
             progress?(Double(index + 1) / Double(windows.count))
         }
+        // The GPU copy holds ~1.1 GB of FP32 weights; free it between
+        // episodes instead of keeping it resident for the app's lifetime.
+        foregroundModel = nil
+        let elapsed = started.duration(to: .now)
+        Diagnostics.emit("detection.inference", outcome: "succeeded", fields: [
+            "windows": "\(windows.count)", "gpu_windows": "\(foregroundWindows)",
+            "seconds": String(format: "%.2f", Double(elapsed.components.seconds)
+                + Double(elapsed.components.attoseconds) / 1e18)])
         let logits = try ModernBERTTextWindowing.reconcile(windows: windows, outputs: outputs,
             tokenCount: tokens.count, alignment: alignment, wordCount: words.count)
         let probabilities = logits.adness.map {
@@ -200,8 +235,28 @@ actor CoreMLModernBERTModelAdapter: AdModelAdapter {
         try await lineProbabilities(for: transcript, episodeDuration: nil, progress: progress)
     }
 
+    @MainActor private static func appIsActive() -> Bool {
+        UIApplication.shared.applicationState == .active
+    }
+
+    private func acceleratedModel() -> ModernBERTModelBox? {
+        if foregroundUnavailable { return nil }
+        if let foregroundModel { return foregroundModel }
+        let configuration = MLModelConfiguration()
+        configuration.computeUnits = AdModelSettings.usesNeuralEngine ? .all : .cpuAndGPU
+        do {
+            let box = ModernBERTModelBox(try MLModel(contentsOf: compiledURL, configuration: configuration))
+            foregroundModel = box
+            return box
+        } catch {
+            foregroundUnavailable = true
+            Diagnostics.emit("detection.accelerator", outcome: "failed", error: error)
+            return nil
+        }
+    }
+
     private func score(tokens: [ModernBERTToken], window: ModernBERTWindow,
-                       timeFeatures: [Float]?) throws -> ModernBERTLogits {
+                       timeFeatures: [Float]?, with model: ModernBERTModelBox) throws -> ModernBERTLogits {
         let prepared = try ModernBERTTextWindowing.modelInput(
             tokens: tokens, window: window, sequenceLength: maxSequenceLength,
             clsID: tokenizer.clsID, sepID: tokenizer.sepID, padID: tokenizer.padID)

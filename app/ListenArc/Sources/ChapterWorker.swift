@@ -149,7 +149,19 @@ final class ChapterWorker {
 
     /// Detection finished or changed: re-apply exclusions or generate, in
     /// the scheduler's order.
+    /// New ad spans only change which finished chapter candidates are
+    /// excluded. Re-apply that immediately so a rescan never leaves chapters
+    /// looking unfinished while the reapply waits for a chapter-work window.
     func detectionDidComplete(_ episode: Episode) {
+        let id = episode.episodeID
+        if running?.id != id, !forgotten.contains(id),
+           ChapterPlanner.work(for: episode, blockedPublisherKeys: blockedKeys()) == .reapply,
+           let ledger = episode.chapterLedger, ledger.isFinished {
+            queue.removeAll { $0 == id }
+            _ = commit(episode, id: id, ledger: ledger)
+            clear(id)
+            return
+        }
         enqueue(episode, priority: PreparationScheduler.priority(of: episode), retry: false)
     }
 

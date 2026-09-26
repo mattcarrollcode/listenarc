@@ -21,7 +21,9 @@ enum ChapterPreparation {
             }
             return state
         }
-        guard episode.processing == .ready else {
+        // A rescan keeps the last durable ad result (and the chapters built
+        // on it) current while it runs; only first-time preparation waits.
+        guard episode.processing == .ready || episode.artifactState.chaptersAreCurrent else {
             state.fraction = savedFraction(for: episode)
             return state
         }
