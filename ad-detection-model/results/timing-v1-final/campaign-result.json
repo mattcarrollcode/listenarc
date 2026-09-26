@@ -1,0 +1,49 @@
+{
+  "campaign_selected_run": "8fb4de3cc7a443eaa9bdc9d880936416-timed-seed-20260925-lr-2e-05",
+  "gate": {
+    "ablation": "8fb4de3cc7a443eaa9bdc9d880936416-text-seed-20260924-lr-1e-05",
+    "baseline": "8fb4de3cc7a443eaa9bdc9d880936416-timed-seed-20260924-lr-1e-05",
+    "edge_check": {
+      "evaluated": true,
+      "false_fraction": 0.0368888888888891,
+      "limit": 0.0005
+    },
+    "passed": false,
+    "reasons": [
+      "baseline_content_loss_above_limit",
+      "baseline_ad_free_edge_false_skips_above_limit"
+    ],
+    "timed_minus_text": {
+      "ad_time_recall": -0.0066505861449431825,
+      "complete_ad_rate": -0.01672240802675584,
+      "content_loss_fraction": -0.0038298504670884175
+    },
+    "timed_worse_than_text": true
+  },
+  "gate_override": {
+    "decided_utc": "2026-09-26T00:30:37+00:00",
+    "gate_reasons": [
+      "baseline_content_loss_above_limit",
+      "baseline_ad_free_edge_false_skips_above_limit"
+    ],
+    "reason": "User override 2026-09-26 00:3x UTC: gate judged safety at the fixed uncalibrated ranking threshold, where the text ablation fails by a similar margin (content 1.24% vs 0.86%, ad-free edge 3.78% vs 3.69%); Stage B measures LR and seed variance. campaign.py replaced with commit 2e779cc (sha 4c2d083b) to add --override-gate; training code unchanged from b75f6f1."
+  },
+  "human32_labels_read": false,
+  "kind": "modernbert-timing-campaign-v1",
+  "runs": [
+    {
+      "architecture": "timed",
+      "path": "8fb4de3cc7a443eaa9bdc9d880936416-timed-seed-20260926-lr-2e-05-epoch-5"
+    }
+  ],
+  "selected_architecture": "timed",
+  "selected_run": "8fb4de3cc7a443eaa9bdc9d880936416-timed-seed-20260926-lr-2e-05-epoch-5",
+  "selection_override": {
+    "decided_utc": "2026-09-26T05:28:46+00:00",
+    "original_best_epoch": 4,
+    "original_checkpoint_sha256": "f9bd113030f0f6758619ca3e29cbd2602bd287663f308bed018aabfdcf557592",
+    "reason": "User chose the lowest selection-role content loss (false skips) among recoverable epochs for the app candidate.",
+    "weights_source": "low-false-positive/receipt.json"
+  },
+  "stage": "B"
+}

@@ -1,0 +1,4100 @@
+[
+  {
+    "ad_id": "c3ebd664-2589-4e47-a938-4f4c3babecfc",
+    "break_id": "break-1",
+    "category": "host_read",
+    "complete": false,
+    "covered_95_percent": true,
+    "covered_seconds": 29.64,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 29.7,
+    "end_error_seconds": -0.05999999999999872,
+    "episode_id": "r001-the-daily-1200361736",
+    "fragments": 1,
+    "matched_prediction": {
+      "end": 29.64,
+      "start": 0.0
+    },
+    "matched_prediction_index": 0,
+    "matched_prediction_precision": 1.0,
+    "missed": false,
+    "overlapping_prediction_indices": [
+      0
+    ],
+    "recall": 0.9979797979797981,
+    "seconds": 29.7,
+    "start": 0.0,
+    "start_error_seconds": 0.0
+  },
+  {
+    "ad_id": "64585314-5374-444c-ad6b-f61a4843c061",
+    "break_id": "break-2",
+    "category": "produced",
+    "complete": false,
+    "covered_95_percent": true,
+    "covered_seconds": 62.04000000000008,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 828.66,
+    "end_error_seconds": -30.719999999999914,
+    "episode_id": "r001-the-daily-1200361736",
+    "fragments": 2,
+    "matched_prediction": {
+      "end": 797.94,
+      "start": 766.56
+    },
+    "matched_prediction_index": 1,
+    "matched_prediction_precision": 1.0,
+    "missed": false,
+    "overlapping_prediction_indices": [
+      1,
+      2
+    ],
+    "recall": 0.9990338164251217,
+    "seconds": 62.10000000000002,
+    "start": 766.56,
+    "start_error_seconds": 0.0
+  },
+  {
+    "ad_id": "239544b9-b1a3-40ea-9a60-6aacf7cb1b36",
+    "break_id": "break-3",
+    "category": "produced",
+    "complete": false,
+    "covered_95_percent": true,
+    "covered_seconds": 30.120000000000005,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 858.9,
+    "end_error_seconds": -0.12000000000000455,
+    "episode_id": "r001-the-daily-1200361736",
+    "fragments": 1,
+    "matched_prediction": {
+      "end": 858.78,
+      "start": 798
+    },
+    "matched_prediction_index": 2,
+    "matched_prediction_precision": 0.49555774925962515,
+    "missed": false,
+    "overlapping_prediction_indices": [
+      2
+    ],
+    "recall": 0.9960317460317459,
+    "seconds": 30.24000000000001,
+    "start": 828.66,
+    "start_error_seconds": -30.659999999999968
+  },
+  {
+    "ad_id": "b3e0fbf1-e074-4fe2-8324-0c434d40ad95",
+    "break_id": "break-4",
+    "category": "produced",
+    "complete": false,
+    "covered_95_percent": true,
+    "covered_seconds": 59.399999999999864,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 1397.16,
+    "end_error_seconds": -0.060000000000172804,
+    "episode_id": "r001-the-daily-1200361736",
+    "fragments": 1,
+    "matched_prediction": {
+      "end": 1397.1,
+      "start": 1337.7
+    },
+    "matched_prediction_index": 3,
+    "matched_prediction_precision": 1.0,
+    "missed": false,
+    "overlapping_prediction_indices": [
+      3
+    ],
+    "recall": 0.9989909182643765,
+    "seconds": 59.460000000000036,
+    "start": 1337.7,
+    "start_error_seconds": 0.0
+  },
+  {
+    "ad_id": "02cce309-4280-43bd-af3a-3e9891c5f511",
+    "break_id": "break-5",
+    "category": "produced",
+    "complete": true,
+    "covered_95_percent": true,
+    "covered_seconds": 41.159999999999854,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 1438.32,
+    "end_error_seconds": 4.920000000000073,
+    "episode_id": "r001-the-daily-1200361736",
+    "fragments": 1,
+    "matched_prediction": {
+      "end": 1443.24,
+      "start": 1397.16
+    },
+    "matched_prediction_index": 4,
+    "matched_prediction_precision": 0.893229166666665,
+    "missed": false,
+    "overlapping_prediction_indices": [
+      4
+    ],
+    "recall": 1.0,
+    "seconds": 41.159999999999854,
+    "start": 1397.16,
+    "start_error_seconds": 0.0
+  },
+  {
+    "ad_id": "a9e9a9cc-659b-48ec-9e39-a4bee0979408",
+    "break_id": "break-6",
+    "category": "produced",
+    "complete": false,
+    "covered_95_percent": true,
+    "covered_seconds": 35.51999999999998,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 1621.02,
+    "end_error_seconds": -0.05999999999994543,
+    "episode_id": "r001-the-daily-1200361736",
+    "fragments": 1,
+    "matched_prediction": {
+      "end": 1620.96,
+      "start": 1585.44
+    },
+    "matched_prediction_index": 5,
+    "matched_prediction_precision": 1.0,
+    "missed": false,
+    "overlapping_prediction_indices": [
+      5
+    ],
+    "recall": 0.9983136593591921,
+    "seconds": 35.57999999999993,
+    "start": 1585.44,
+    "start_error_seconds": 0.0
+  },
+  {
+    "ad_id": "4a0e4a11-a564-4893-8245-9948caa01732",
+    "break_id": "break-1",
+    "category": "produced",
+    "complete": false,
+    "covered_95_percent": true,
+    "covered_seconds": 69.18000000000006,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 1038.72,
+    "end_error_seconds": -0.05999999999994543,
+    "episode_id": "r006-mick-unplugged-1731755953",
+    "fragments": 1,
+    "matched_prediction": {
+      "end": 1038.66,
+      "start": 969.48
+    },
+    "matched_prediction_index": 0,
+    "matched_prediction_precision": 1.0,
+    "missed": false,
+    "overlapping_prediction_indices": [
+      0
+    ],
+    "recall": 0.9521056977704374,
+    "seconds": 72.66000000000008,
+    "start": 966.06,
+    "start_error_seconds": 3.4200000000000728
+  },
+  {
+    "ad_id": "18e4e81b-d026-40c6-ba2b-dae45a1eecf4",
+    "break_id": "break-2",
+    "category": "produced",
+    "complete": false,
+    "covered_95_percent": false,
+    "covered_seconds": 69.06000000000017,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 1442.46,
+    "end_error_seconds": -0.05999999999994543,
+    "episode_id": "r006-mick-unplugged-1731755953",
+    "fragments": 1,
+    "matched_prediction": {
+      "end": 1442.4,
+      "start": 1373.34
+    },
+    "matched_prediction_index": 1,
+    "matched_prediction_precision": 1.0,
+    "missed": false,
+    "overlapping_prediction_indices": [
+      1
+    ],
+    "recall": 0.9297253634895019,
+    "seconds": 74.27999999999997,
+    "start": 1368.18,
+    "start_error_seconds": 5.1599999999998545
+  },
+  {
+    "ad_id": "8447f640-10c1-4d72-8df5-b79a24287ddd",
+    "break_id": "break-1",
+    "category": "produced",
+    "complete": false,
+    "covered_95_percent": true,
+    "covered_seconds": 36.9,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 93.78,
+    "end_error_seconds": -0.060000000000002274,
+    "episode_id": "r007-up-first-from-npr-1222114325",
+    "fragments": 1,
+    "matched_prediction": {
+      "end": 93.72,
+      "start": 56.82
+    },
+    "matched_prediction_index": 0,
+    "matched_prediction_precision": 1.0,
+    "missed": false,
+    "overlapping_prediction_indices": [
+      0
+    ],
+    "recall": 0.9983766233766234,
+    "seconds": 36.96,
+    "start": 56.82,
+    "start_error_seconds": 0.0
+  },
+  {
+    "ad_id": "927e8d49-3885-406b-ad9e-fbf1266435e6",
+    "break_id": "break-2",
+    "category": "produced",
+    "complete": false,
+    "covered_95_percent": true,
+    "covered_seconds": 29.340000000000003,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 123.18,
+    "end_error_seconds": -0.060000000000002274,
+    "episode_id": "r007-up-first-from-npr-1222114325",
+    "fragments": 1,
+    "matched_prediction": {
+      "end": 123.12,
+      "start": 93.78
+    },
+    "matched_prediction_index": 1,
+    "matched_prediction_precision": 1.0,
+    "missed": false,
+    "overlapping_prediction_indices": [
+      1
+    ],
+    "recall": 0.9979591836734694,
+    "seconds": 29.400000000000006,
+    "start": 93.78,
+    "start_error_seconds": 0.0
+  },
+  {
+    "ad_id": "4c4495f0-7801-4722-b3d5-159d9b6997b9",
+    "break_id": "break-3",
+    "category": "produced",
+    "complete": false,
+    "covered_95_percent": true,
+    "covered_seconds": 66.05999999999995,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 910.44,
+    "end_error_seconds": -0.06000000000005912,
+    "episode_id": "r007-up-first-from-npr-1222114325",
+    "fragments": 1,
+    "matched_prediction": {
+      "end": 910.38,
+      "start": 844.32
+    },
+    "matched_prediction_index": 4,
+    "matched_prediction_precision": 1.0,
+    "missed": false,
+    "overlapping_prediction_indices": [
+      4
+    ],
+    "recall": 0.9990925589836651,
+    "seconds": 66.12,
+    "start": 844.32,
+    "start_error_seconds": 0.0
+  },
+  {
+    "ad_id": "5599f71a-0705-4d10-b791-cef98fc07919",
+    "break_id": "break-1",
+    "category": "produced",
+    "complete": false,
+    "covered_95_percent": true,
+    "covered_seconds": 28.74,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 28.8,
+    "end_error_seconds": -0.060000000000002274,
+    "episode_id": "r008-dateline-nbc-1464919521",
+    "fragments": 1,
+    "matched_prediction": {
+      "end": 28.74,
+      "start": 0.0
+    },
+    "matched_prediction_index": 0,
+    "matched_prediction_precision": 1.0,
+    "missed": false,
+    "overlapping_prediction_indices": [
+      0
+    ],
+    "recall": 0.9979166666666666,
+    "seconds": 28.8,
+    "start": 0.0,
+    "start_error_seconds": 0.0
+  },
+  {
+    "ad_id": "5807edae-faf5-41b9-9fa1-77f6d7003456",
+    "break_id": "break-2",
+    "category": "produced",
+    "complete": false,
+    "covered_95_percent": true,
+    "covered_seconds": 51.06,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 79.98,
+    "end_error_seconds": -0.12000000000000455,
+    "episode_id": "r008-dateline-nbc-1464919521",
+    "fragments": 1,
+    "matched_prediction": {
+      "end": 79.86,
+      "start": 28.8
+    },
+    "matched_prediction_index": 1,
+    "matched_prediction_precision": 1.0,
+    "missed": false,
+    "overlapping_prediction_indices": [
+      1
+    ],
+    "recall": 0.9976553341148885,
+    "seconds": 51.18000000000001,
+    "start": 28.8,
+    "start_error_seconds": 0.0
+  },
+  {
+    "ad_id": "a30add59-3ac4-454c-8e0a-d8aac99b1715",
+    "break_id": "break-3",
+    "category": "produced",
+    "complete": false,
+    "covered_95_percent": true,
+    "covered_seconds": 28.73999999999998,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 254.04,
+    "end_error_seconds": -0.060000000000002274,
+    "episode_id": "r008-dateline-nbc-1464919521",
+    "fragments": 1,
+    "matched_prediction": {
+      "end": 253.98,
+      "start": 225.24
+    },
+    "matched_prediction_index": 2,
+    "matched_prediction_precision": 1.0,
+    "missed": false,
+    "overlapping_prediction_indices": [
+      2
+    ],
+    "recall": 0.9979166666666666,
+    "seconds": 28.799999999999983,
+    "start": 225.24,
+    "start_error_seconds": 0.0
+  },
+  {
+    "ad_id": "7368a8b8-08af-4544-a0c3-92d58f890425",
+    "break_id": "break-1",
+    "category": "produced",
+    "complete": false,
+    "covered_95_percent": true,
+    "covered_seconds": 95.76,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 95.82,
+    "end_error_seconds": -0.05999999999998806,
+    "episode_id": "r012-pod-save-america-1192761536",
+    "fragments": 1,
+    "matched_prediction": {
+      "end": 95.76,
+      "start": 0.0
+    },
+    "matched_prediction_index": 0,
+    "matched_prediction_precision": 1.0,
+    "missed": false,
+    "overlapping_prediction_indices": [
+      0
+    ],
+    "recall": 0.9993738259236069,
+    "seconds": 95.82,
+    "start": 0.0,
+    "start_error_seconds": 0.0
+  },
+  {
+    "ad_id": "a92c66ca-73d8-444b-8146-14bac6c95f44",
+    "break_id": "break-2",
+    "category": "host_read",
+    "complete": false,
+    "covered_95_percent": true,
+    "covered_seconds": 135.12000000000012,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 1224.78,
+    "end_error_seconds": -0.05999999999994543,
+    "episode_id": "r012-pod-save-america-1192761536",
+    "fragments": 1,
+    "matched_prediction": {
+      "end": 1224.72,
+      "start": 1089.6
+    },
+    "matched_prediction_index": 1,
+    "matched_prediction_precision": 1.0,
+    "missed": false,
+    "overlapping_prediction_indices": [
+      1
+    ],
+    "recall": 0.9995561473590772,
+    "seconds": 135.18000000000006,
+    "start": 1089.6,
+    "start_error_seconds": 0.0
+  },
+  {
+    "ad_id": "b7e0ee6e-90e0-4c24-b302-8cb33927cc40",
+    "break_id": "break-3",
+    "category": "host_read",
+    "complete": false,
+    "covered_95_percent": true,
+    "covered_seconds": 85.20000000000005,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 1310.04,
+    "end_error_seconds": -0.05999999999994543,
+    "episode_id": "r012-pod-save-america-1192761536",
+    "fragments": 1,
+    "matched_prediction": {
+      "end": 1309.98,
+      "start": 1224.78
+    },
+    "matched_prediction_index": 2,
+    "matched_prediction_precision": 1.0,
+    "missed": false,
+    "overlapping_prediction_indices": [
+      2
+    ],
+    "recall": 0.9992962702322314,
+    "seconds": 85.25999999999999,
+    "start": 1224.78,
+    "start_error_seconds": 0.0
+  },
+  {
+    "ad_id": "8d0b3375-e1d5-41a6-b15e-f96873493817",
+    "break_id": "break-4",
+    "category": "produced",
+    "complete": false,
+    "covered_95_percent": true,
+    "covered_seconds": 70.14000000000033,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 2432.88,
+    "end_error_seconds": -0.05999999999994543,
+    "episode_id": "r012-pod-save-america-1192761536",
+    "fragments": 1,
+    "matched_prediction": {
+      "end": 2432.82,
+      "start": 2362.68
+    },
+    "matched_prediction_index": 3,
+    "matched_prediction_precision": 1.0,
+    "missed": false,
+    "overlapping_prediction_indices": [
+      3
+    ],
+    "recall": 0.9991452991452999,
+    "seconds": 70.20000000000027,
+    "start": 2362.68,
+    "start_error_seconds": 0.0
+  },
+  {
+    "ad_id": "9261526c-113c-4463-9aad-1b91ab195b14",
+    "break_id": "break-5",
+    "category": "produced",
+    "complete": false,
+    "covered_95_percent": false,
+    "covered_seconds": 0.0,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 2496.36,
+    "end_error_seconds": null,
+    "episode_id": "r012-pod-save-america-1192761536",
+    "fragments": 0,
+    "matched_prediction": null,
+    "matched_prediction_index": null,
+    "matched_prediction_precision": null,
+    "missed": true,
+    "overlapping_prediction_indices": [],
+    "recall": 0.0,
+    "seconds": 63.48000000000002,
+    "start": 2432.88,
+    "start_error_seconds": null
+  },
+  {
+    "ad_id": "2493b5e6-5410-46a0-90f1-eac04a13f2ba",
+    "break_id": "break-6",
+    "category": "produced",
+    "complete": false,
+    "covered_95_percent": true,
+    "covered_seconds": 38.69999999999982,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 2535.12,
+    "end_error_seconds": -0.05999999999994543,
+    "episode_id": "r012-pod-save-america-1192761536",
+    "fragments": 1,
+    "matched_prediction": {
+      "end": 2535.06,
+      "start": 2496.36
+    },
+    "matched_prediction_index": 4,
+    "matched_prediction_precision": 1.0,
+    "missed": false,
+    "overlapping_prediction_indices": [
+      4
+    ],
+    "recall": 0.9984520123839024,
+    "seconds": 38.75999999999976,
+    "start": 2496.36,
+    "start_error_seconds": 0.0
+  },
+  {
+    "ad_id": "6ee395a1-1751-4ae4-8197-a22a02d2e145",
+    "break_id": "break-7",
+    "category": "host_read",
+    "complete": false,
+    "covered_95_percent": true,
+    "covered_seconds": 79.26000000000022,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 3329.88,
+    "end_error_seconds": -0.05999999999994543,
+    "episode_id": "r012-pod-save-america-1192761536",
+    "fragments": 1,
+    "matched_prediction": {
+      "end": 3329.82,
+      "start": 3250.56
+    },
+    "matched_prediction_index": 5,
+    "matched_prediction_precision": 1.0,
+    "missed": false,
+    "overlapping_prediction_indices": [
+      5
+    ],
+    "recall": 0.9992435703479583,
+    "seconds": 79.32000000000016,
+    "start": 3250.56,
+    "start_error_seconds": 0.0
+  },
+  {
+    "ad_id": "f0fd630b-10bd-4466-870f-ccdd94a798a7",
+    "break_id": "break-8",
+    "category": "produced",
+    "complete": false,
+    "covered_95_percent": true,
+    "covered_seconds": 59.2199999999998,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 3389.16,
+    "end_error_seconds": -0.05999999999994543,
+    "episode_id": "r012-pod-save-america-1192761536",
+    "fragments": 1,
+    "matched_prediction": {
+      "end": 3389.1,
+      "start": 3329.88
+    },
+    "matched_prediction_index": 6,
+    "matched_prediction_precision": 1.0,
+    "missed": false,
+    "overlapping_prediction_indices": [
+      6
+    ],
+    "recall": 0.9989878542510131,
+    "seconds": 59.279999999999745,
+    "start": 3329.88,
+    "start_error_seconds": 0.0
+  },
+  {
+    "ad_id": "532a80b0-0eb2-415a-aad6-65986ae439ef",
+    "break_id": "break-9",
+    "category": "produced",
+    "complete": false,
+    "covered_95_percent": false,
+    "covered_seconds": 0.0,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 4230.12,
+    "end_error_seconds": null,
+    "episode_id": "r012-pod-save-america-1192761536",
+    "fragments": 0,
+    "matched_prediction": null,
+    "matched_prediction_index": null,
+    "matched_prediction_precision": null,
+    "missed": true,
+    "overlapping_prediction_indices": [],
+    "recall": 0.0,
+    "seconds": 29.640000000000327,
+    "start": 4200.48,
+    "start_error_seconds": null
+  },
+  {
+    "ad_id": "24b95619-f755-4f01-a9c5-92526a3c6c1d",
+    "break_id": "break-10",
+    "category": "produced",
+    "complete": false,
+    "covered_95_percent": false,
+    "covered_seconds": 0.0,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 4799.7,
+    "end_error_seconds": null,
+    "episode_id": "r012-pod-save-america-1192761536",
+    "fragments": 0,
+    "matched_prediction": null,
+    "matched_prediction_index": null,
+    "matched_prediction_precision": null,
+    "missed": true,
+    "overlapping_prediction_indices": [],
+    "recall": 0.0,
+    "seconds": 60.30000000000018,
+    "start": 4739.4,
+    "start_error_seconds": null
+  },
+  {
+    "ad_id": "c1c21bca-a198-41c6-b56d-2826cee294a9",
+    "break_id": "break-1",
+    "category": "host_read",
+    "complete": false,
+    "covered_95_percent": true,
+    "covered_seconds": 61.08,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 73.14,
+    "end_error_seconds": -0.060000000000002274,
+    "episode_id": "r014-the-dylan-gemelli-podcast-1780873400",
+    "fragments": 1,
+    "matched_prediction": {
+      "end": 73.08,
+      "start": 12
+    },
+    "matched_prediction_index": 0,
+    "matched_prediction_precision": 1.0,
+    "missed": false,
+    "overlapping_prediction_indices": [
+      0
+    ],
+    "recall": 0.9990186457311089,
+    "seconds": 61.14,
+    "start": 12.0,
+    "start_error_seconds": 0.0
+  },
+  {
+    "ad_id": "e0e24a46-cc16-429f-9961-b1c897f5c05b",
+    "break_id": "break-1",
+    "category": "produced",
+    "complete": false,
+    "covered_95_percent": true,
+    "covered_seconds": 31.62,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 45.48,
+    "end_error_seconds": -0.05999999999999517,
+    "episode_id": "r021-what-happened-to-the-mcstays-6791300569",
+    "fragments": 1,
+    "matched_prediction": {
+      "end": 45.42,
+      "start": 13.8
+    },
+    "matched_prediction_index": 0,
+    "matched_prediction_precision": 1.0,
+    "missed": false,
+    "overlapping_prediction_indices": [
+      0
+    ],
+    "recall": 0.9981060606060608,
+    "seconds": 31.679999999999996,
+    "start": 13.8,
+    "start_error_seconds": 0.0
+  },
+  {
+    "ad_id": "3e2f5a93-8a2b-44bd-bff5-2776cc0e9ec4",
+    "break_id": "break-2",
+    "category": "produced",
+    "complete": false,
+    "covered_95_percent": false,
+    "covered_seconds": 20.940000000000055,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 882.48,
+    "end_error_seconds": -0.12000000000000455,
+    "episode_id": "r021-what-happened-to-the-mcstays-6791300569",
+    "fragments": 1,
+    "matched_prediction": {
+      "end": 882.36,
+      "start": 861.42
+    },
+    "matched_prediction_index": 1,
+    "matched_prediction_precision": 1.0,
+    "missed": false,
+    "overlapping_prediction_indices": [
+      1
+    ],
+    "recall": 0.6647619047619064,
+    "seconds": 31.5,
+    "start": 850.98,
+    "start_error_seconds": 10.43999999999994
+  },
+  {
+    "ad_id": "2f73b838-d134-4858-85af-6458e1b17ff9",
+    "break_id": "break-3",
+    "category": "host_read",
+    "complete": true,
+    "covered_95_percent": true,
+    "covered_seconds": 29.75999999999999,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 912.24,
+    "end_error_seconds": 16.74000000000001,
+    "episode_id": "r021-what-happened-to-the-mcstays-6791300569",
+    "fragments": 1,
+    "matched_prediction": {
+      "end": 928.98,
+      "start": 882.48
+    },
+    "matched_prediction_index": 2,
+    "matched_prediction_precision": 0.6399999999999998,
+    "missed": false,
+    "overlapping_prediction_indices": [
+      2
+    ],
+    "recall": 1.0,
+    "seconds": 29.75999999999999,
+    "start": 882.48,
+    "start_error_seconds": 0.0
+  },
+  {
+    "ad_id": "73421262-1287-4e66-8ba9-7de6e62600e8",
+    "break_id": "break-4",
+    "category": "produced",
+    "complete": false,
+    "covered_95_percent": true,
+    "covered_seconds": 16.74000000000001,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 929.04,
+    "end_error_seconds": null,
+    "episode_id": "r021-what-happened-to-the-mcstays-6791300569",
+    "fragments": 1,
+    "matched_prediction": null,
+    "matched_prediction_index": null,
+    "matched_prediction_precision": null,
+    "missed": false,
+    "overlapping_prediction_indices": [
+      2
+    ],
+    "recall": 0.9964285714285747,
+    "seconds": 16.799999999999955,
+    "start": 912.24,
+    "start_error_seconds": null
+  },
+  {
+    "ad_id": "89b57622-ddc9-42e2-9163-d6d06c3d30b5",
+    "break_id": "break-5",
+    "category": "produced",
+    "complete": true,
+    "covered_95_percent": true,
+    "covered_seconds": 29.399999999999864,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 1432.62,
+    "end_error_seconds": 17.100000000000136,
+    "episode_id": "r021-what-happened-to-the-mcstays-6791300569",
+    "fragments": 1,
+    "matched_prediction": {
+      "end": 1449.72,
+      "start": 1403.22
+    },
+    "matched_prediction_index": 3,
+    "matched_prediction_precision": 0.6322580645161261,
+    "missed": false,
+    "overlapping_prediction_indices": [
+      3
+    ],
+    "recall": 1.0,
+    "seconds": 29.399999999999864,
+    "start": 1403.22,
+    "start_error_seconds": 0.0
+  },
+  {
+    "ad_id": "5f753d3e-eb17-4a84-ab97-58619b6bd6d2",
+    "break_id": "break-6",
+    "category": "produced",
+    "complete": false,
+    "covered_95_percent": false,
+    "covered_seconds": 22.26000000000022,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 1475.1,
+    "end_error_seconds": -0.11999999999989086,
+    "episode_id": "r021-what-happened-to-the-mcstays-6791300569",
+    "fragments": 2,
+    "matched_prediction": {
+      "end": 1474.98,
+      "start": 1469.82
+    },
+    "matched_prediction_index": 4,
+    "matched_prediction_precision": 1.0,
+    "missed": false,
+    "overlapping_prediction_indices": [
+      3,
+      4
+    ],
+    "recall": 0.5240112994350332,
+    "seconds": 42.48000000000002,
+    "start": 1432.62,
+    "start_error_seconds": 37.200000000000045
+  },
+  {
+    "ad_id": "86f69a36-fab8-462b-bce1-2572a0fac1a4",
+    "break_id": "break-7",
+    "category": "self_promo",
+    "complete": false,
+    "covered_95_percent": true,
+    "covered_seconds": 36.72000000000003,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 1833.9,
+    "end_error_seconds": -0.060000000000172804,
+    "episode_id": "r021-what-happened-to-the-mcstays-6791300569",
+    "fragments": 1,
+    "matched_prediction": {
+      "end": 1833.84,
+      "start": 1797.12
+    },
+    "matched_prediction_index": 5,
+    "matched_prediction_precision": 1.0,
+    "missed": false,
+    "overlapping_prediction_indices": [
+      5
+    ],
+    "recall": 0.9983686786296854,
+    "seconds": 36.7800000000002,
+    "start": 1797.12,
+    "start_error_seconds": 0.0
+  },
+  {
+    "ad_id": "f9b9d1f8-8cf0-4589-a58d-6bf169a92b44",
+    "break_id": "break-8",
+    "category": "produced",
+    "complete": false,
+    "covered_95_percent": true,
+    "covered_seconds": 30.59999999999991,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 1864.56,
+    "end_error_seconds": -0.05999999999994543,
+    "episode_id": "r021-what-happened-to-the-mcstays-6791300569",
+    "fragments": 1,
+    "matched_prediction": {
+      "end": 1864.5,
+      "start": 1833.9
+    },
+    "matched_prediction_index": 6,
+    "matched_prediction_precision": 1.0,
+    "missed": false,
+    "overlapping_prediction_indices": [
+      6
+    ],
+    "recall": 0.9980430528375751,
+    "seconds": 30.659999999999854,
+    "start": 1833.9,
+    "start_error_seconds": 0.0
+  },
+  {
+    "ad_id": "ff5b2865-9e2d-417e-9e7b-3aa231193786",
+    "break_id": "break-9",
+    "category": "self_promo",
+    "complete": false,
+    "covered_95_percent": true,
+    "covered_seconds": 10.080000000000155,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 1874.7,
+    "end_error_seconds": -0.05999999999994543,
+    "episode_id": "r021-what-happened-to-the-mcstays-6791300569",
+    "fragments": 1,
+    "matched_prediction": {
+      "end": 1874.64,
+      "start": 1864.56
+    },
+    "matched_prediction_index": 7,
+    "matched_prediction_precision": 1.0,
+    "missed": false,
+    "overlapping_prediction_indices": [
+      7
+    ],
+    "recall": 0.9940828402366918,
+    "seconds": 10.1400000000001,
+    "start": 1864.56,
+    "start_error_seconds": 0.0
+  },
+  {
+    "ad_id": "6934d00b-209c-4afd-a9f7-4ca6e5805dba",
+    "break_id": "break-1",
+    "category": "host_read",
+    "complete": false,
+    "covered_95_percent": true,
+    "covered_seconds": 80.22,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 85.44,
+    "end_error_seconds": -0.060000000000002274,
+    "episode_id": "r024-habits-and-hustle-1451897026",
+    "fragments": 1,
+    "matched_prediction": {
+      "end": 85.38,
+      "start": 5.16
+    },
+    "matched_prediction_index": 0,
+    "matched_prediction_precision": 1.0,
+    "missed": false,
+    "overlapping_prediction_indices": [
+      0
+    ],
+    "recall": 0.9992526158445441,
+    "seconds": 80.28,
+    "start": 5.16,
+    "start_error_seconds": 0.0
+  },
+  {
+    "ad_id": "f4b6bbb0-caf6-405f-8ef5-5e9f9cfe37f3",
+    "break_id": "break-2",
+    "category": "self_promo",
+    "complete": false,
+    "covered_95_percent": false,
+    "covered_seconds": 0.0,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 148.38,
+    "end_error_seconds": null,
+    "episode_id": "r024-habits-and-hustle-1451897026",
+    "fragments": 0,
+    "matched_prediction": null,
+    "matched_prediction_index": null,
+    "matched_prediction_precision": null,
+    "missed": true,
+    "overlapping_prediction_indices": [],
+    "recall": 0.0,
+    "seconds": 35.39999999999999,
+    "start": 112.98,
+    "start_error_seconds": null
+  },
+  {
+    "ad_id": "90f76a03-8185-49fb-9367-886f46955b06",
+    "break_id": "break-1",
+    "category": "host_read",
+    "complete": false,
+    "covered_95_percent": false,
+    "covered_seconds": 0.0,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 56.76,
+    "end_error_seconds": null,
+    "episode_id": "r027-mrballen-podcast-strange-dark-mysterious-stories-1608813794",
+    "fragments": 0,
+    "matched_prediction": null,
+    "matched_prediction_index": null,
+    "matched_prediction_precision": null,
+    "missed": true,
+    "overlapping_prediction_indices": [],
+    "recall": 0.0,
+    "seconds": 24.839999999999996,
+    "start": 31.92,
+    "start_error_seconds": null
+  },
+  {
+    "ad_id": "2ef8c152-c7ce-4203-9992-9d98fd4c7baf",
+    "break_id": "break-2",
+    "category": "host_read",
+    "complete": false,
+    "covered_95_percent": false,
+    "covered_seconds": 21.480000000000004,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 106.8,
+    "end_error_seconds": null,
+    "episode_id": "r027-mrballen-podcast-strange-dark-mysterious-stories-1608813794",
+    "fragments": 1,
+    "matched_prediction": null,
+    "matched_prediction_index": null,
+    "matched_prediction_precision": null,
+    "missed": false,
+    "overlapping_prediction_indices": [
+      0
+    ],
+    "recall": 0.42925659472422073,
+    "seconds": 50.04,
+    "start": 56.76,
+    "start_error_seconds": null
+  },
+  {
+    "ad_id": "b58d0acb-2579-4d2d-a8a5-41745e6aeac9",
+    "break_id": "break-3",
+    "category": "host_read",
+    "complete": false,
+    "covered_95_percent": true,
+    "covered_seconds": 33.000000000000014,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 139.86,
+    "end_error_seconds": -0.060000000000002274,
+    "episode_id": "r027-mrballen-podcast-strange-dark-mysterious-stories-1608813794",
+    "fragments": 1,
+    "matched_prediction": {
+      "end": 139.8,
+      "start": 85.32
+    },
+    "matched_prediction_index": 0,
+    "matched_prediction_precision": 0.6057268722466961,
+    "missed": false,
+    "overlapping_prediction_indices": [
+      0
+    ],
+    "recall": 0.998185117967332,
+    "seconds": 33.06000000000002,
+    "start": 106.8,
+    "start_error_seconds": -21.480000000000004
+  },
+  {
+    "ad_id": "3a4a1639-c16b-4634-b651-f142ae6d3aa0",
+    "break_id": "break-4",
+    "category": "host_read",
+    "complete": false,
+    "covered_95_percent": true,
+    "covered_seconds": 77.70000000000005,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 880.68,
+    "end_error_seconds": -0.05999999999994543,
+    "episode_id": "r027-mrballen-podcast-strange-dark-mysterious-stories-1608813794",
+    "fragments": 1,
+    "matched_prediction": {
+      "end": 880.62,
+      "start": 802.92
+    },
+    "matched_prediction_index": 1,
+    "matched_prediction_precision": 1.0,
+    "missed": false,
+    "overlapping_prediction_indices": [
+      1
+    ],
+    "recall": 0.9992283950617291,
+    "seconds": 77.75999999999999,
+    "start": 802.92,
+    "start_error_seconds": 0.0
+  },
+  {
+    "ad_id": "0d0d99e3-56a1-4d40-abb4-886f915a00bb",
+    "break_id": "break-5",
+    "category": "host_read",
+    "complete": false,
+    "covered_95_percent": true,
+    "covered_seconds": 75.84000000000003,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 956.64,
+    "end_error_seconds": -0.12000000000000455,
+    "episode_id": "r027-mrballen-podcast-strange-dark-mysterious-stories-1608813794",
+    "fragments": 1,
+    "matched_prediction": {
+      "end": 956.52,
+      "start": 880.68
+    },
+    "matched_prediction_index": 2,
+    "matched_prediction_precision": 1.0,
+    "missed": false,
+    "overlapping_prediction_indices": [
+      2
+    ],
+    "recall": 0.9984202211690363,
+    "seconds": 75.96000000000004,
+    "start": 880.68,
+    "start_error_seconds": 0.0
+  },
+  {
+    "ad_id": "50f7d68d-1700-469c-8f53-7615d3143af5",
+    "break_id": "break-6",
+    "category": "produced",
+    "complete": false,
+    "covered_95_percent": true,
+    "covered_seconds": 28.019999999999982,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 984.72,
+    "end_error_seconds": -0.06000000000005912,
+    "episode_id": "r027-mrballen-podcast-strange-dark-mysterious-stories-1608813794",
+    "fragments": 1,
+    "matched_prediction": {
+      "end": 984.66,
+      "start": 956.64
+    },
+    "matched_prediction_index": 3,
+    "matched_prediction_precision": 1.0,
+    "missed": false,
+    "overlapping_prediction_indices": [
+      3
+    ],
+    "recall": 0.9978632478632458,
+    "seconds": 28.08000000000004,
+    "start": 956.64,
+    "start_error_seconds": 0.0
+  },
+  {
+    "ad_id": "ecd71d7e-d7a9-4e51-a711-72e4e9800b2f",
+    "break_id": "break-7",
+    "category": "produced",
+    "complete": false,
+    "covered_95_percent": true,
+    "covered_seconds": 34.799999999999955,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 1672.38,
+    "end_error_seconds": -0.12000000000011823,
+    "episode_id": "r027-mrballen-podcast-strange-dark-mysterious-stories-1608813794",
+    "fragments": 1,
+    "matched_prediction": {
+      "end": 1672.26,
+      "start": 1637.46
+    },
+    "matched_prediction_index": 4,
+    "matched_prediction_precision": 1.0,
+    "missed": false,
+    "overlapping_prediction_indices": [
+      4
+    ],
+    "recall": 0.9965635738831581,
+    "seconds": 34.92000000000007,
+    "start": 1637.46,
+    "start_error_seconds": 0.0
+  },
+  {
+    "ad_id": "ad5f3df8-9f04-4544-b736-e418064bd641",
+    "break_id": "break-8",
+    "category": "produced",
+    "complete": false,
+    "covered_95_percent": true,
+    "covered_seconds": 29.039999999999964,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 1701.48,
+    "end_error_seconds": -0.05999999999994543,
+    "episode_id": "r027-mrballen-podcast-strange-dark-mysterious-stories-1608813794",
+    "fragments": 1,
+    "matched_prediction": {
+      "end": 1701.42,
+      "start": 1672.38
+    },
+    "matched_prediction_index": 5,
+    "matched_prediction_precision": 1.0,
+    "missed": false,
+    "overlapping_prediction_indices": [
+      5
+    ],
+    "recall": 0.9979381443298988,
+    "seconds": 29.09999999999991,
+    "start": 1672.38,
+    "start_error_seconds": 0.0
+  },
+  {
+    "ad_id": "ef1f2048-da28-4c76-8d3e-87dde6f22faf",
+    "break_id": "break-9",
+    "category": "self_promo",
+    "complete": false,
+    "covered_95_percent": false,
+    "covered_seconds": 0.0,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 2319.48,
+    "end_error_seconds": null,
+    "episode_id": "r027-mrballen-podcast-strange-dark-mysterious-stories-1608813794",
+    "fragments": 0,
+    "matched_prediction": null,
+    "matched_prediction_index": null,
+    "matched_prediction_precision": null,
+    "missed": true,
+    "overlapping_prediction_indices": [],
+    "recall": 0.0,
+    "seconds": 35.940000000000055,
+    "start": 2283.54,
+    "start_error_seconds": null
+  },
+  {
+    "ad_id": "6bcb4659-27d5-4bce-8990-0ae660652fe9",
+    "break_id": "break-10",
+    "category": "produced",
+    "complete": false,
+    "covered_95_percent": true,
+    "covered_seconds": 31.320000000000164,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 2368.86,
+    "end_error_seconds": -0.05999999999994543,
+    "episode_id": "r027-mrballen-podcast-strange-dark-mysterious-stories-1608813794",
+    "fragments": 1,
+    "matched_prediction": {
+      "end": 2368.8,
+      "start": 2337.48
+    },
+    "matched_prediction_index": 6,
+    "matched_prediction_precision": 1.0,
+    "missed": false,
+    "overlapping_prediction_indices": [
+      6
+    ],
+    "recall": 0.9980879541109005,
+    "seconds": 31.38000000000011,
+    "start": 2337.48,
+    "start_error_seconds": 0.0
+  },
+  {
+    "ad_id": "94742257-1a2a-465e-a15c-4e92652be6d9",
+    "break_id": "break-11",
+    "category": "produced",
+    "complete": false,
+    "covered_95_percent": true,
+    "covered_seconds": 30.059999999999945,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 2399.04,
+    "end_error_seconds": -0.11999999999989086,
+    "episode_id": "r027-mrballen-podcast-strange-dark-mysterious-stories-1608813794",
+    "fragments": 1,
+    "matched_prediction": {
+      "end": 2398.92,
+      "start": 2368.86
+    },
+    "matched_prediction_index": 7,
+    "matched_prediction_precision": 1.0,
+    "missed": false,
+    "overlapping_prediction_indices": [
+      7
+    ],
+    "recall": 0.9960238568588505,
+    "seconds": 30.179999999999836,
+    "start": 2368.86,
+    "start_error_seconds": 0.0
+  },
+  {
+    "ad_id": "0a779b65-a12d-4f2a-ae2b-aa84a4ff1857",
+    "break_id": "break-1",
+    "category": "produced",
+    "complete": false,
+    "covered_95_percent": true,
+    "covered_seconds": 29.64,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 29.7,
+    "end_error_seconds": -0.05999999999999872,
+    "episode_id": "r030-the-megyn-kelly-show-1532976305",
+    "fragments": 1,
+    "matched_prediction": {
+      "end": 29.64,
+      "start": 0.0
+    },
+    "matched_prediction_index": 0,
+    "matched_prediction_precision": 1.0,
+    "missed": false,
+    "overlapping_prediction_indices": [
+      0
+    ],
+    "recall": 0.9979797979797981,
+    "seconds": 29.7,
+    "start": 0.0,
+    "start_error_seconds": 0.0
+  },
+  {
+    "ad_id": "e3211662-4d8a-400a-a3f5-1f999cf31728",
+    "break_id": "break-2",
+    "category": "produced",
+    "complete": false,
+    "covered_95_percent": true,
+    "covered_seconds": 53.400000000000006,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 139.86,
+    "end_error_seconds": -0.060000000000002274,
+    "episode_id": "r030-the-megyn-kelly-show-1532976305",
+    "fragments": 1,
+    "matched_prediction": {
+      "end": 139.8,
+      "start": 86.4
+    },
+    "matched_prediction_index": 1,
+    "matched_prediction_precision": 1.0,
+    "missed": false,
+    "overlapping_prediction_indices": [
+      1
+    ],
+    "recall": 0.9988776655443322,
+    "seconds": 53.46000000000001,
+    "start": 86.4,
+    "start_error_seconds": 0.0
+  },
+  {
+    "ad_id": "cfdb0012-ca88-4774-97e9-f86e0ba5605b",
+    "break_id": "break-3",
+    "category": "produced",
+    "complete": false,
+    "covered_95_percent": true,
+    "covered_seconds": 57.77999999999997,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 653.58,
+    "end_error_seconds": -0.06000000000005912,
+    "episode_id": "r030-the-megyn-kelly-show-1532976305",
+    "fragments": 1,
+    "matched_prediction": {
+      "end": 653.52,
+      "start": 595.74
+    },
+    "matched_prediction_index": 2,
+    "matched_prediction_precision": 1.0,
+    "missed": false,
+    "overlapping_prediction_indices": [
+      2
+    ],
+    "recall": 0.9989626556016588,
+    "seconds": 57.84000000000003,
+    "start": 595.74,
+    "start_error_seconds": 0.0
+  },
+  {
+    "ad_id": "588c7f40-3664-497d-b93d-212a07399fb5",
+    "break_id": "break-4",
+    "category": "produced",
+    "complete": false,
+    "covered_95_percent": true,
+    "covered_seconds": 32.09999999999991,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 1064.64,
+    "end_error_seconds": -0.060000000000172804,
+    "episode_id": "r030-the-megyn-kelly-show-1532976305",
+    "fragments": 1,
+    "matched_prediction": {
+      "end": 1064.58,
+      "start": 1032.48
+    },
+    "matched_prediction_index": 3,
+    "matched_prediction_precision": 1.0,
+    "missed": false,
+    "overlapping_prediction_indices": [
+      3
+    ],
+    "recall": 0.9981343283582036,
+    "seconds": 32.16000000000008,
+    "start": 1032.48,
+    "start_error_seconds": 0.0
+  },
+  {
+    "ad_id": "f5c5776b-5119-40e7-915c-43a198e459a5",
+    "break_id": "break-1",
+    "category": "self_promo",
+    "complete": false,
+    "covered_95_percent": false,
+    "covered_seconds": 0.0,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 78.12,
+    "end_error_seconds": null,
+    "episode_id": "r032-the-bible-in-a-year-with-fr-mike-schmitz-1539568321",
+    "fragments": 0,
+    "matched_prediction": null,
+    "matched_prediction_index": null,
+    "matched_prediction_precision": null,
+    "missed": true,
+    "overlapping_prediction_indices": [],
+    "recall": 0.0,
+    "seconds": 22.740000000000002,
+    "start": 55.38,
+    "start_error_seconds": null
+  },
+  {
+    "ad_id": "8315ef7b-1e12-4e85-b0f4-dd10257b1ce8",
+    "break_id": "break-4",
+    "category": "self_promo",
+    "complete": false,
+    "covered_95_percent": false,
+    "covered_seconds": 0.0,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 39.66,
+    "end_error_seconds": null,
+    "episode_id": "r033-right-about-now-legendary-business-advice-1346054199",
+    "fragments": 0,
+    "matched_prediction": null,
+    "matched_prediction_index": null,
+    "matched_prediction_precision": null,
+    "missed": true,
+    "overlapping_prediction_indices": [],
+    "recall": 0.0,
+    "seconds": 20.639999999999997,
+    "start": 19.02,
+    "start_error_seconds": null
+  },
+  {
+    "ad_id": "e3218a3b-8e99-408e-975f-dcccd1581a98",
+    "break_id": "break-1",
+    "category": "produced",
+    "complete": false,
+    "covered_95_percent": true,
+    "covered_seconds": 77.76000000000005,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 443.22,
+    "end_error_seconds": -0.060000000000002274,
+    "episode_id": "r033-right-about-now-legendary-business-advice-1346054199",
+    "fragments": 1,
+    "matched_prediction": {
+      "end": 443.16,
+      "start": 365.4
+    },
+    "matched_prediction_index": 0,
+    "matched_prediction_precision": 1.0,
+    "missed": false,
+    "overlapping_prediction_indices": [
+      0
+    ],
+    "recall": 0.9992289899768697,
+    "seconds": 77.82000000000005,
+    "start": 365.4,
+    "start_error_seconds": 0.0
+  },
+  {
+    "ad_id": "e341ea75-c1a0-4f4e-ac54-205b6f1dd8b5",
+    "break_id": "break-2",
+    "category": "self_promo",
+    "complete": false,
+    "covered_95_percent": false,
+    "covered_seconds": 0.0,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 2113.98,
+    "end_error_seconds": null,
+    "episode_id": "r033-right-about-now-legendary-business-advice-1346054199",
+    "fragments": 0,
+    "matched_prediction": null,
+    "matched_prediction_index": null,
+    "matched_prediction_precision": null,
+    "missed": true,
+    "overlapping_prediction_indices": [],
+    "recall": 0.0,
+    "seconds": 34.86000000000013,
+    "start": 2079.12,
+    "start_error_seconds": null
+  },
+  {
+    "ad_id": "9eeaa5d8-79b9-4d0d-a5c4-bbed03a13734",
+    "break_id": "break-3",
+    "category": "produced",
+    "complete": false,
+    "covered_95_percent": true,
+    "covered_seconds": 33.0,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 2147.04,
+    "end_error_seconds": -0.05999999999994543,
+    "episode_id": "r033-right-about-now-legendary-business-advice-1346054199",
+    "fragments": 1,
+    "matched_prediction": {
+      "end": 2146.98,
+      "start": 2113.98
+    },
+    "matched_prediction_index": 1,
+    "matched_prediction_precision": 1.0,
+    "missed": false,
+    "overlapping_prediction_indices": [
+      1
+    ],
+    "recall": 0.9981851179673338,
+    "seconds": 33.059999999999945,
+    "start": 2113.98,
+    "start_error_seconds": 0.0
+  },
+  {
+    "ad_id": "09181046-3d52-4bee-b817-d5e4c692788d",
+    "break_id": "break-1",
+    "category": "self_promo",
+    "complete": false,
+    "covered_95_percent": false,
+    "covered_seconds": 0.0,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 278.1,
+    "end_error_seconds": null,
+    "episode_id": "r038-the-jamie-kern-lima-show-1728723635",
+    "fragments": 0,
+    "matched_prediction": null,
+    "matched_prediction_index": null,
+    "matched_prediction_precision": null,
+    "missed": true,
+    "overlapping_prediction_indices": [],
+    "recall": 0.0,
+    "seconds": 38.460000000000036,
+    "start": 239.64,
+    "start_error_seconds": null
+  },
+  {
+    "ad_id": "337d94c2-86a3-4a2c-a176-5a84e576f67c",
+    "break_id": "break-1",
+    "category": "produced",
+    "complete": false,
+    "covered_95_percent": true,
+    "covered_seconds": 23.04,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 23.1,
+    "end_error_seconds": -0.060000000000002274,
+    "episode_id": "r039-the-meidastouch-podcast-1510240831",
+    "fragments": 1,
+    "matched_prediction": {
+      "end": 23.04,
+      "start": 0.0
+    },
+    "matched_prediction_index": 0,
+    "matched_prediction_precision": 1.0,
+    "missed": false,
+    "overlapping_prediction_indices": [
+      0
+    ],
+    "recall": 0.9974025974025973,
+    "seconds": 23.1,
+    "start": 0.0,
+    "start_error_seconds": 0.0
+  },
+  {
+    "ad_id": "87f57c1c-233e-4ba0-b228-986427fe676d",
+    "break_id": "break-2",
+    "category": "host_read",
+    "complete": false,
+    "covered_95_percent": true,
+    "covered_seconds": 82.31999999999994,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 659.76,
+    "end_error_seconds": 6.2999999999999545,
+    "episode_id": "r039-the-meidastouch-podcast-1510240831",
+    "fragments": 1,
+    "matched_prediction": {
+      "end": 666.06,
+      "start": 577.44
+    },
+    "matched_prediction_index": 1,
+    "matched_prediction_precision": 0.9289099526066354,
+    "missed": false,
+    "overlapping_prediction_indices": [
+      1
+    ],
+    "recall": 0.9927641099855279,
+    "seconds": 82.91999999999996,
+    "start": 576.84,
+    "start_error_seconds": 0.6000000000000227
+  },
+  {
+    "ad_id": "6afeaa61-a992-4976-84ca-3281ac067818",
+    "break_id": "break-3",
+    "category": "self_promo",
+    "complete": false,
+    "covered_95_percent": false,
+    "covered_seconds": 12.480000000000018,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 1143.12,
+    "end_error_seconds": -0.05999999999994543,
+    "episode_id": "r039-the-meidastouch-podcast-1510240831",
+    "fragments": 1,
+    "matched_prediction": {
+      "end": 1143.06,
+      "start": 1130.58
+    },
+    "matched_prediction_index": 2,
+    "matched_prediction_precision": 1.0,
+    "missed": false,
+    "overlapping_prediction_indices": [
+      2
+    ],
+    "recall": 0.6099706744868101,
+    "seconds": 20.45999999999981,
+    "start": 1122.66,
+    "start_error_seconds": 7.919999999999845
+  },
+  {
+    "ad_id": "6a64b509-45c6-4e03-b015-49327bac03be",
+    "break_id": "break-1",
+    "category": "produced",
+    "complete": false,
+    "covered_95_percent": true,
+    "covered_seconds": 35.94,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 36.0,
+    "end_error_seconds": -0.7199999999999989,
+    "episode_id": "r041-my-favorite-murder-with-karen-kilgariff-and-geor-1074507850",
+    "fragments": 2,
+    "matched_prediction": {
+      "end": 35.28,
+      "start": 0.0
+    },
+    "matched_prediction_index": 0,
+    "matched_prediction_precision": 1.0,
+    "missed": false,
+    "overlapping_prediction_indices": [
+      0,
+      1
+    ],
+    "recall": 0.9983333333333333,
+    "seconds": 36.0,
+    "start": 0.0,
+    "start_error_seconds": 0.0
+  },
+  {
+    "ad_id": "c4e94bb6-c1a0-4ada-a995-c6fc57bfc45e",
+    "break_id": "break-2",
+    "category": "produced",
+    "complete": false,
+    "covered_95_percent": true,
+    "covered_seconds": 29.939999999999998,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 66.0,
+    "end_error_seconds": -0.060000000000002274,
+    "episode_id": "r041-my-favorite-murder-with-karen-kilgariff-and-geor-1074507850",
+    "fragments": 1,
+    "matched_prediction": {
+      "end": 65.94,
+      "start": 35.34
+    },
+    "matched_prediction_index": 1,
+    "matched_prediction_precision": 0.9784313725490197,
+    "missed": false,
+    "overlapping_prediction_indices": [
+      1
+    ],
+    "recall": 0.9979999999999999,
+    "seconds": 30.0,
+    "start": 36.0,
+    "start_error_seconds": -0.6599999999999966
+  },
+  {
+    "ad_id": "4c01938e-cdb7-44cf-9e22-4301ec80444b",
+    "break_id": "break-3",
+    "category": "produced",
+    "complete": false,
+    "covered_95_percent": true,
+    "covered_seconds": 30.299999999999997,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 96.36,
+    "end_error_seconds": -0.060000000000002274,
+    "episode_id": "r041-my-favorite-murder-with-karen-kilgariff-and-geor-1074507850",
+    "fragments": 1,
+    "matched_prediction": {
+      "end": 96.3,
+      "start": 66
+    },
+    "matched_prediction_index": 2,
+    "matched_prediction_precision": 1.0,
+    "missed": false,
+    "overlapping_prediction_indices": [
+      2
+    ],
+    "recall": 0.9980237154150197,
+    "seconds": 30.36,
+    "start": 66.0,
+    "start_error_seconds": 0.0
+  },
+  {
+    "ad_id": "58251bd6-62d6-41cd-b88e-c06b842ad1d4",
+    "break_id": "break-4",
+    "category": "produced",
+    "complete": false,
+    "covered_95_percent": true,
+    "covered_seconds": 30.659999999999968,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 612.18,
+    "end_error_seconds": -0.12000000000000455,
+    "episode_id": "r041-my-favorite-murder-with-karen-kilgariff-and-geor-1074507850",
+    "fragments": 1,
+    "matched_prediction": {
+      "end": 612.06,
+      "start": 581.4
+    },
+    "matched_prediction_index": 3,
+    "matched_prediction_precision": 1.0,
+    "missed": false,
+    "overlapping_prediction_indices": [
+      3
+    ],
+    "recall": 0.996101364522417,
+    "seconds": 30.779999999999973,
+    "start": 581.4,
+    "start_error_seconds": 0.0
+  },
+  {
+    "ad_id": "4c433325-36ae-42e5-b4af-08831c7ad93d",
+    "break_id": "break-5",
+    "category": "produced",
+    "complete": false,
+    "covered_95_percent": true,
+    "covered_seconds": 64.08000000000004,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 676.32,
+    "end_error_seconds": -0.06000000000005912,
+    "episode_id": "r041-my-favorite-murder-with-karen-kilgariff-and-geor-1074507850",
+    "fragments": 1,
+    "matched_prediction": {
+      "end": 676.26,
+      "start": 612.18
+    },
+    "matched_prediction_index": 4,
+    "matched_prediction_precision": 1.0,
+    "missed": false,
+    "overlapping_prediction_indices": [
+      4
+    ],
+    "recall": 0.999064546304957,
+    "seconds": 64.1400000000001,
+    "start": 612.18,
+    "start_error_seconds": 0.0
+  },
+  {
+    "ad_id": "c9a41181-a7ae-488a-8000-9f45451226e8",
+    "break_id": "break-6",
+    "category": "produced",
+    "complete": true,
+    "covered_95_percent": true,
+    "covered_seconds": 31.200000000000045,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 1163.64,
+    "end_error_seconds": null,
+    "episode_id": "r041-my-favorite-murder-with-karen-kilgariff-and-geor-1074507850",
+    "fragments": 1,
+    "matched_prediction": null,
+    "matched_prediction_index": null,
+    "matched_prediction_precision": null,
+    "missed": false,
+    "overlapping_prediction_indices": [
+      5
+    ],
+    "recall": 1.0,
+    "seconds": 31.200000000000045,
+    "start": 1132.44,
+    "start_error_seconds": null
+  },
+  {
+    "ad_id": "8405e899-0490-4cd8-b392-8590d7884839",
+    "break_id": "break-7",
+    "category": "produced",
+    "complete": false,
+    "covered_95_percent": true,
+    "covered_seconds": 63.419999999999845,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 1227.18,
+    "end_error_seconds": -0.12000000000011823,
+    "episode_id": "r041-my-favorite-murder-with-karen-kilgariff-and-geor-1074507850",
+    "fragments": 1,
+    "matched_prediction": {
+      "end": 1227.06,
+      "start": 1132.44
+    },
+    "matched_prediction_index": 5,
+    "matched_prediction_precision": 0.670259987317691,
+    "missed": false,
+    "overlapping_prediction_indices": [
+      5
+    ],
+    "recall": 0.9981114258734637,
+    "seconds": 63.539999999999964,
+    "start": 1163.64,
+    "start_error_seconds": -31.200000000000045
+  },
+  {
+    "ad_id": "7cf2437a-a929-46bb-afad-54220d35ec9f",
+    "break_id": "break-8",
+    "category": "produced",
+    "complete": false,
+    "covered_95_percent": true,
+    "covered_seconds": 29.279999999999973,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 1888.62,
+    "end_error_seconds": -0.11999999999989086,
+    "episode_id": "r041-my-favorite-murder-with-karen-kilgariff-and-geor-1074507850",
+    "fragments": 1,
+    "matched_prediction": {
+      "end": 1888.5,
+      "start": 1859.22
+    },
+    "matched_prediction_index": 7,
+    "matched_prediction_precision": 1.0,
+    "missed": false,
+    "overlapping_prediction_indices": [
+      7
+    ],
+    "recall": 0.9959183673469425,
+    "seconds": 29.399999999999864,
+    "start": 1859.22,
+    "start_error_seconds": 0.0
+  },
+  {
+    "ad_id": "17d75d22-dbc0-4a80-b557-e04b35651637",
+    "break_id": "break-9",
+    "category": "produced",
+    "complete": false,
+    "covered_95_percent": true,
+    "covered_seconds": 29.6400000000001,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 1918.32,
+    "end_error_seconds": -0.05999999999994543,
+    "episode_id": "r041-my-favorite-murder-with-karen-kilgariff-and-geor-1074507850",
+    "fragments": 1,
+    "matched_prediction": {
+      "end": 1918.26,
+      "start": 1888.62
+    },
+    "matched_prediction_index": 8,
+    "matched_prediction_precision": 1.0,
+    "missed": false,
+    "overlapping_prediction_indices": [
+      8
+    ],
+    "recall": 0.9979797979797999,
+    "seconds": 29.700000000000045,
+    "start": 1888.62,
+    "start_error_seconds": 0.0
+  },
+  {
+    "ad_id": "5c14ea14-e4c5-4c6c-bc55-dfcd43c0b865",
+    "break_id": "break-10",
+    "category": "produced",
+    "complete": false,
+    "covered_95_percent": true,
+    "covered_seconds": 29.160000000000082,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 1947.54,
+    "end_error_seconds": -0.05999999999994543,
+    "episode_id": "r041-my-favorite-murder-with-karen-kilgariff-and-geor-1074507850",
+    "fragments": 1,
+    "matched_prediction": {
+      "end": 1947.48,
+      "start": 1918.32
+    },
+    "matched_prediction_index": 9,
+    "matched_prediction_precision": 1.0,
+    "missed": false,
+    "overlapping_prediction_indices": [
+      9
+    ],
+    "recall": 0.9979466119096528,
+    "seconds": 29.220000000000027,
+    "start": 1918.32,
+    "start_error_seconds": 0.0
+  },
+  {
+    "ad_id": "26edec3d-1adc-4539-8fe2-05dc57f98c17",
+    "break_id": "break-1",
+    "category": "host_read",
+    "complete": false,
+    "covered_95_percent": true,
+    "covered_seconds": 5.039999999999999,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 8.82,
+    "end_error_seconds": -0.0600000000000005,
+    "episode_id": "r043-on-the-line-with-jim-pyne-6794668286",
+    "fragments": 1,
+    "matched_prediction": {
+      "end": 8.76,
+      "start": 0.0
+    },
+    "matched_prediction_index": 0,
+    "matched_prediction_precision": 0.5753424657534246,
+    "missed": false,
+    "overlapping_prediction_indices": [
+      0
+    ],
+    "recall": 0.988235294117647,
+    "seconds": 5.1,
+    "start": 3.72,
+    "start_error_seconds": -3.72
+  },
+  {
+    "ad_id": "df368693-5253-4356-9643-0cb8cc62fb2b",
+    "break_id": "break-1",
+    "category": "produced",
+    "complete": true,
+    "covered_95_percent": true,
+    "covered_seconds": 29.16,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 29.16,
+    "end_error_seconds": null,
+    "episode_id": "r046-tony-mantor-why-not-me-1688757384",
+    "fragments": 1,
+    "matched_prediction": null,
+    "matched_prediction_index": null,
+    "matched_prediction_precision": null,
+    "missed": false,
+    "overlapping_prediction_indices": [
+      0
+    ],
+    "recall": 1.0,
+    "seconds": 29.16,
+    "start": 0.0,
+    "start_error_seconds": null
+  },
+  {
+    "ad_id": "0c4144ab-99b2-4c3b-a2fe-c174b18aecf1",
+    "break_id": "break-2",
+    "category": "produced",
+    "complete": false,
+    "covered_95_percent": true,
+    "covered_seconds": 30.540000000000003,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 59.76,
+    "end_error_seconds": -0.05999999999999517,
+    "episode_id": "r046-tony-mantor-why-not-me-1688757384",
+    "fragments": 1,
+    "matched_prediction": {
+      "end": 59.7,
+      "start": 0.0
+    },
+    "matched_prediction_index": 0,
+    "matched_prediction_precision": 0.5115577889447236,
+    "missed": false,
+    "overlapping_prediction_indices": [
+      0
+    ],
+    "recall": 0.9980392156862746,
+    "seconds": 30.599999999999998,
+    "start": 29.16,
+    "start_error_seconds": -29.16
+  },
+  {
+    "ad_id": "6b886e30-a3ba-424a-aecf-db274da0489d",
+    "break_id": "break-3",
+    "category": "produced",
+    "complete": true,
+    "covered_95_percent": true,
+    "covered_seconds": 30.240000000000002,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 90.0,
+    "end_error_seconds": 27.180000000000007,
+    "episode_id": "r046-tony-mantor-why-not-me-1688757384",
+    "fragments": 1,
+    "matched_prediction": {
+      "end": 117.18,
+      "start": 59.76
+    },
+    "matched_prediction_index": 1,
+    "matched_prediction_precision": 0.5266457680250783,
+    "missed": false,
+    "overlapping_prediction_indices": [
+      1
+    ],
+    "recall": 1.0,
+    "seconds": 30.240000000000002,
+    "start": 59.76,
+    "start_error_seconds": 0.0
+  },
+  {
+    "ad_id": "4873faf5-f44a-4c1a-9577-100ef0108cab",
+    "break_id": "break-4",
+    "category": "produced",
+    "complete": false,
+    "covered_95_percent": true,
+    "covered_seconds": 27.180000000000007,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 117.24,
+    "end_error_seconds": null,
+    "episode_id": "r046-tony-mantor-why-not-me-1688757384",
+    "fragments": 1,
+    "matched_prediction": null,
+    "matched_prediction_index": null,
+    "matched_prediction_precision": null,
+    "missed": false,
+    "overlapping_prediction_indices": [
+      1
+    ],
+    "recall": 0.9977973568281943,
+    "seconds": 27.239999999999995,
+    "start": 90.0,
+    "start_error_seconds": null
+  },
+  {
+    "ad_id": "9e3bfa9c-a374-4b7b-aadd-1c5e1097675c",
+    "break_id": "break-5",
+    "category": "produced",
+    "complete": false,
+    "covered_95_percent": false,
+    "covered_seconds": 59.93999999999994,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 1026.18,
+    "end_error_seconds": -0.060000000000172804,
+    "episode_id": "r046-tony-mantor-why-not-me-1688757384",
+    "fragments": 1,
+    "matched_prediction": {
+      "end": 1026.12,
+      "start": 966.18
+    },
+    "matched_prediction_index": 2,
+    "matched_prediction_precision": 1.0,
+    "missed": false,
+    "overlapping_prediction_indices": [
+      2
+    ],
+    "recall": 0.9380281690140823,
+    "seconds": 63.90000000000009,
+    "start": 962.28,
+    "start_error_seconds": 3.8999999999999773
+  },
+  {
+    "ad_id": "176fe819-de26-4064-b9b1-e8463716c4d1",
+    "break_id": "break-6",
+    "category": "produced",
+    "complete": false,
+    "covered_95_percent": true,
+    "covered_seconds": 52.25999999999999,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 1078.5,
+    "end_error_seconds": -0.05999999999994543,
+    "episode_id": "r046-tony-mantor-why-not-me-1688757384",
+    "fragments": 1,
+    "matched_prediction": {
+      "end": 1078.44,
+      "start": 1026.18
+    },
+    "matched_prediction_index": 3,
+    "matched_prediction_precision": 1.0,
+    "missed": false,
+    "overlapping_prediction_indices": [
+      3
+    ],
+    "recall": 0.9988532110091753,
+    "seconds": 52.319999999999936,
+    "start": 1026.18,
+    "start_error_seconds": 0.0
+  },
+  {
+    "ad_id": "54f4f3cb-a2f9-4bb0-ad34-15e0dd2797d3",
+    "break_id": "break-7",
+    "category": "produced",
+    "complete": true,
+    "covered_95_percent": true,
+    "covered_seconds": 31.5,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 1110.0,
+    "end_error_seconds": 29.519999999999982,
+    "episode_id": "r046-tony-mantor-why-not-me-1688757384",
+    "fragments": 1,
+    "matched_prediction": {
+      "end": 1139.52,
+      "start": 1078.5
+    },
+    "matched_prediction_index": 4,
+    "matched_prediction_precision": 0.5162241887905606,
+    "missed": false,
+    "overlapping_prediction_indices": [
+      4
+    ],
+    "recall": 1.0,
+    "seconds": 31.5,
+    "start": 1078.5,
+    "start_error_seconds": 0.0
+  },
+  {
+    "ad_id": "c62f7f90-67df-45b6-8609-2fab2b168eb4",
+    "break_id": "break-8",
+    "category": "produced",
+    "complete": false,
+    "covered_95_percent": true,
+    "covered_seconds": 29.519999999999982,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 1139.58,
+    "end_error_seconds": null,
+    "episode_id": "r046-tony-mantor-why-not-me-1688757384",
+    "fragments": 1,
+    "matched_prediction": null,
+    "matched_prediction_index": null,
+    "matched_prediction_precision": null,
+    "missed": false,
+    "overlapping_prediction_indices": [
+      4
+    ],
+    "recall": 0.9979716024340789,
+    "seconds": 29.579999999999927,
+    "start": 1110.0,
+    "start_error_seconds": null
+  },
+  {
+    "ad_id": "11034589-92fa-48b9-a188-4ead328c9c2b",
+    "break_id": "break-9",
+    "category": "produced",
+    "complete": false,
+    "covered_95_percent": true,
+    "covered_seconds": 33.42000000000007,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 2123.04,
+    "end_error_seconds": -0.11999999999989086,
+    "episode_id": "r046-tony-mantor-why-not-me-1688757384",
+    "fragments": 1,
+    "matched_prediction": {
+      "end": 2122.92,
+      "start": 2089.5
+    },
+    "matched_prediction_index": 5,
+    "matched_prediction_precision": 1.0,
+    "missed": false,
+    "overlapping_prediction_indices": [
+      5
+    ],
+    "recall": 0.9964221824686973,
+    "seconds": 33.539999999999964,
+    "start": 2089.5,
+    "start_error_seconds": 0.0
+  },
+  {
+    "ad_id": "7820c8f4-39e2-40ee-bc6b-b01732b9ae3a",
+    "break_id": "break-10",
+    "category": "produced",
+    "complete": false,
+    "covered_95_percent": true,
+    "covered_seconds": 27.90000000000009,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 2151.0,
+    "end_error_seconds": -0.05999999999994543,
+    "episode_id": "r046-tony-mantor-why-not-me-1688757384",
+    "fragments": 1,
+    "matched_prediction": {
+      "end": 2150.94,
+      "start": 2123.04
+    },
+    "matched_prediction_index": 6,
+    "matched_prediction_precision": 1.0,
+    "missed": false,
+    "overlapping_prediction_indices": [
+      6
+    ],
+    "recall": 0.9978540772532208,
+    "seconds": 27.960000000000036,
+    "start": 2123.04,
+    "start_error_seconds": 0.0
+  },
+  {
+    "ad_id": "3722fd6f-55ed-49ae-88c7-22d9fa1fb214",
+    "break_id": "break-11",
+    "category": "produced",
+    "complete": false,
+    "covered_95_percent": true,
+    "covered_seconds": 61.61999999999989,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 2212.68,
+    "end_error_seconds": -0.05999999999994543,
+    "episode_id": "r046-tony-mantor-why-not-me-1688757384",
+    "fragments": 1,
+    "matched_prediction": {
+      "end": 2212.62,
+      "start": 2151
+    },
+    "matched_prediction_index": 7,
+    "matched_prediction_precision": 1.0,
+    "missed": false,
+    "overlapping_prediction_indices": [
+      7
+    ],
+    "recall": 0.9990272373540865,
+    "seconds": 61.679999999999836,
+    "start": 2151.0,
+    "start_error_seconds": 0.0
+  },
+  {
+    "ad_id": "ceb2890c-af9b-4022-bb99-d177650e26fc",
+    "break_id": "break-12",
+    "category": "produced",
+    "complete": false,
+    "covered_95_percent": true,
+    "covered_seconds": 26.820000000000164,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 2239.56,
+    "end_error_seconds": -0.05999999999994543,
+    "episode_id": "r046-tony-mantor-why-not-me-1688757384",
+    "fragments": 1,
+    "matched_prediction": {
+      "end": 2239.5,
+      "start": 2212.68
+    },
+    "matched_prediction_index": 8,
+    "matched_prediction_precision": 1.0,
+    "missed": false,
+    "overlapping_prediction_indices": [
+      8
+    ],
+    "recall": 0.9977678571428592,
+    "seconds": 26.88000000000011,
+    "start": 2212.68,
+    "start_error_seconds": 0.0
+  },
+  {
+    "ad_id": "001cc384-136d-4bae-81bc-6c9f302936aa",
+    "break_id": "break-1",
+    "category": "host_read",
+    "complete": false,
+    "covered_95_percent": true,
+    "covered_seconds": 36.48,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 36.54,
+    "end_error_seconds": -0.060000000000002274,
+    "episode_id": "r047-conan-obrien-needs-a-friend-1438054347",
+    "fragments": 1,
+    "matched_prediction": {
+      "end": 36.48,
+      "start": 0.0
+    },
+    "matched_prediction_index": 0,
+    "matched_prediction_precision": 1.0,
+    "missed": false,
+    "overlapping_prediction_indices": [
+      0
+    ],
+    "recall": 0.9983579638752051,
+    "seconds": 36.54,
+    "start": 0.0,
+    "start_error_seconds": 0.0
+  },
+  {
+    "ad_id": "33931720-b9a6-4a9a-a0b9-da38dac8d15a",
+    "break_id": "break-2",
+    "category": "host_read",
+    "complete": false,
+    "covered_95_percent": true,
+    "covered_seconds": 46.080000000000005,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 82.74,
+    "end_error_seconds": -0.11999999999999034,
+    "episode_id": "r047-conan-obrien-needs-a-friend-1438054347",
+    "fragments": 1,
+    "matched_prediction": {
+      "end": 82.62,
+      "start": 36.54
+    },
+    "matched_prediction_index": 1,
+    "matched_prediction_precision": 1.0,
+    "missed": false,
+    "overlapping_prediction_indices": [
+      1
+    ],
+    "recall": 0.9974025974025976,
+    "seconds": 46.199999999999996,
+    "start": 36.54,
+    "start_error_seconds": 0.0
+  },
+  {
+    "ad_id": "a15f5547-707b-4d28-a819-1963d2778c06",
+    "break_id": "break-3",
+    "category": "host_read",
+    "complete": false,
+    "covered_95_percent": true,
+    "covered_seconds": 42.66000000000008,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 1355.1,
+    "end_error_seconds": -0.11999999999989086,
+    "episode_id": "r047-conan-obrien-needs-a-friend-1438054347",
+    "fragments": 1,
+    "matched_prediction": {
+      "end": 1354.98,
+      "start": 1312.32
+    },
+    "matched_prediction_index": 2,
+    "matched_prediction_precision": 1.0,
+    "missed": false,
+    "overlapping_prediction_indices": [
+      2
+    ],
+    "recall": 0.9971949509116435,
+    "seconds": 42.77999999999997,
+    "start": 1312.32,
+    "start_error_seconds": 0.0
+  },
+  {
+    "ad_id": "afd03e3a-984e-4fba-aacc-d6bf8f962ab2",
+    "break_id": "break-4",
+    "category": "produced",
+    "complete": false,
+    "covered_95_percent": true,
+    "covered_seconds": 26.519999999999982,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 1381.68,
+    "end_error_seconds": -0.060000000000172804,
+    "episode_id": "r047-conan-obrien-needs-a-friend-1438054347",
+    "fragments": 1,
+    "matched_prediction": {
+      "end": 1381.62,
+      "start": 1355.1
+    },
+    "matched_prediction_index": 3,
+    "matched_prediction_precision": 1.0,
+    "missed": false,
+    "overlapping_prediction_indices": [
+      3
+    ],
+    "recall": 0.9977426636568784,
+    "seconds": 26.580000000000155,
+    "start": 1355.1,
+    "start_error_seconds": 0.0
+  },
+  {
+    "ad_id": "4f61e131-bfe9-464f-852c-2b719977dd33",
+    "break_id": "break-5",
+    "category": "host_read",
+    "complete": false,
+    "covered_95_percent": true,
+    "covered_seconds": 36.83999999999992,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 1418.58,
+    "end_error_seconds": -0.05999999999994543,
+    "episode_id": "r047-conan-obrien-needs-a-friend-1438054347",
+    "fragments": 1,
+    "matched_prediction": {
+      "end": 1418.52,
+      "start": 1381.68
+    },
+    "matched_prediction_index": 4,
+    "matched_prediction_precision": 1.0,
+    "missed": false,
+    "overlapping_prediction_indices": [
+      4
+    ],
+    "recall": 0.9983739837398389,
+    "seconds": 36.899999999999864,
+    "start": 1381.68,
+    "start_error_seconds": 0.0
+  },
+  {
+    "ad_id": "4d64d8d4-eaf7-4b3c-8f89-e7d53200d950",
+    "break_id": "break-6",
+    "category": "host_read",
+    "complete": false,
+    "covered_95_percent": true,
+    "covered_seconds": 47.340000000000146,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 3287.52,
+    "end_error_seconds": -0.11999999999989086,
+    "episode_id": "r047-conan-obrien-needs-a-friend-1438054347",
+    "fragments": 1,
+    "matched_prediction": {
+      "end": 3287.4,
+      "start": 3240.06
+    },
+    "matched_prediction_index": 5,
+    "matched_prediction_precision": 1.0,
+    "missed": false,
+    "overlapping_prediction_indices": [
+      5
+    ],
+    "recall": 0.9974715549936812,
+    "seconds": 47.460000000000036,
+    "start": 3240.06,
+    "start_error_seconds": 0.0
+  },
+  {
+    "ad_id": "79f70f0f-204e-4e72-80c6-362929c57e81",
+    "break_id": "break-7",
+    "category": "host_read",
+    "complete": false,
+    "covered_95_percent": true,
+    "covered_seconds": 37.38000000000011,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 3324.96,
+    "end_error_seconds": -0.05999999999994543,
+    "episode_id": "r047-conan-obrien-needs-a-friend-1438054347",
+    "fragments": 1,
+    "matched_prediction": {
+      "end": 3324.9,
+      "start": 3287.52
+    },
+    "matched_prediction_index": 6,
+    "matched_prediction_precision": 1.0,
+    "missed": false,
+    "overlapping_prediction_indices": [
+      6
+    ],
+    "recall": 0.9983974358974373,
+    "seconds": 37.440000000000055,
+    "start": 3287.52,
+    "start_error_seconds": 0.0
+  },
+  {
+    "ad_id": "f8f68843-461e-4a76-96f3-7be7a3f29bd4",
+    "break_id": "break-8",
+    "category": "self_promo",
+    "complete": false,
+    "covered_95_percent": false,
+    "covered_seconds": 0.0,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 4373.7,
+    "end_error_seconds": null,
+    "episode_id": "r047-conan-obrien-needs-a-friend-1438054347",
+    "fragments": 0,
+    "matched_prediction": null,
+    "matched_prediction_index": null,
+    "matched_prediction_precision": null,
+    "missed": true,
+    "overlapping_prediction_indices": [],
+    "recall": 0.0,
+    "seconds": 26.88000000000011,
+    "start": 4346.82,
+    "start_error_seconds": null
+  },
+  {
+    "ad_id": "6df907d2-02c2-4768-8580-2d56c436d3ce",
+    "break_id": "break-9",
+    "category": "host_read",
+    "complete": false,
+    "covered_95_percent": true,
+    "covered_seconds": 39.30000000000018,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 4419.12,
+    "end_error_seconds": -0.05999999999949068,
+    "episode_id": "r047-conan-obrien-needs-a-friend-1438054347",
+    "fragments": 1,
+    "matched_prediction": {
+      "end": 4419.06,
+      "start": 4379.76
+    },
+    "matched_prediction_index": 8,
+    "matched_prediction_precision": 1.0,
+    "missed": false,
+    "overlapping_prediction_indices": [
+      8
+    ],
+    "recall": 0.9984756097561105,
+    "seconds": 39.35999999999967,
+    "start": 4379.76,
+    "start_error_seconds": 0.0
+  },
+  {
+    "ad_id": "9a9fd38e-4249-4d61-8429-860316cf851b",
+    "break_id": "break-10",
+    "category": "produced",
+    "complete": false,
+    "covered_95_percent": true,
+    "covered_seconds": 30.11999999999989,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 4449.3,
+    "end_error_seconds": -0.06000000000040018,
+    "episode_id": "r047-conan-obrien-needs-a-friend-1438054347",
+    "fragments": 1,
+    "matched_prediction": {
+      "end": 4449.24,
+      "start": 4419.12
+    },
+    "matched_prediction_index": 9,
+    "matched_prediction_precision": 1.0,
+    "missed": false,
+    "overlapping_prediction_indices": [
+      9
+    ],
+    "recall": 0.9980119284294102,
+    "seconds": 30.18000000000029,
+    "start": 4419.12,
+    "start_error_seconds": 0.0
+  },
+  {
+    "ad_id": "1d7c0f4c-3bb7-4778-8de0-db24afc4f718",
+    "break_id": "break-1",
+    "category": "produced",
+    "complete": true,
+    "covered_95_percent": true,
+    "covered_seconds": 30.0,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 30.0,
+    "end_error_seconds": null,
+    "episode_id": "r049-dateline-originals-1721921086",
+    "fragments": 1,
+    "matched_prediction": null,
+    "matched_prediction_index": null,
+    "matched_prediction_precision": null,
+    "missed": false,
+    "overlapping_prediction_indices": [
+      0
+    ],
+    "recall": 1.0,
+    "seconds": 30.0,
+    "start": 0.0,
+    "start_error_seconds": null
+  },
+  {
+    "ad_id": "f42054fa-6c3b-47d0-a075-d22804f2417b",
+    "break_id": "break-2",
+    "category": "produced",
+    "complete": false,
+    "covered_95_percent": true,
+    "covered_seconds": 30.060000000000002,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 60.12,
+    "end_error_seconds": -0.05999999999999517,
+    "episode_id": "r049-dateline-originals-1721921086",
+    "fragments": 1,
+    "matched_prediction": {
+      "end": 60.06,
+      "start": 0.0
+    },
+    "matched_prediction_index": 0,
+    "matched_prediction_precision": 0.5004995004995005,
+    "missed": false,
+    "overlapping_prediction_indices": [
+      0
+    ],
+    "recall": 0.9980079681274902,
+    "seconds": 30.119999999999997,
+    "start": 30.0,
+    "start_error_seconds": -30.0
+  },
+  {
+    "ad_id": "0f381cad-10f1-44c5-a37c-a770d89ab362",
+    "break_id": "break-3",
+    "category": "produced",
+    "complete": true,
+    "covered_95_percent": true,
+    "covered_seconds": 33.60000000000002,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 602.28,
+    "end_error_seconds": 32.04000000000008,
+    "episode_id": "r049-dateline-originals-1721921086",
+    "fragments": 1,
+    "matched_prediction": {
+      "end": 634.32,
+      "start": 568.68
+    },
+    "matched_prediction_index": 1,
+    "matched_prediction_precision": 0.511882998171846,
+    "missed": false,
+    "overlapping_prediction_indices": [
+      1
+    ],
+    "recall": 1.0,
+    "seconds": 33.60000000000002,
+    "start": 568.68,
+    "start_error_seconds": 0.0
+  },
+  {
+    "ad_id": "e4fa22d2-d764-4e7e-8627-de93fb8710a8",
+    "break_id": "break-4",
+    "category": "produced",
+    "complete": false,
+    "covered_95_percent": true,
+    "covered_seconds": 32.04000000000008,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 634.44,
+    "end_error_seconds": null,
+    "episode_id": "r049-dateline-originals-1721921086",
+    "fragments": 1,
+    "matched_prediction": null,
+    "matched_prediction_index": null,
+    "matched_prediction_precision": null,
+    "missed": false,
+    "overlapping_prediction_indices": [
+      1
+    ],
+    "recall": 0.9962686567164177,
+    "seconds": 32.16000000000008,
+    "start": 602.28,
+    "start_error_seconds": null
+  },
+  {
+    "ad_id": "0bf1aea6-1051-495b-ba86-ecd4aecc52f2",
+    "break_id": "break-5",
+    "category": "produced",
+    "complete": false,
+    "covered_95_percent": true,
+    "covered_seconds": 33.41999999999996,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 668.04,
+    "end_error_seconds": -0.17999999999994998,
+    "episode_id": "r049-dateline-originals-1721921086",
+    "fragments": 1,
+    "matched_prediction": {
+      "end": 667.86,
+      "start": 634.44
+    },
+    "matched_prediction_index": 2,
+    "matched_prediction_precision": 1.0,
+    "missed": false,
+    "overlapping_prediction_indices": [
+      2
+    ],
+    "recall": 0.9946428571428586,
+    "seconds": 33.59999999999991,
+    "start": 634.44,
+    "start_error_seconds": 0.0
+  },
+  {
+    "ad_id": "c59ba1fe-b9ea-4507-bc9c-0946f7e5b7bf",
+    "break_id": "break-6",
+    "category": "produced",
+    "complete": true,
+    "covered_95_percent": true,
+    "covered_seconds": 35.340000000000146,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 1362.42,
+    "end_error_seconds": 14.339999999999918,
+    "episode_id": "r049-dateline-originals-1721921086",
+    "fragments": 1,
+    "matched_prediction": {
+      "end": 1376.76,
+      "start": 1327.08
+    },
+    "matched_prediction_index": 3,
+    "matched_prediction_precision": 0.711352657004833,
+    "missed": false,
+    "overlapping_prediction_indices": [
+      3
+    ],
+    "recall": 1.0,
+    "seconds": 35.340000000000146,
+    "start": 1327.08,
+    "start_error_seconds": 0.0
+  },
+  {
+    "ad_id": "78c1ce68-8122-4283-af65-f19014df1006",
+    "break_id": "break-7",
+    "category": "produced",
+    "complete": false,
+    "covered_95_percent": true,
+    "covered_seconds": 14.339999999999918,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 1376.82,
+    "end_error_seconds": null,
+    "episode_id": "r049-dateline-originals-1721921086",
+    "fragments": 1,
+    "matched_prediction": null,
+    "matched_prediction_index": null,
+    "matched_prediction_precision": null,
+    "missed": false,
+    "overlapping_prediction_indices": [
+      3
+    ],
+    "recall": 0.9958333333333371,
+    "seconds": 14.399999999999864,
+    "start": 1362.42,
+    "start_error_seconds": null
+  },
+  {
+    "ad_id": "2995129d-2fe5-44ef-89df-382dd91f2478",
+    "break_id": "break-8",
+    "category": "produced",
+    "complete": false,
+    "covered_95_percent": true,
+    "covered_seconds": 28.080000000000155,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 1404.96,
+    "end_error_seconds": -0.05999999999994543,
+    "episode_id": "r049-dateline-originals-1721921086",
+    "fragments": 1,
+    "matched_prediction": {
+      "end": 1404.9,
+      "start": 1376.82
+    },
+    "matched_prediction_index": 4,
+    "matched_prediction_precision": 1.0,
+    "missed": false,
+    "overlapping_prediction_indices": [
+      4
+    ],
+    "recall": 0.997867803837955,
+    "seconds": 28.1400000000001,
+    "start": 1376.82,
+    "start_error_seconds": 0.0
+  },
+  {
+    "ad_id": "89c5727f-c6c5-4f04-8f0c-5830a557090c",
+    "break_id": "break-9",
+    "category": "produced",
+    "complete": false,
+    "covered_95_percent": true,
+    "covered_seconds": 30.7199999999998,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 2351.22,
+    "end_error_seconds": -0.05999999999994543,
+    "episode_id": "r049-dateline-originals-1721921086",
+    "fragments": 1,
+    "matched_prediction": {
+      "end": 2351.16,
+      "start": 2320.44
+    },
+    "matched_prediction_index": 5,
+    "matched_prediction_precision": 1.0,
+    "missed": false,
+    "overlapping_prediction_indices": [
+      5
+    ],
+    "recall": 0.9980506822612103,
+    "seconds": 30.779999999999745,
+    "start": 2320.44,
+    "start_error_seconds": 0.0
+  },
+  {
+    "ad_id": "aa6accb1-00f8-4db5-8b82-c5e9149301b7",
+    "break_id": "break-1",
+    "category": "self_promo",
+    "complete": false,
+    "covered_95_percent": false,
+    "covered_seconds": 0.0,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 1203.96,
+    "end_error_seconds": null,
+    "episode_id": "r054-love-trapped-1878220033",
+    "fragments": 0,
+    "matched_prediction": null,
+    "matched_prediction_index": null,
+    "matched_prediction_precision": null,
+    "missed": true,
+    "overlapping_prediction_indices": [],
+    "recall": 0.0,
+    "seconds": 18.660000000000082,
+    "start": 1185.3,
+    "start_error_seconds": null
+  },
+  {
+    "ad_id": "ed41ed46-6e20-4bfe-bec4-82619c63f259",
+    "break_id": "break-2",
+    "category": "produced",
+    "complete": false,
+    "covered_95_percent": true,
+    "covered_seconds": 32.57999999999993,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 1236.6,
+    "end_error_seconds": -0.05999999999994543,
+    "episode_id": "r054-love-trapped-1878220033",
+    "fragments": 1,
+    "matched_prediction": {
+      "end": 1236.54,
+      "start": 1203.96
+    },
+    "matched_prediction_index": 0,
+    "matched_prediction_precision": 1.0,
+    "missed": false,
+    "overlapping_prediction_indices": [
+      0
+    ],
+    "recall": 0.998161764705884,
+    "seconds": 32.63999999999987,
+    "start": 1203.96,
+    "start_error_seconds": 0.0
+  },
+  {
+    "ad_id": "0075f61f-95a3-4bf6-baf1-7ef27eff0992",
+    "break_id": "break-3",
+    "category": "produced",
+    "complete": false,
+    "covered_95_percent": true,
+    "covered_seconds": 28.980000000000018,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 1265.64,
+    "end_error_seconds": -0.060000000000172804,
+    "episode_id": "r054-love-trapped-1878220033",
+    "fragments": 1,
+    "matched_prediction": {
+      "end": 1265.58,
+      "start": 1236.6
+    },
+    "matched_prediction_index": 1,
+    "matched_prediction_precision": 1.0,
+    "missed": false,
+    "overlapping_prediction_indices": [
+      1
+    ],
+    "recall": 0.9979338842975147,
+    "seconds": 29.04000000000019,
+    "start": 1236.6,
+    "start_error_seconds": 0.0
+  },
+  {
+    "ad_id": "18bc3d8e-3194-4202-96d7-1c0c25d20a16",
+    "break_id": "break-4",
+    "category": "produced",
+    "complete": false,
+    "covered_95_percent": true,
+    "covered_seconds": 30.0,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 1295.76,
+    "end_error_seconds": -0.11999999999989086,
+    "episode_id": "r054-love-trapped-1878220033",
+    "fragments": 1,
+    "matched_prediction": {
+      "end": 1295.64,
+      "start": 1265.64
+    },
+    "matched_prediction_index": 2,
+    "matched_prediction_precision": 1.0,
+    "missed": false,
+    "overlapping_prediction_indices": [
+      2
+    ],
+    "recall": 0.9960159362549836,
+    "seconds": 30.11999999999989,
+    "start": 1265.64,
+    "start_error_seconds": 0.0
+  },
+  {
+    "ad_id": "8fc3e99e-b3df-4baf-a4e7-b4f2498b2a78",
+    "break_id": "break-5",
+    "category": "produced",
+    "complete": false,
+    "covered_95_percent": true,
+    "covered_seconds": 30.24000000000001,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 1326.06,
+    "end_error_seconds": -0.05999999999994543,
+    "episode_id": "r054-love-trapped-1878220033",
+    "fragments": 1,
+    "matched_prediction": {
+      "end": 1326,
+      "start": 1295.76
+    },
+    "matched_prediction_index": 3,
+    "matched_prediction_precision": 1.0,
+    "missed": false,
+    "overlapping_prediction_indices": [
+      3
+    ],
+    "recall": 0.9980198019801998,
+    "seconds": 30.299999999999955,
+    "start": 1295.76,
+    "start_error_seconds": 0.0
+  },
+  {
+    "ad_id": "90cab6e2-3f52-47cc-a6ca-0eecf02f3dad",
+    "break_id": "break-6",
+    "category": "network_promo",
+    "complete": false,
+    "covered_95_percent": false,
+    "covered_seconds": 0.0,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 1330.08,
+    "end_error_seconds": null,
+    "episode_id": "r054-love-trapped-1878220033",
+    "fragments": 0,
+    "matched_prediction": null,
+    "matched_prediction_index": null,
+    "matched_prediction_precision": null,
+    "missed": true,
+    "overlapping_prediction_indices": [],
+    "recall": 0.0,
+    "seconds": 4.019999999999982,
+    "start": 1326.06,
+    "start_error_seconds": null
+  },
+  {
+    "ad_id": "fa8e704b-8f4c-4e5c-a3ca-b0527560f0f7",
+    "break_id": "break-1",
+    "category": "produced",
+    "complete": false,
+    "covered_95_percent": true,
+    "covered_seconds": 61.01999999999998,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 1341.9,
+    "end_error_seconds": -0.060000000000172804,
+    "episode_id": "r057-notes-from-the-edge-1896943121",
+    "fragments": 1,
+    "matched_prediction": {
+      "end": 1341.84,
+      "start": 1280.82
+    },
+    "matched_prediction_index": 0,
+    "matched_prediction_precision": 1.0,
+    "missed": false,
+    "overlapping_prediction_indices": [
+      0
+    ],
+    "recall": 0.9990176817288773,
+    "seconds": 61.080000000000155,
+    "start": 1280.82,
+    "start_error_seconds": 0.0
+  },
+  {
+    "ad_id": "8cea6311-e5c1-4497-a43e-96c4c9215c71",
+    "break_id": "break-1",
+    "category": "produced",
+    "complete": false,
+    "covered_95_percent": true,
+    "covered_seconds": 24.84,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 24.9,
+    "end_error_seconds": -0.05999999999999872,
+    "episode_id": "r068-npr-news-now-121493675",
+    "fragments": 1,
+    "matched_prediction": {
+      "end": 24.84,
+      "start": 0.0
+    },
+    "matched_prediction_index": 0,
+    "matched_prediction_precision": 1.0,
+    "missed": false,
+    "overlapping_prediction_indices": [
+      0
+    ],
+    "recall": 0.9975903614457832,
+    "seconds": 24.9,
+    "start": 0.0,
+    "start_error_seconds": 0.0
+  },
+  {
+    "ad_id": "6d932dd3-d71e-4991-9946-80574106f4a7",
+    "break_id": "break-2",
+    "category": "self_promo",
+    "complete": false,
+    "covered_95_percent": false,
+    "covered_seconds": 0.0,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 323.16,
+    "end_error_seconds": null,
+    "episode_id": "r068-npr-news-now-121493675",
+    "fragments": 0,
+    "matched_prediction": null,
+    "matched_prediction_index": null,
+    "matched_prediction_precision": null,
+    "missed": true,
+    "overlapping_prediction_indices": [],
+    "recall": 0.0,
+    "seconds": 19.260000000000048,
+    "start": 303.9,
+    "start_error_seconds": null
+  },
+  {
+    "ad_id": "15054ae9-ddf0-4a62-917b-272940071ec3",
+    "break_id": "break-1",
+    "category": "produced",
+    "complete": false,
+    "covered_95_percent": true,
+    "covered_seconds": 18.0,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 18.06,
+    "end_error_seconds": -0.05999999999999872,
+    "episode_id": "r069-wait-wait-don-t-tell-me-121493804",
+    "fragments": 1,
+    "matched_prediction": {
+      "end": 18,
+      "start": 0.0
+    },
+    "matched_prediction_index": 0,
+    "matched_prediction_precision": 1.0,
+    "missed": false,
+    "overlapping_prediction_indices": [
+      0
+    ],
+    "recall": 0.9966777408637875,
+    "seconds": 18.06,
+    "start": 0.0,
+    "start_error_seconds": 0.0
+  },
+  {
+    "ad_id": "0ada9843-5c28-42a1-ad03-d2a4a761e0b0",
+    "break_id": "break-2",
+    "category": "produced",
+    "complete": false,
+    "covered_95_percent": true,
+    "covered_seconds": 29.879999999999995,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 761.4,
+    "end_error_seconds": -0.05999999999994543,
+    "episode_id": "r069-wait-wait-don-t-tell-me-121493804",
+    "fragments": 1,
+    "matched_prediction": {
+      "end": 761.34,
+      "start": 731.46
+    },
+    "matched_prediction_index": 1,
+    "matched_prediction_precision": 1.0,
+    "missed": false,
+    "overlapping_prediction_indices": [
+      1
+    ],
+    "recall": 0.9979959919839697,
+    "seconds": 29.93999999999994,
+    "start": 731.46,
+    "start_error_seconds": 0.0
+  },
+  {
+    "ad_id": "cb81e1b6-2d03-4527-9de7-3a6f283aa6ab",
+    "break_id": "break-3",
+    "category": "produced",
+    "complete": false,
+    "covered_95_percent": true,
+    "covered_seconds": 41.22000000000003,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 802.68,
+    "end_error_seconds": -0.05999999999994543,
+    "episode_id": "r069-wait-wait-don-t-tell-me-121493804",
+    "fragments": 1,
+    "matched_prediction": {
+      "end": 802.62,
+      "start": 761.4
+    },
+    "matched_prediction_index": 2,
+    "matched_prediction_precision": 1.0,
+    "missed": false,
+    "overlapping_prediction_indices": [
+      2
+    ],
+    "recall": 0.9985465116279083,
+    "seconds": 41.27999999999997,
+    "start": 761.4,
+    "start_error_seconds": 0.0
+  },
+  {
+    "ad_id": "8de0fd60-5565-4e1b-ab42-c8ed4b1c9ef4",
+    "break_id": "break-4",
+    "category": "produced",
+    "complete": false,
+    "covered_95_percent": true,
+    "covered_seconds": 15.360000000000014,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 818.1,
+    "end_error_seconds": -0.06000000000005912,
+    "episode_id": "r069-wait-wait-don-t-tell-me-121493804",
+    "fragments": 1,
+    "matched_prediction": {
+      "end": 818.04,
+      "start": 802.68
+    },
+    "matched_prediction_index": 3,
+    "matched_prediction_precision": 1.0,
+    "missed": false,
+    "overlapping_prediction_indices": [
+      3
+    ],
+    "recall": 0.9961089494163387,
+    "seconds": 15.420000000000073,
+    "start": 802.68,
+    "start_error_seconds": 0.0
+  },
+  {
+    "ad_id": "bd7f8f4b-9b2a-4520-98a1-fe44bcec9c96",
+    "break_id": "break-5",
+    "category": "produced",
+    "complete": false,
+    "covered_95_percent": true,
+    "covered_seconds": 27.539999999999964,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 1915.02,
+    "end_error_seconds": -0.05999999999994543,
+    "episode_id": "r069-wait-wait-don-t-tell-me-121493804",
+    "fragments": 1,
+    "matched_prediction": {
+      "end": 1914.96,
+      "start": 1887.42
+    },
+    "matched_prediction_index": 4,
+    "matched_prediction_precision": 1.0,
+    "missed": false,
+    "overlapping_prediction_indices": [
+      4
+    ],
+    "recall": 0.9978260869565238,
+    "seconds": 27.59999999999991,
+    "start": 1887.42,
+    "start_error_seconds": 0.0
+  },
+  {
+    "ad_id": "76a3ee1b-9a39-4cd4-a4c5-0dbe863d2b57",
+    "break_id": "break-6",
+    "category": "produced",
+    "complete": false,
+    "covered_95_percent": true,
+    "covered_seconds": 41.039999999999964,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 1956.12,
+    "end_error_seconds": -0.05999999999994543,
+    "episode_id": "r069-wait-wait-don-t-tell-me-121493804",
+    "fragments": 1,
+    "matched_prediction": {
+      "end": 1956.06,
+      "start": 1915.02
+    },
+    "matched_prediction_index": 5,
+    "matched_prediction_precision": 1.0,
+    "missed": false,
+    "overlapping_prediction_indices": [
+      5
+    ],
+    "recall": 0.9985401459854027,
+    "seconds": 41.09999999999991,
+    "start": 1915.02,
+    "start_error_seconds": 0.0
+  },
+  {
+    "ad_id": "47703234-a3d7-4d8c-9c8a-f45f99784ae7",
+    "break_id": "break-7",
+    "category": "produced",
+    "complete": false,
+    "covered_95_percent": true,
+    "covered_seconds": 31.26000000000022,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 2411.04,
+    "end_error_seconds": -0.05999999999994543,
+    "episode_id": "r069-wait-wait-don-t-tell-me-121493804",
+    "fragments": 1,
+    "matched_prediction": {
+      "end": 2410.98,
+      "start": 2379.72
+    },
+    "matched_prediction_index": 6,
+    "matched_prediction_precision": 1.0,
+    "missed": false,
+    "overlapping_prediction_indices": [
+      6
+    ],
+    "recall": 0.9980842911877412,
+    "seconds": 31.320000000000164,
+    "start": 2379.72,
+    "start_error_seconds": 0.0
+  },
+  {
+    "ad_id": "2075e0e3-26f3-4780-a048-1433d9dcf1a9",
+    "break_id": "break-8",
+    "category": "produced",
+    "complete": false,
+    "covered_95_percent": true,
+    "covered_seconds": 41.039999999999964,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 2452.14,
+    "end_error_seconds": -0.05999999999994543,
+    "episode_id": "r069-wait-wait-don-t-tell-me-121493804",
+    "fragments": 1,
+    "matched_prediction": {
+      "end": 2452.08,
+      "start": 2411.04
+    },
+    "matched_prediction_index": 7,
+    "matched_prediction_precision": 1.0,
+    "missed": false,
+    "overlapping_prediction_indices": [
+      7
+    ],
+    "recall": 0.9985401459854027,
+    "seconds": 41.09999999999991,
+    "start": 2411.04,
+    "start_error_seconds": 0.0
+  },
+  {
+    "ad_id": "40859937-d444-4867-b671-d8d9a72cd209",
+    "break_id": "break-9",
+    "category": "produced",
+    "complete": false,
+    "covered_95_percent": true,
+    "covered_seconds": 62.820000000000164,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 3152.82,
+    "end_error_seconds": -0.05999999999994543,
+    "episode_id": "r069-wait-wait-don-t-tell-me-121493804",
+    "fragments": 1,
+    "matched_prediction": {
+      "end": 3152.76,
+      "start": 3089.94
+    },
+    "matched_prediction_index": 8,
+    "matched_prediction_precision": 1.0,
+    "missed": false,
+    "overlapping_prediction_indices": [
+      8
+    ],
+    "recall": 0.9990458015267184,
+    "seconds": 62.88000000000011,
+    "start": 3089.94,
+    "start_error_seconds": 0.0
+  },
+  {
+    "ad_id": "4fa72f17-b3bc-4885-a4ea-54d0ae5ae1cc",
+    "break_id": "break-1",
+    "category": "self_promo",
+    "complete": false,
+    "covered_95_percent": false,
+    "covered_seconds": 0.0,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 1348.32,
+    "end_error_seconds": null,
+    "episode_id": "r072-3-takeaways-1526080983",
+    "fragments": 0,
+    "matched_prediction": null,
+    "matched_prediction_index": null,
+    "matched_prediction_precision": null,
+    "missed": true,
+    "overlapping_prediction_indices": [],
+    "recall": 0.0,
+    "seconds": 26.87999999999988,
+    "start": 1321.44,
+    "start_error_seconds": null
+  },
+  {
+    "ad_id": "e9710720-9103-4bd5-8c2c-a946cd15d80a",
+    "break_id": "break-1",
+    "category": "self_promo",
+    "complete": false,
+    "covered_95_percent": true,
+    "covered_seconds": 50.69999999999982,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 3292.74,
+    "end_error_seconds": -0.05999999999994543,
+    "episode_id": "r076-live-free-with-josh-howerton-1669321198",
+    "fragments": 1,
+    "matched_prediction": {
+      "end": 3292.68,
+      "start": 3241.98
+    },
+    "matched_prediction_index": 0,
+    "matched_prediction_precision": 1.0,
+    "missed": false,
+    "overlapping_prediction_indices": [
+      0
+    ],
+    "recall": 0.9988179669030743,
+    "seconds": 50.75999999999976,
+    "start": 3241.98,
+    "start_error_seconds": 0.0
+  },
+  {
+    "ad_id": "cac455d4-b4db-4fab-8df8-252505bbeaab",
+    "break_id": "break-1",
+    "category": "host_read",
+    "complete": false,
+    "covered_95_percent": true,
+    "covered_seconds": 24.66,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 24.72,
+    "end_error_seconds": -0.05999999999999872,
+    "episode_id": "r077-rotten-mango-1517954480",
+    "fragments": 1,
+    "matched_prediction": {
+      "end": 24.66,
+      "start": 0.0
+    },
+    "matched_prediction_index": 0,
+    "matched_prediction_precision": 1.0,
+    "missed": false,
+    "overlapping_prediction_indices": [
+      0
+    ],
+    "recall": 0.9975728155339806,
+    "seconds": 24.72,
+    "start": 0.0,
+    "start_error_seconds": 0.0
+  },
+  {
+    "ad_id": "76c15a71-552e-433c-89a9-fa80867c5c71",
+    "break_id": "break-2",
+    "category": "host_read",
+    "complete": false,
+    "covered_95_percent": true,
+    "covered_seconds": 38.160000000000004,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 62.94,
+    "end_error_seconds": -0.05999999999999517,
+    "episode_id": "r077-rotten-mango-1517954480",
+    "fragments": 1,
+    "matched_prediction": {
+      "end": 62.88,
+      "start": 24.72
+    },
+    "matched_prediction_index": 1,
+    "matched_prediction_precision": 1.0,
+    "missed": false,
+    "overlapping_prediction_indices": [
+      1
+    ],
+    "recall": 0.9984301412872842,
+    "seconds": 38.22,
+    "start": 24.72,
+    "start_error_seconds": 0.0
+  },
+  {
+    "ad_id": "2e3c73ae-bc6a-4e0a-a90b-04efcacc372b",
+    "break_id": "break-3",
+    "category": "host_read",
+    "complete": false,
+    "covered_95_percent": true,
+    "covered_seconds": 20.10000000000001,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 83.1,
+    "end_error_seconds": -0.05999999999998806,
+    "episode_id": "r077-rotten-mango-1517954480",
+    "fragments": 1,
+    "matched_prediction": {
+      "end": 83.04,
+      "start": 62.94
+    },
+    "matched_prediction_index": 2,
+    "matched_prediction_precision": 1.0,
+    "missed": false,
+    "overlapping_prediction_indices": [
+      2
+    ],
+    "recall": 0.9970238095238101,
+    "seconds": 20.159999999999997,
+    "start": 62.94,
+    "start_error_seconds": 0.0
+  },
+  {
+    "ad_id": "5894e2fa-007b-4dac-8dca-5cc5e07a79af",
+    "break_id": "break-4",
+    "category": "host_read",
+    "complete": false,
+    "covered_95_percent": false,
+    "covered_seconds": 34.43999999999983,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 1295.64,
+    "end_error_seconds": -0.060000000000172804,
+    "episode_id": "r077-rotten-mango-1517954480",
+    "fragments": 1,
+    "matched_prediction": {
+      "end": 1295.58,
+      "start": 1261.14
+    },
+    "matched_prediction_index": 3,
+    "matched_prediction_precision": 1.0,
+    "missed": false,
+    "overlapping_prediction_indices": [
+      3
+    ],
+    "recall": 0.9154704944178553,
+    "seconds": 37.62000000000012,
+    "start": 1258.02,
+    "start_error_seconds": 3.1200000000001182
+  },
+  {
+    "ad_id": "756eb7f9-8f53-450c-be93-e0112b551a41",
+    "break_id": "break-5",
+    "category": "host_read",
+    "complete": false,
+    "covered_95_percent": true,
+    "covered_seconds": 28.5,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 1324.2,
+    "end_error_seconds": -0.05999999999994543,
+    "episode_id": "r077-rotten-mango-1517954480",
+    "fragments": 1,
+    "matched_prediction": {
+      "end": 1324.14,
+      "start": 1295.64
+    },
+    "matched_prediction_index": 4,
+    "matched_prediction_precision": 1.0,
+    "missed": false,
+    "overlapping_prediction_indices": [
+      4
+    ],
+    "recall": 0.9978991596638674,
+    "seconds": 28.559999999999945,
+    "start": 1295.64,
+    "start_error_seconds": 0.0
+  },
+  {
+    "ad_id": "db3971a2-3d3d-444e-bf85-94b1da4ed080",
+    "break_id": "break-6",
+    "category": "host_read",
+    "complete": false,
+    "covered_95_percent": true,
+    "covered_seconds": 19.319999999999936,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 1343.58,
+    "end_error_seconds": -0.05999999999994543,
+    "episode_id": "r077-rotten-mango-1517954480",
+    "fragments": 1,
+    "matched_prediction": {
+      "end": 1343.52,
+      "start": 1324.2
+    },
+    "matched_prediction_index": 5,
+    "matched_prediction_precision": 1.0,
+    "missed": false,
+    "overlapping_prediction_indices": [
+      5
+    ],
+    "recall": 0.9969040247678047,
+    "seconds": 19.37999999999988,
+    "start": 1324.2,
+    "start_error_seconds": 0.0
+  },
+  {
+    "ad_id": "90c43971-2d46-4a8e-9453-2a78a6fc4f44",
+    "break_id": "break-7",
+    "category": "host_read",
+    "complete": false,
+    "covered_95_percent": true,
+    "covered_seconds": 64.32000000000016,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 2110.44,
+    "end_error_seconds": -0.05999999999994543,
+    "episode_id": "r077-rotten-mango-1517954480",
+    "fragments": 1,
+    "matched_prediction": {
+      "end": 2110.38,
+      "start": 2046.06
+    },
+    "matched_prediction_index": 7,
+    "matched_prediction_precision": 1.0,
+    "missed": false,
+    "overlapping_prediction_indices": [
+      7
+    ],
+    "recall": 0.999068033550793,
+    "seconds": 64.38000000000011,
+    "start": 2046.06,
+    "start_error_seconds": 0.0
+  },
+  {
+    "ad_id": "0306192f-5ba4-49fe-95fc-0e52813c2b12",
+    "break_id": "break-8",
+    "category": "host_read",
+    "complete": false,
+    "covered_95_percent": true,
+    "covered_seconds": 19.259999999999764,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 2129.76,
+    "end_error_seconds": -0.06000000000040018,
+    "episode_id": "r077-rotten-mango-1517954480",
+    "fragments": 1,
+    "matched_prediction": {
+      "end": 2129.7,
+      "start": 2110.44
+    },
+    "matched_prediction_index": 8,
+    "matched_prediction_precision": 1.0,
+    "missed": false,
+    "overlapping_prediction_indices": [
+      8
+    ],
+    "recall": 0.9968944099378675,
+    "seconds": 19.320000000000164,
+    "start": 2110.44,
+    "start_error_seconds": 0.0
+  },
+  {
+    "ad_id": "c8664fc6-6110-4bcf-8d81-aa279e13fbd1",
+    "break_id": "break-9",
+    "category": "produced",
+    "complete": true,
+    "covered_95_percent": true,
+    "covered_seconds": 28.4399999999996,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 2158.2,
+    "end_error_seconds": null,
+    "episode_id": "r077-rotten-mango-1517954480",
+    "fragments": 1,
+    "matched_prediction": null,
+    "matched_prediction_index": null,
+    "matched_prediction_precision": null,
+    "missed": false,
+    "overlapping_prediction_indices": [
+      9
+    ],
+    "recall": 1.0,
+    "seconds": 28.4399999999996,
+    "start": 2129.76,
+    "start_error_seconds": null
+  },
+  {
+    "ad_id": "12ba3a67-4b53-4389-8d73-e5797d6b7097",
+    "break_id": "break-10",
+    "category": "produced",
+    "complete": false,
+    "covered_95_percent": true,
+    "covered_seconds": 30.840000000000146,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 2190.12,
+    "end_error_seconds": -1.0799999999999272,
+    "episode_id": "r077-rotten-mango-1517954480",
+    "fragments": 1,
+    "matched_prediction": {
+      "end": 2189.04,
+      "start": 2129.76
+    },
+    "matched_prediction_index": 9,
+    "matched_prediction_precision": 0.5202429149797618,
+    "missed": false,
+    "overlapping_prediction_indices": [
+      9
+    ],
+    "recall": 0.9661654135338369,
+    "seconds": 31.920000000000073,
+    "start": 2158.2,
+    "start_error_seconds": -28.4399999999996
+  },
+  {
+    "ad_id": "2c91f3c9-48f0-40a3-a583-ca4c7ccc9fbd",
+    "break_id": "break-12",
+    "category": "produced",
+    "complete": false,
+    "covered_95_percent": true,
+    "covered_seconds": 30.539999999999964,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 2946.0,
+    "end_error_seconds": -0.05999999999994543,
+    "episode_id": "r077-rotten-mango-1517954480",
+    "fragments": 1,
+    "matched_prediction": {
+      "end": 2945.94,
+      "start": 2915.4
+    },
+    "matched_prediction_index": 10,
+    "matched_prediction_precision": 1.0,
+    "missed": false,
+    "overlapping_prediction_indices": [
+      10
+    ],
+    "recall": 0.9980392156862763,
+    "seconds": 30.59999999999991,
+    "start": 2915.4,
+    "start_error_seconds": 0.0
+  },
+  {
+    "ad_id": "38a2d318-4b71-4344-a8a8-5eaef3e45eb9",
+    "break_id": "break-11",
+    "category": "produced",
+    "complete": false,
+    "covered_95_percent": true,
+    "covered_seconds": 30.059999999999945,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 2976.18,
+    "end_error_seconds": -0.11999999999989086,
+    "episode_id": "r077-rotten-mango-1517954480",
+    "fragments": 1,
+    "matched_prediction": {
+      "end": 2976.06,
+      "start": 2946
+    },
+    "matched_prediction_index": 11,
+    "matched_prediction_precision": 1.0,
+    "missed": false,
+    "overlapping_prediction_indices": [
+      11
+    ],
+    "recall": 0.9960238568588505,
+    "seconds": 30.179999999999836,
+    "start": 2946.0,
+    "start_error_seconds": 0.0
+  },
+  {
+    "ad_id": "b68fddad-79b1-429c-952f-dca04c58d186",
+    "break_id": "break-1",
+    "category": "produced",
+    "complete": false,
+    "covered_95_percent": true,
+    "covered_seconds": 14.64,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 14.76,
+    "end_error_seconds": -0.11999999999999922,
+    "episode_id": "r097-fresh-air-214089682",
+    "fragments": 1,
+    "matched_prediction": {
+      "end": 14.64,
+      "start": 0.0
+    },
+    "matched_prediction_index": 0,
+    "matched_prediction_precision": 1.0,
+    "missed": false,
+    "overlapping_prediction_indices": [
+      0
+    ],
+    "recall": 0.9918699186991871,
+    "seconds": 14.76,
+    "start": 0.0,
+    "start_error_seconds": 0.0
+  },
+  {
+    "ad_id": "d0ff4684-5bb7-47d6-b55b-bc443d1688c7",
+    "break_id": "break-2",
+    "category": "produced",
+    "complete": false,
+    "covered_95_percent": true,
+    "covered_seconds": 26.519999999999996,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 93.06,
+    "end_error_seconds": -0.060000000000002274,
+    "episode_id": "r097-fresh-air-214089682",
+    "fragments": 1,
+    "matched_prediction": {
+      "end": 93,
+      "start": 66.48
+    },
+    "matched_prediction_index": 1,
+    "matched_prediction_precision": 1.0,
+    "missed": false,
+    "overlapping_prediction_indices": [
+      1
+    ],
+    "recall": 0.9977426636568848,
+    "seconds": 26.58,
+    "start": 66.48,
+    "start_error_seconds": 0.0
+  },
+  {
+    "ad_id": "0a930ebf-251f-495f-99f6-d4368f7bfc8e",
+    "break_id": "break-3",
+    "category": "produced",
+    "complete": false,
+    "covered_95_percent": true,
+    "covered_seconds": 29.159999999999997,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 122.28,
+    "end_error_seconds": -0.060000000000002274,
+    "episode_id": "r097-fresh-air-214089682",
+    "fragments": 1,
+    "matched_prediction": {
+      "end": 122.22,
+      "start": 93.06
+    },
+    "matched_prediction_index": 2,
+    "matched_prediction_precision": 1.0,
+    "missed": false,
+    "overlapping_prediction_indices": [
+      2
+    ],
+    "recall": 0.9979466119096508,
+    "seconds": 29.22,
+    "start": 93.06,
+    "start_error_seconds": 0.0
+  },
+  {
+    "ad_id": "d11d71d8-f561-406b-9e1a-f1c5e9883330",
+    "break_id": "break-4",
+    "category": "produced",
+    "complete": false,
+    "covered_95_percent": true,
+    "covered_seconds": 33.84,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 156.24,
+    "end_error_seconds": -0.12000000000000455,
+    "episode_id": "r097-fresh-air-214089682",
+    "fragments": 1,
+    "matched_prediction": {
+      "end": 156.12,
+      "start": 122.28
+    },
+    "matched_prediction_index": 3,
+    "matched_prediction_precision": 1.0,
+    "missed": false,
+    "overlapping_prediction_indices": [
+      3
+    ],
+    "recall": 0.9964664310954062,
+    "seconds": 33.96000000000001,
+    "start": 122.28,
+    "start_error_seconds": 0.0
+  },
+  {
+    "ad_id": "758b0bc0-9772-4a78-854d-5c59afb396bb",
+    "break_id": "break-5",
+    "category": "produced",
+    "complete": false,
+    "covered_95_percent": true,
+    "covered_seconds": 34.5,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 887.94,
+    "end_error_seconds": -0.06000000000005912,
+    "episode_id": "r097-fresh-air-214089682",
+    "fragments": 1,
+    "matched_prediction": {
+      "end": 887.88,
+      "start": 853.38
+    },
+    "matched_prediction_index": 4,
+    "matched_prediction_precision": 1.0,
+    "missed": false,
+    "overlapping_prediction_indices": [
+      4
+    ],
+    "recall": 0.9982638888888872,
+    "seconds": 34.56000000000006,
+    "start": 853.38,
+    "start_error_seconds": 0.0
+  },
+  {
+    "ad_id": "37aaff1f-042c-4c03-857d-8363dfa1c2f6",
+    "break_id": "break-6",
+    "category": "produced",
+    "complete": false,
+    "covered_95_percent": true,
+    "covered_seconds": 30.11999999999989,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 918.12,
+    "end_error_seconds": -0.06000000000005912,
+    "episode_id": "r097-fresh-air-214089682",
+    "fragments": 1,
+    "matched_prediction": {
+      "end": 918.06,
+      "start": 887.94
+    },
+    "matched_prediction_index": 5,
+    "matched_prediction_precision": 1.0,
+    "missed": false,
+    "overlapping_prediction_indices": [
+      5
+    ],
+    "recall": 0.9980119284294215,
+    "seconds": 30.17999999999995,
+    "start": 887.94,
+    "start_error_seconds": 0.0
+  },
+  {
+    "ad_id": "d2196891-8ef8-4dc0-bcd0-3d438004ab77",
+    "break_id": "break-7",
+    "category": "produced",
+    "complete": false,
+    "covered_95_percent": true,
+    "covered_seconds": 27.180000000000064,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 2035.08,
+    "end_error_seconds": -0.05999999999994543,
+    "episode_id": "r097-fresh-air-214089682",
+    "fragments": 1,
+    "matched_prediction": {
+      "end": 2035.02,
+      "start": 2007.84
+    },
+    "matched_prediction_index": 6,
+    "matched_prediction_precision": 1.0,
+    "missed": false,
+    "overlapping_prediction_indices": [
+      6
+    ],
+    "recall": 0.9977973568281958,
+    "seconds": 27.24000000000001,
+    "start": 2007.84,
+    "start_error_seconds": 0.0
+  },
+  {
+    "ad_id": "19b8677c-9bba-4c55-9c2c-1a10a884f7da",
+    "break_id": "break-8",
+    "category": "produced",
+    "complete": false,
+    "covered_95_percent": true,
+    "covered_seconds": 30.479937500000233,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 2065.62,
+    "end_error_seconds": -0.06006249999973079,
+    "episode_id": "r097-fresh-air-214089682",
+    "fragments": 1,
+    "matched_prediction": {
+      "end": 2065.5599375,
+      "start": 2035.08
+    },
+    "matched_prediction_index": 7,
+    "matched_prediction_precision": 1.0,
+    "missed": false,
+    "overlapping_prediction_indices": [
+      7
+    ],
+    "recall": 0.998033316961371,
+    "seconds": 30.539999999999964,
+    "start": 2035.08,
+    "start_error_seconds": 0.0
+  },
+  {
+    "ad_id": "64da2c1f-213c-4247-971d-66b602bf4557",
+    "break_id": "break-9",
+    "category": "produced",
+    "complete": false,
+    "covered_95_percent": true,
+    "covered_seconds": 15.239937499999996,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 2080.92,
+    "end_error_seconds": -0.06006250000018554,
+    "episode_id": "r097-fresh-air-214089682",
+    "fragments": 1,
+    "matched_prediction": {
+      "end": 2080.8599375,
+      "start": 2065.62
+    },
+    "matched_prediction_index": 8,
+    "matched_prediction_precision": 1.0,
+    "missed": false,
+    "overlapping_prediction_indices": [
+      8
+    ],
+    "recall": 0.9960743464052166,
+    "seconds": 15.300000000000182,
+    "start": 2065.62,
+    "start_error_seconds": 0.0
+  },
+  {
+    "ad_id": "850fbdd7-1942-48f8-9192-2ef0ba9c4dc7",
+    "break_id": "break-10",
+    "category": "produced",
+    "complete": false,
+    "covered_95_percent": true,
+    "covered_seconds": 26.460000000000036,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 3202.32,
+    "end_error_seconds": -0.12000000000034561,
+    "episode_id": "r097-fresh-air-214089682",
+    "fragments": 1,
+    "matched_prediction": {
+      "end": 3202.2,
+      "start": 3175.74
+    },
+    "matched_prediction_index": 9,
+    "matched_prediction_precision": 1.0,
+    "missed": false,
+    "overlapping_prediction_indices": [
+      9
+    ],
+    "recall": 0.9954853273137568,
+    "seconds": 26.580000000000382,
+    "start": 3175.74,
+    "start_error_seconds": 0.0
+  },
+  {
+    "ad_id": "5dfe04f5-e99d-407c-9f32-37e8a05265dd",
+    "break_id": "break-11",
+    "category": "produced",
+    "complete": false,
+    "covered_95_percent": true,
+    "covered_seconds": 28.859999999999673,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 3231.24,
+    "end_error_seconds": -0.05999999999994543,
+    "episode_id": "r097-fresh-air-214089682",
+    "fragments": 1,
+    "matched_prediction": {
+      "end": 3231.18,
+      "start": 3202.32
+    },
+    "matched_prediction_index": 10,
+    "matched_prediction_precision": 1.0,
+    "missed": false,
+    "overlapping_prediction_indices": [
+      10
+    ],
+    "recall": 0.9979253112033214,
+    "seconds": 28.919999999999618,
+    "start": 3202.32,
+    "start_error_seconds": 0.0
+  },
+  {
+    "ad_id": "80a1d1a4-0445-4c33-a9ad-c8993c723c01",
+    "break_id": "break-1",
+    "category": "host_read",
+    "complete": false,
+    "covered_95_percent": true,
+    "covered_seconds": 55.01999999999998,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 1239.84,
+    "end_error_seconds": -0.05999999999994543,
+    "episode_id": "r100-modern-wisdom-1347973549",
+    "fragments": 1,
+    "matched_prediction": {
+      "end": 1239.78,
+      "start": 1184.76
+    },
+    "matched_prediction_index": 0,
+    "matched_prediction_precision": 1.0,
+    "missed": false,
+    "overlapping_prediction_indices": [
+      0
+    ],
+    "recall": 0.9989106753812647,
+    "seconds": 55.07999999999993,
+    "start": 1184.76,
+    "start_error_seconds": 0.0
+  },
+  {
+    "ad_id": "4dd31b35-ce96-4ce4-a7cc-cd46dde0795d",
+    "break_id": "break-2",
+    "category": "host_read",
+    "complete": false,
+    "covered_95_percent": true,
+    "covered_seconds": 66.0,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 2151.54,
+    "end_error_seconds": -0.11999999999989086,
+    "episode_id": "r100-modern-wisdom-1347973549",
+    "fragments": 1,
+    "matched_prediction": {
+      "end": 2151.42,
+      "start": 2085.42
+    },
+    "matched_prediction_index": 1,
+    "matched_prediction_precision": 1.0,
+    "missed": false,
+    "overlapping_prediction_indices": [
+      1
+    ],
+    "recall": 0.9981851179673338,
+    "seconds": 66.11999999999989,
+    "start": 2085.42,
+    "start_error_seconds": 0.0
+  },
+  {
+    "ad_id": "309140ed-ff9d-4113-a6cc-dc1b8220f255",
+    "break_id": "break-3",
+    "category": "host_read",
+    "complete": false,
+    "covered_95_percent": true,
+    "covered_seconds": 58.98000000000002,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 3282.54,
+    "end_error_seconds": -0.05999999999994543,
+    "episode_id": "r100-modern-wisdom-1347973549",
+    "fragments": 1,
+    "matched_prediction": {
+      "end": 3282.48,
+      "start": 3223.5
+    },
+    "matched_prediction_index": 2,
+    "matched_prediction_precision": 1.0,
+    "missed": false,
+    "overlapping_prediction_indices": [
+      2
+    ],
+    "recall": 0.9989837398373993,
+    "seconds": 59.039999999999964,
+    "start": 3223.5,
+    "start_error_seconds": 0.0
+  },
+  {
+    "ad_id": "c8dbe398-445a-4216-8aaf-140a19a37004",
+    "break_id": "break-4",
+    "category": "host_read",
+    "complete": false,
+    "covered_95_percent": true,
+    "covered_seconds": 57.900000000000546,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 4168.62,
+    "end_error_seconds": -0.05999999999949068,
+    "episode_id": "r100-modern-wisdom-1347973549",
+    "fragments": 1,
+    "matched_prediction": {
+      "end": 4168.56,
+      "start": 4110.66
+    },
+    "matched_prediction_index": 3,
+    "matched_prediction_precision": 1.0,
+    "missed": false,
+    "overlapping_prediction_indices": [
+      3
+    ],
+    "recall": 0.9989648033126381,
+    "seconds": 57.960000000000036,
+    "start": 4110.66,
+    "start_error_seconds": 0.0
+  },
+  {
+    "ad_id": "3dcdf568-0605-4b43-8f60-ca0062fa5d13",
+    "break_id": "break-5",
+    "category": "produced",
+    "complete": false,
+    "covered_95_percent": true,
+    "covered_seconds": 29.94000000000051,
+    "creative_id": null,
+    "dynamic": null,
+    "end": 7562.7,
+    "end_error_seconds": -0.05999999999949068,
+    "episode_id": "r100-modern-wisdom-1347973549",
+    "fragments": 1,
+    "matched_prediction": {
+      "end": 7562.64,
+      "start": 7531.62
+    },
+    "matched_prediction_index": 4,
+    "matched_prediction_precision": 0.9651837524177979,
+    "missed": false,
+    "overlapping_prediction_indices": [
+      4
+    ],
+    "recall": 0.998000000000017,
+    "seconds": 30.0,
+    "start": 7532.7,
+    "start_error_seconds": -1.0799999999999272
+  }
+]

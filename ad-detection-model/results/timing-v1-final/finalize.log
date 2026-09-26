@@ -1,0 +1,46 @@
+Torch version 2.8.0 has not been tested with coremltools. You may run into unexpected errors. Torch 2.5.0 is the most recent version that has been tested.
+`loss_type=None` was set in the config but it is unrecognized. Using the default loss: `ForCausalLMLoss`.
+ad-detection-model/text_ads/model.py:77: TracerWarning: Converting a tensor to a Python boolean might cause the trace to be incorrect. We can't record the data flow of Python values, so this value will be treated as a constant in the future. This means that the trace might not generalize to other inputs!
+  if time_features is None or tuple(time_features.shape) != (*input_ids.shape, timing_spec.COUNT):
+ad-detection-model/.venv/lib/python3.12/site-packages/transformers/modeling_attn_mask_utils.py:196: TracerWarning: torch.tensor results are registered as constants in the trace. You can safely ignore this warning if you use this function to create tensors out of constant variables that would be the same every time you call this function. In any other case, this might cause the trace to be incorrect.
+  inverted_mask = torch.tensor(1.0, dtype=dtype) - expanded_mask
+Tuple detected at graph output. This will be flattened in the converted model.
+Converting PyTorch Frontend ==> MIL Ops:   0%|          | 0/2169 [00:00<?, ? ops/s]Core ML embedding (gather) layer does not support any inputs besides the weights and indices. Those given will be ignored.
+Saving value type of int64 into a builtin type of int32, might lose precision!
+Saving value type of int64 into a builtin type of int32, might lose precision!
+Converting PyTorch Frontend ==> MIL Ops:  22%|██▏       | 484/2169 [00:00<00:00, 2667.06 ops/s]Converting PyTorch Frontend ==> MIL Ops:  35%|███▍      | 751/2169 [00:00<00:00, 2566.21 ops/s]Converting PyTorch Frontend ==> MIL Ops:  64%|██████▎   | 1381/2169 [00:00<00:00, 3973.57 ops/s]Converting PyTorch Frontend ==> MIL Ops: 100%|█████████▉| 2167/2169 [00:00<00:00, 4429.69 ops/s]
+Running MIL frontend_pytorch pipeline:   0%|          | 0/5 [00:00<?, ? passes/s]Running MIL frontend_pytorch pipeline: 100%|██████████| 5/5 [00:00<00:00, 75.37 passes/s]
+Running MIL default pipeline:   0%|          | 0/87 [00:00<?, ? passes/s]Running MIL default pipeline:   8%|▊         | 7/87 [00:00<00:01, 68.63 passes/s]Running MIL default pipeline:  18%|█▊        | 16/87 [00:00<00:00, 77.42 passes/s]Running MIL default pipeline:  28%|██▊       | 24/87 [00:00<00:00, 63.99 passes/s]Running MIL default pipeline:  38%|███▊      | 33/87 [00:00<00:00, 72.27 passes/s]Running MIL default pipeline:  47%|████▋     | 41/87 [00:00<00:00, 48.30 passes/s]Running MIL default pipeline:  56%|█████▋    | 49/87 [00:00<00:00, 55.43 passes/s]Running MIL default pipeline:  64%|██████▍   | 56/87 [00:01<00:00, 45.30 passes/s]Running MIL default pipeline:  75%|███████▍  | 65/87 [00:01<00:00, 54.02 passes/s]Running MIL default pipeline:  85%|████████▌ | 74/87 [00:01<00:00, 59.10 passes/s]Running MIL default pipeline:  94%|█████████▍| 82/87 [00:01<00:00, 63.42 passes/s]Running MIL default pipeline: 100%|██████████| 87/87 [00:01<00:00, 54.82 passes/s]
+Running MIL backend_mlprogram pipeline:   0%|          | 0/12 [00:00<?, ? passes/s]Running MIL backend_mlprogram pipeline:  75%|███████▌  | 9/12 [00:00<00:00, 86.06 passes/s]Running MIL backend_mlprogram pipeline: 100%|██████████| 12/12 [00:00<00:00, 87.96 passes/s]
+{
+  "checkpoint_sha256": "0323871ef6d5e0dc4521e3fd9bd75f34f92a60455f92bd62632447261ae3b770",
+  "files": {
+    "Data/com.apple.CoreML/model.mlmodel": "05baf8eea8db09bf68b13a4f8f3f6c40ad2c08a2e23ee3d532b150a3223a547c",
+    "Data/com.apple.CoreML/weights/weight.bin": "4a32fd40625c73ecd93abf064bacef9e2891712644f90ab8de62282bd2506f25",
+    "Manifest.json": "f3ff589cd57b3e33afba59b5833965e98b5cce92cafde8abdd7168e4764d9b30"
+  },
+  "format": "mlprogram",
+  "input_dtype": "int32",
+  "inputs": [
+    "input_ids",
+    "attention_mask",
+    "time_features"
+  ],
+  "kind": "modernbert-coreml-export",
+  "max_absolute_error": 8.821487426757812e-06,
+  "mean_absolute_error": 1.7606265222032864e-06,
+  "outputs": [
+    "adness_logits",
+    "start_logits",
+    "end_logits"
+  ],
+  "precision": "float32",
+  "schema": "modernbert-time-v1",
+  "sequence_length": 2048,
+  "smoke_only": false,
+  "time_features": {
+    "count": 5,
+    "digest": "9a87c06b8141725052e1f423a910fbf8dbe3772b3bc4da288cba188e9f754c52",
+    "schema": "listenarc-time-v1"
+  }
+}

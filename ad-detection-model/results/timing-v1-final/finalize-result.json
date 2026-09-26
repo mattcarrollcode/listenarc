@@ -1,0 +1,12 @@
+{
+  "benchmark_qualified": false,
+  "candidate": "ad-detection-model/runs/timing-v1-final/candidate",
+  "checkpoint": "ad-detection-model/runs/timing-v1-final/8fb4de3cc7a443eaa9bdc9d880936416-timed-seed-20260926-lr-2e-05-epoch-5/best-model.safetensors",
+  "coreml_package": "ad-detection-model/runs/timing-v1-final/selected-model.mlpackage",
+  "export_receipt": "ad-detection-model/runs/timing-v1-final/selected-export.json",
+  "physical_iphone_receipt": "not_run",
+  "pytorch_grade": "ad-detection-model/runs/timing-v1-final/human32-grade",
+  "release_qualified": false,
+  "selected_run": "ad-detection-model/runs/timing-v1-final/8fb4de3cc7a443eaa9bdc9d880936416-timed-seed-20260926-lr-2e-05-epoch-5",
+  "shipping_path_grade": "not_run"
+}

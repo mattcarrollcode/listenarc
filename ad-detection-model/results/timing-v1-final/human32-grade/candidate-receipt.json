@@ -1,0 +1,133 @@
+{
+  "code": {
+    "ad-detection-model/text_ads/calibrate.py": "a978ea7b8eb05e9d651495ad8db00aca1590ed9b28a337cf7779f2c2112851a8",
+    "ad-detection-model/text_ads/data.py": "f6dae557250f1ee7e5784527816e9dfe83203437cd659f341a667d29daa3034f",
+    "ad-detection-model/text_ads/decode.py": "95572667249dc322d23663d50bd81f79912cdd1ffd400af580ef49008ba5b9a4",
+    "ad-detection-model/text_ads/evaluate.py": "d09959920f4341ecbe5cf191390fda12c8e33b08c5baaa60b06ab6c0448503b8",
+    "ad-detection-model/text_ads/grade.py": "f5f768ba2d9853a4b018c039696bf178a0393ef952d7240201526de46ccc5893",
+    "ad-detection-model/text_ads/model.py": "29e1d8ec104af1ea5f0474b6a2ffcf9f72b5ee88e6970203e88bcb0ea99fb115",
+    "ad-detection-model/text_ads/predict.py": "04f5a76ff1919877d36e14c7bc6e7a98aea6dd026f3c66619d29f14a8fd50727",
+    "ad-detection-model/text_ads/splits.py": "7a0499ae14b4a43339824d6f3c887848b727e9def8bfb1ae04eb05ddc669f773",
+    "ad-detection-model/text_ads/time_features.py": "51bb83ad4854feaee04d9711d89be15297094ed64e96a9bb1a296d3a9873f1a7",
+    "ad-detection-model/text_ads/windows.py": "248e80260400df39c88f0fba282b516b2bf5f00e6116317e1ef5fd26e55472f9"
+  },
+  "decoder_config": {
+    "boundary_weight": 0.25,
+    "duration_weight": 0.15,
+    "hysteresis_off": 0.35,
+    "hysteresis_on": 0.65,
+    "max_gap_seconds": 3.0,
+    "max_seconds": 300.0,
+    "max_words": 700,
+    "min_seconds": 0.1,
+    "segment_penalty": 2.0,
+    "temperature": 0.75,
+    "threshold": 0.5
+  },
+  "frozen": true,
+  "historically_exposed": true,
+  "inference": {
+    "device": "mps",
+    "manual_reviews_opened_before_freeze": false,
+    "max_length": 2048,
+    "overlap": 512,
+    "path": "PyTorch"
+  },
+  "inputs": {
+    "benchmark_manifest": {
+      "path": "ad-detection-model/data/human32/manifest.json",
+      "sha256": "749c97c724052d49bf441c492afc2dc2340c52ec1a47b5f313eacf1301305acc"
+    },
+    "calibration_receipt": {
+      "path": "ad-detection-model/runs/timing-v1-final/calibration-lowest-false-positives.json",
+      "sha256": "89f6deac954410df3cee99ef3f9c58373e0d630841a8bdfad0a17a8f9539d794"
+    },
+    "checkpoint": {
+      "path": "ad-detection-model/runs/timing-v1-final/8fb4de3cc7a443eaa9bdc9d880936416-timed-seed-20260926-lr-2e-05-epoch-5/best-model.safetensors",
+      "sha256": "0323871ef6d5e0dc4521e3fd9bd75f34f92a60455f92bd62632447261ae3b770"
+    },
+    "corpus_manifest": {
+      "path": "ad-detection-model/data/text-corpus-v1/manifest.json",
+      "sha256": "316df8b2be0fcb6ce37428ceadf2e499503fde53d86d712292b09aef92e1b0d2"
+    },
+    "duration_prior": {
+      "path": "ad-detection-model/runs/timing-v1-final/human32-grade/duration-prior.json",
+      "sha256": "389e665cddbdc5617f125b3f54716b5f794cc92f2e92790eb123356530daeb84"
+    },
+    "export": {
+      "path": "ad-detection-model/runs/timing-v1-final/selected-export.json",
+      "sha256": "ad3685db3befe0a1860042a3cb5cc1d1c17806478c155fc7cf8692bb64606a84"
+    },
+    "predictions": {
+      "path": "ad-detection-model/runs/timing-v1-final/human32-grade/predictions.json",
+      "sha256": "10d1f65c42b852cf8a2cac8487802244b0e18dc15faf15e4e333a382de91f644"
+    },
+    "role_receipt": {
+      "path": "ad-detection-model/runs/timing-v1-final/human32-grade/roles.json",
+      "sha256": "4d7ef7b86a2cedc0eadafe994a2d6a6dab6ad5fcd1e540d35849d36263841ef1"
+    },
+    "split_audit": {
+      "path": "ad-detection-model/runs/timing-v1-final/8fb4de3cc7a443eaa9bdc9d880936416-timed-seed-20260926-lr-2e-05-epoch-5/split-audit.json",
+      "sha256": "7f5b9df901f1d2d3262c89d92328738701b2a08780fa44b21476a6c079c946aa"
+    },
+    "tokenizer": {
+      "path": "~/.cache/huggingface/hub/models--answerdotai--ModernBERT-base/snapshots/8949b909ec900327062f0ebf497f51aef5e6f0c8/tokenizer.json",
+      "sha256": "9fd55248d51d33976b324fc11592e28071da7d41e0e9401dfb7082e30574b7b1"
+    },
+    "training_config": {
+      "path": "ad-detection-model/runs/timing-v1-final/8fb4de3cc7a443eaa9bdc9d880936416-timed-seed-20260926-lr-2e-05-epoch-5/config.json",
+      "sha256": "12cfbba45c6f59baee5a100644d42d30698f4a343b1e49a39eb9fdeb0978f466"
+    },
+    "training_inputs": {
+      "path": "ad-detection-model/runs/timing-v1-final/8fb4de3cc7a443eaa9bdc9d880936416-timed-seed-20260926-lr-2e-05-epoch-5/inputs.json",
+      "sha256": "cd9ced465a67fc1006626e271e3c2c049156c05a014f6c73dea0e9474cbec609"
+    },
+    "training_result": {
+      "path": "ad-detection-model/runs/timing-v1-final/8fb4de3cc7a443eaa9bdc9d880936416-timed-seed-20260926-lr-2e-05-epoch-5/training-result.json",
+      "sha256": "b918f8c553580e748cb9df61bc5456c6c46414f0bb232cb735457ba9770b027d"
+    }
+  },
+  "model_package": {
+    "files": {
+      "Data/com.apple.CoreML/model.mlmodel": "05baf8eea8db09bf68b13a4f8f3f6c40ad2c08a2e23ee3d532b150a3223a547c",
+      "Data/com.apple.CoreML/weights/weight.bin": "4a32fd40625c73ecd93abf064bacef9e2891712644f90ab8de62282bd2506f25",
+      "Manifest.json": "f3ff589cd57b3e33afba59b5833965e98b5cce92cafde8abdd7168e4764d9b30"
+    },
+    "path": "ad-detection-model/runs/timing-v1-final/selected-model.mlpackage"
+  },
+  "prediction_ids": [
+    "r001-the-daily-1200361736",
+    "r006-mick-unplugged-1731755953",
+    "r007-up-first-from-npr-1222114325",
+    "r008-dateline-nbc-1464919521",
+    "r012-pod-save-america-1192761536",
+    "r014-the-dylan-gemelli-podcast-1780873400",
+    "r019-real-af-with-andy-frisella-1012570406",
+    "r021-what-happened-to-the-mcstays-6791300569",
+    "r024-habits-and-hustle-1451897026",
+    "r027-mrballen-podcast-strange-dark-mysterious-stories-1608813794",
+    "r030-the-megyn-kelly-show-1532976305",
+    "r032-the-bible-in-a-year-with-fr-mike-schmitz-1539568321",
+    "r033-right-about-now-legendary-business-advice-1346054199",
+    "r038-the-jamie-kern-lima-show-1728723635",
+    "r039-the-meidastouch-podcast-1510240831",
+    "r041-my-favorite-murder-with-karen-kilgariff-and-geor-1074507850",
+    "r042-the-level-up-podcast-w-paul-alex-1733135157",
+    "r043-on-the-line-with-jim-pyne-6794668286",
+    "r046-tony-mantor-why-not-me-1688757384",
+    "r047-conan-obrien-needs-a-friend-1438054347",
+    "r049-dateline-originals-1721921086",
+    "r054-love-trapped-1878220033",
+    "r057-notes-from-the-edge-1896943121",
+    "r059-snapped-women-who-murder-1145089790",
+    "r063-the-code-to-winning-1743122445",
+    "r068-npr-news-now-121493675",
+    "r069-wait-wait-don-t-tell-me-121493804",
+    "r072-3-takeaways-1526080983",
+    "r076-live-free-with-josh-howerton-1669321198",
+    "r077-rotten-mango-1517954480",
+    "r097-fresh-air-214089682",
+    "r100-modern-wisdom-1347973549"
+  ],
+  "schema_version": 1
+}

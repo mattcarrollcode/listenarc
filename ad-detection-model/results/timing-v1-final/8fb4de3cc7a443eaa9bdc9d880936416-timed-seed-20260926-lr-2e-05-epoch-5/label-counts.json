@@ -1,0 +1,11 @@
+{
+  "ad_words": 598602,
+  "content_words": 7493295,
+  "duration_prior": {
+    "count": 5065,
+    "log_mean": 3.52110859423477,
+    "log_sd": 0.6305913047091772
+  },
+  "positive_weight": 12.51799192117634,
+  "training_windows": 12903
+}
