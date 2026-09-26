@@ -15,7 +15,6 @@ final class AdModelRetirementTests: XCTestCase {
         let store = AdModelStore(modelsDirectory: directory, bundledRelease: nil)
         let snapshot = try await store.detectionReleaseSnapshot()
         XCTAssertNil(snapshot.adapter)
-        XCTAssertNil(snapshot.nextGenAdapter)
         XCTAssertTrue(snapshot.identity.hasPrefix("lexical-only-"))
         XCTAssertEqual(try Data(contentsOf: manifest), contents)
         guard case .failed = await store.availability() else {

@@ -29,9 +29,6 @@ private final class ModernBERTModelBox: @unchecked Sendable {
 actor CoreMLModernBERTModelAdapter: AdModelAdapter {
     nonisolated let version: String
     nonisolated let isCalibrated: Bool
-    nonisolated let hasVerifier = false
-    nonisolated let verifierThreshold = 0.8
-    nonisolated let modernBERTDecoder: ModernBERTDecoderConfiguration?
     /// Background-safe model (CPU, or CPU+Neural Engine when enabled).
     private let model: ModernBERTModelBox
     /// GPU model for the foreground, loaded on first foreground use. iOS
@@ -102,7 +99,6 @@ actor CoreMLModernBERTModelAdapter: AdModelAdapter {
         self.decoder = resolved.decoder
         self.durationPrior = resolved.durationPrior
         self.isCalibrated = config.calibrated == true
-        self.modernBERTDecoder = nil
     }
 
     /// Compiling the 600 MB package takes seconds and writes a new temporary
@@ -206,33 +202,6 @@ actor CoreMLModernBERTModelAdapter: AdModelAdapter {
         progress: (@Sendable (Double) -> Void)?
     ) async throws -> ModernBERTDensePrediction? {
         try await densePrediction(for: transcript, episodeDuration: episodeDuration, progress: progress)
-    }
-
-    func prediction(for transcript: [TranscriptSegment], episodeDuration: Double?,
-                    progress: (@Sendable (Double) -> Void)? = nil) async throws -> AdModelPrediction {
-        let dense = try await densePrediction(for: transcript, episodeDuration: episodeDuration, progress: progress)
-        // Preserve the old protocol's line-count contract; dense consumers must
-        // use densePrediction.intervals rather than re-decode these summaries.
-        var adness = Array(repeating: 0.0, count: transcript.count)
-        var starts = adness, ends = adness, counts = adness
-        for i in dense.words.indices {
-            let segment = dense.words[i].segmentIndex
-            adness[segment] += dense.adness[i]
-            starts[segment] = max(starts[segment], ModernBERTDenseInference.sigmoid(dense.logits.starts[i]))
-            ends[segment] = max(ends[segment], ModernBERTDenseInference.sigmoid(dense.logits.ends[i]))
-            counts[segment] += 1
-        }
-        for i in transcript.indices where counts[i] > 0 { adness[i] /= counts[i] }
-        return AdModelPrediction(probabilities: adness, boundaries: AdBoundaryPrediction(starts: starts, ends: ends))
-    }
-
-    func lineProbabilities(for transcript: [TranscriptSegment], episodeDuration: Double?,
-                           progress: (@Sendable (Double) -> Void)?) async throws -> [Double] {
-        try await prediction(for: transcript, episodeDuration: episodeDuration, progress: progress).probabilities
-    }
-    func lineProbabilities(for transcript: [TranscriptSegment],
-                           progress: (@Sendable (Double) -> Void)?) async throws -> [Double] {
-        try await lineProbabilities(for: transcript, episodeDuration: nil, progress: progress)
     }
 
     @MainActor private static func appIsActive() -> Bool {

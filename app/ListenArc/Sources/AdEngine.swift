@@ -49,22 +49,6 @@ struct AdEngineResult: Sendable {
         self.blocks = blocks; self.rejected = rejected; self.trace = trace
     }
 
-    func applyingVerification(_ probabilities: [Double], threshold: Double) throws -> AdEngineResult {
-        guard probabilities.count == blocks.count, threshold.isFinite, (0...1).contains(threshold),
-              probabilities.allSatisfy({ $0.isFinite && (0...1).contains($0) }) else {
-            throw AdModelAdapterError.invalidVerificationContext
-        }
-        var accepted = [Block](); var rejected = self.rejected
-        for (block, p) in zip(blocks, probabilities) {
-            if p >= threshold {
-                accepted.append(.init(start: block.start, end: block.end,
-                    confidence: min(block.confidence, Int((p * 100).rounded())), source: block.source,
-                    evidence: block.evidence + ["verification:contextual"], score: block.score, lineRange: block.lineRange))
-            } else { rejected.append((block.start, block.end, "span:contextualVerification")) }
-        }
-        return .init(blocks: accepted, rejected: rejected, trace: trace)
-    }
-
     init(_ value: AdDetectionCore.AdEngineResult) {
         blocks = value.blocks.map {
             Block(

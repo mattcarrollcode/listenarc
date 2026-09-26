@@ -176,7 +176,6 @@ struct AdvancedSettingsView: View {
     @State private var message = ""
     @State private var showingMessage = false
     @State private var adModelAvailability: AdModelAvailability = .absent
-    @State private var adModelConfiguration: AdModelConfig?
     @State private var adEnginePolicyVersion: String?
     @State private var lastReadiness = PreparationScheduler.lastReadiness()
     @AppStorage(AppDefaults.prepareWhilePlayingKey) private var prepareWhilePlaying = false
@@ -268,15 +267,10 @@ struct AdvancedSettingsView: View {
         case .absent:
             return "Missing from app"
         case .ready(let version, let experimental):
-            let calibration = adModelConfiguration?.calibration == nil ? "uncalibrated" : "calibrated"
+            // The store only selects calibrated releases.
             let policy = adEnginePolicyVersion.map { " · policy \($0)" } ?? ""
             let suffix = experimental ? " · experimental" : ""
-            var gate = ""
-            if adModelConfiguration?.gatePassed == false {
-                let criteria = adModelConfiguration?.failedCriteria.joined(separator: ", ") ?? ""
-                gate = criteria.isEmpty ? " · release gate failed" : " · release gate failed: \(criteria)"
-            }
-            return "\(version) · \(calibration)\(policy)\(suffix)\(gate)"
+            return "\(version) · calibrated\(policy)\(suffix)"
         case .failed(let reason):
             return "Failed: \(reason)"
         }
@@ -300,16 +294,9 @@ struct AdvancedSettingsView: View {
 
     private func refreshAdModelStatus() async {
         adModelAvailability = await AdModelStore.shared.availability()
-        adModelConfiguration = try? await AdModelStore.shared.configuration()
-        if let policy = try? await AdEnginePolicyStore.shared.load() {
-            adEnginePolicyVersion = policy.policyVersion
-        } else if let bundled = try? AdEnginePolicy.loadBundled() {
-            // Detection uses the same bundled fallback, so report the policy
-            // that will actually run.
-            adEnginePolicyVersion = bundled.policyVersion
-        } else {
-            adEnginePolicyVersion = nil
-        }
+        // The same snapshot detection uses: the installed release's policy, or
+        // the bundled fallback when no model release is selectable.
+        adEnginePolicyVersion = try? await AdModelStore.shared.detectionReleaseSnapshot().policy.policyVersion
     }
 }
 

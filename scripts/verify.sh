@@ -19,7 +19,6 @@ verify_resources() {
     local required=(
         "$APP_ROOT/project.yml"
         "$APP_ROOT/ListenArc/Info.plist"
-        "$APP_ROOT/ListenArc/Resources/vocab.txt"
         "$APP_ROOT/ListenArc/Resources/AdModel/engine-policy.json"
         "$APP_ROOT/Packages/AdDetectionCore/Package.swift"
         "$APP_ROOT/Packages/AdDetectionCore/Sources/AdDetectionCore/AdEngine.swift"

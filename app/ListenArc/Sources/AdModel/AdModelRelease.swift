@@ -22,16 +22,11 @@ struct AdModelReleaseDescriptor: Codable, Equatable, Sendable {
 }
 
 enum AdModelReleaseLayout {
-    static let descriptorName = "release.json"
-    static let packageName = "AdClassifier.mlpackage"
-    static let configName = "config.json"
-    static let vocabularyPath = "tokenizer/vocab.txt"
     static let policyName = "engine-policy.json"
 
     struct Validated: Sendable {
         let descriptor: AdModelReleaseDescriptor
         let identity: String
-        var isNextGen: Bool = false
         var isModernBERT: Bool = false
     }
 
@@ -39,79 +34,12 @@ enum AdModelReleaseLayout {
         at directory: URL,
         fileManager: FileManager = .default
     ) throws -> Validated {
-        if fileManager.fileExists(atPath: directory.appending(path: "manifest.json").path) {
-            return try validateModernBERT(at: directory, fileManager: fileManager)
+        // Only text ModernBERT releases are supported; retired formats are
+        // rejected so selection falls back to lexical detection.
+        guard fileManager.fileExists(atPath: directory.appending(path: "manifest.json").path) else {
+            throw AdModelReleaseError.missingResource("manifest.json")
         }
-        if AdNextGenArtifact.isDeclared(at: directory) {
-            return try validateNextGen(at: directory, fileManager: fileManager)
-        }
-        let package = directory.appending(path: packageName)
-        let config = directory.appending(path: configName)
-        let vocabulary = directory.appending(path: vocabularyPath)
-        let policy = directory.appending(path: policyName)
-        for url in [package, config, vocabulary, policy]
-        where !fileManager.fileExists(atPath: url.path) {
-            throw AdModelReleaseError.missingResource(url.lastPathComponent)
-        }
-
-        let actual = AdModelReleaseDescriptor(
-            schemaVersion: AdModelReleaseDescriptor.currentSchemaVersion,
-            releaseID: "legacy-content-addressed",
-            modelSHA256: try contentSHA256(package, fileManager: fileManager),
-            configSHA256: try contentSHA256(config, fileManager: fileManager),
-            vocabularySHA256: try contentSHA256(vocabulary, fileManager: fileManager),
-            policySHA256: try contentSHA256(policy, fileManager: fileManager))
-        let descriptorURL = directory.appending(path: descriptorName)
-        let descriptor: AdModelReleaseDescriptor
-        if fileManager.fileExists(atPath: descriptorURL.path) {
-            descriptor = try JSONDecoder().decode(
-                AdModelReleaseDescriptor.self, from: Data(contentsOf: descriptorURL))
-            guard descriptor.schemaVersion == AdModelReleaseDescriptor.currentSchemaVersion else {
-                throw AdModelReleaseError.unsupportedDescriptorSchema(
-                    descriptor.schemaVersion)
-            }
-            guard descriptor.modelSHA256 == actual.modelSHA256,
-                  descriptor.configSHA256 == actual.configSHA256,
-                  descriptor.vocabularySHA256 == actual.vocabularySHA256,
-                  descriptor.policySHA256 == actual.policySHA256 else {
-                throw AdModelReleaseError.hashMismatch
-            }
-        } else {
-            // Compatibility for developer releases installed before the
-            // descriptor existed. They are still content-addressed at load.
-            descriptor = actual
-        }
-        // For described releases, reject changed bytes before interpreting
-        // them. This produces one stable integrity failure for a corrupt or
-        // partially updated component instead of leaking whichever parser
-        // happened to inspect that component first.
-        let decodedConfig = try JSONDecoder().decode(
-            AdModelConfig.self, from: Data(contentsOf: config))
-        if decodedConfig.schemaVersion >= 4 {
-            let episodePackage = directory.appending(path: "AdEpisode.mlpackage")
-            guard fileManager.fileExists(atPath: episodePackage.path) else {
-                throw AdModelReleaseError.missingResource("AdEpisode.mlpackage")
-            }
-            guard decodedConfig.episodeModelSHA256 == (try contentSHA256(episodePackage, fileManager: fileManager)) else {
-                throw AdModelReleaseError.hashMismatch
-            }
-        }
-        if let expected = decodedConfig.verifierModelSHA256 {
-            let verifier = directory.appending(path: "AdVerifier.mlpackage")
-            guard expected == (try contentSHA256(verifier, fileManager: fileManager)) else {
-                throw AdModelReleaseError.hashMismatch
-            }
-        }
-        _ = try AdEnginePolicy.load(from: policy)
-        guard (try Data(contentsOf: vocabulary)).isEmpty == false else {
-            throw AdModelReleaseError.emptyVocabulary
-        }
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.sortedKeys]
-        let identityData = try encoder.encode(descriptor)
-        return Validated(
-            descriptor: descriptor,
-            identity: SHA256.hash(data: identityData).hexString)
+        return try validateModernBERT(at: directory, fileManager: fileManager)
     }
 
     private static func validateModernBERT(
@@ -138,30 +66,6 @@ enum AdModelReleaseLayout {
             descriptor: descriptor,
             identity: SHA256.hash(data: try encoder.encode(descriptor)).hexString,
             isModernBERT: true)
-    }
-
-    /// Same descriptor and activation/rollback directory transaction as every
-    /// other release. The config hash binds the export report, which in turn
-    /// binds encoder, heads, calibration, vocabulary, policies and release gate.
-    private static func validateNextGen(at directory: URL, fileManager: FileManager) throws -> Validated {
-        let descriptor = try JSONDecoder().decode(AdModelReleaseDescriptor.self,
-            from: Data(contentsOf: directory.appending(path: descriptorName)))
-        guard descriptor.schemaVersion == AdModelReleaseDescriptor.currentSchemaVersion else {
-            throw AdModelReleaseError.unsupportedDescriptorSchema(descriptor.schemaVersion)
-        }
-        guard descriptor.configSHA256 == (try contentSHA256(directory.appending(path: AdNextGenArtifact.reportName))),
-              descriptor.modelSHA256 == (try contentSHA256(directory.appending(path: "AdNextGenScorer.mlpackage"))),
-              descriptor.vocabularySHA256 == (try contentSHA256(directory.appending(path: "vocab.txt"))),
-              descriptor.policySHA256 == (try contentSHA256(directory.appending(path: policyName))) else {
-            throw AdModelReleaseError.hashMismatch
-        }
-        let artifact = try AdNextGenArtifact(directory: directory, requireQualified: true)
-        guard descriptor.releaseID == artifact.config.modelVersion else { throw AdModelReleaseError.hashMismatch }
-        _ = try AdEnginePolicy.load(from: directory.appending(path: policyName))
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.sortedKeys]
-        return Validated(descriptor: descriptor,
-            identity: SHA256.hash(data: try encoder.encode(descriptor)).hexString, isNextGen: true)
     }
 
     /// Validates a complete staged release, then swaps the directory as one
@@ -409,19 +313,14 @@ private extension SHA256.Digest {
 
 enum AdModelReleaseError: LocalizedError {
     case missingResource(String)
-    case unsupportedDescriptorSchema(Int)
     case hashMismatch
-    case emptyVocabulary
     case rollbackUnavailable
     case rollbackInProgress
 
     var errorDescription: String? {
         switch self {
         case .missingResource(let name): return "The model release is missing \(name)."
-        case .unsupportedDescriptorSchema(let version):
-            return "Unsupported model release descriptor schema \(version)."
         case .hashMismatch: return "The model release does not match its descriptor hashes."
-        case .emptyVocabulary: return "The model release vocabulary is empty."
         case .rollbackUnavailable: return "No validated previous model release is available to restore."
         case .rollbackInProgress: return "A previous model rollback transaction must be recovered first."
         }

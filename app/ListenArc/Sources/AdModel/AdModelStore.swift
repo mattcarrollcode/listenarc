@@ -14,7 +14,6 @@ struct AdDetectionReleaseSnapshot: Sendable {
     let adapter: (any AdModelAdapter)?
     let identity: String
     var modelLoadFailure: String? = nil
-    var nextGenAdapter: (any AdNextGenModelAdapter)? = nil
     var experimental: Bool = false
 }
 
@@ -73,6 +72,14 @@ actor AdModelStore {
             return
         }
         do {
+            // A release this build cannot validate (for example one from a
+            // retired model format) must not block installing the bundled one.
+            let fileManager = FileManager.default
+            if fileManager.fileExists(atPath: modelsDirectory.path),
+               (try? AdModelReleaseLayout.validateInstalled(at: modelsDirectory))?.isModernBERT != true {
+                try fileManager.moveItem(at: modelsDirectory, to: modelsDirectory.deletingLastPathComponent()
+                    .appending(path: "models.unsupported-\(UUID().uuidString)"))
+            }
             try activateRelease(from: bundled)
             installedBundledDescriptor = bundledDescriptor
             bundledInstallFailure = nil
@@ -94,9 +101,6 @@ actor AdModelStore {
         }
     }
 
-    // The retired line-level model API has no meaning for dense ModernBERT.
-    func makeDetector() throws -> AdModelDetector { throw AdModelStoreError.unavailable }
-    func configuration() throws -> AdModelConfig { throw AdModelStoreError.unavailable }
 
     func makeAdapter() throws -> any AdModelAdapter {
         guard ModernBERTFeatureFlag.isEnabled() else { throw AdModelStoreError.unavailable }
