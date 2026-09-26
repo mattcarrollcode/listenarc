@@ -9,7 +9,7 @@ extension Notification.Name {
         "ListenArc.PlaybackStateDidChange")
 }
 
-/// The single owner of *what* to prepare next (plans/SILENT-BACKGROUND-PREPARATION.md).
+/// The single owner of *what* to prepare next (plans/archive/SILENT-BACKGROUND-PREPARATION.md).
 ///
 /// It prepares only what someone asked for, directly or through their
 /// settings, in priority order, and starts in each window only the stages

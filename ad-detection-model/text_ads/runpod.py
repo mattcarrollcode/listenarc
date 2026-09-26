@@ -99,7 +99,7 @@ def download():
     print(f"Pinned backbone cached: {path}")
 
 
-# Phase 3 GPU choice and fallbacks (plans/AD-DETECTION-MODERNBERT-POD-3-TRAIN.md).
+# Phase 3 GPU choice and fallbacks (plans/archive/AD-DETECTION-MODERNBERT-POD-3-TRAIN.md).
 ALLOWED_GPUS = ("A40", "RTX 6000 Ada", "L40", "A100")
 CAMPAIGN = PACKAGE / "runs/timing-v1"
 

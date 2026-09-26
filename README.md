@@ -78,7 +78,7 @@ iCloud Drive and AirDrop can carry the archive.
 sync, including exact downloads and prepared results. Nearby pairing needs no
 account; iCloud uses the same Apple Account across devices. Production CloudKit
 schema deployment and two-phone qualification are still release gates; see the
-[live sync implementation and setup](plans/LIVE-SYNC-IMPLEMENTATION.md).
+[live sync implementation and setup](plans/archive/LIVE-SYNC-IMPLEMENTATION.md).
 
 Transfer-specific native checks (also usable without an installed iOS simulator):
 
@@ -97,7 +97,7 @@ python3 scripts/premerge.py --corpus
 
 It requires an available iPhone simulator as well as the SDKs. An explicit
 `--without-simulator` run records partial verification. See the
-[implementation report](plans/REPOSITORY-REVIEW-IMPLEMENTATION.md) and
+[implementation report](plans/archive/REPOSITORY-REVIEW-IMPLEMENTATION.md) and
 [device acceptance procedure](docs/TRANSFER-ACCEPTANCE.md).
 
 The tiers are independent; `all` runs fast, corpus, and simulator, but never the device tier.
@@ -127,7 +127,7 @@ The September24 reset preserves 1,000 Apple-transcribed, ad-annotated episodes a
 the 32 user-reviewed benchmark episodes. Old training systems and bundled model
 artifacts are retired. No replacement model is claimed to be trained or shipped.
 See [corpus preservation/restore](ad-detection-model/README.md) and the active
-[ModernBERT training plan](plans/AD-DETECTION-MODERNBERT-TRAINING.md). Training uses
+[ModernBERT training plan](docs/ad-model/training-spec.md). Training uses
 only the preserved corpus; manual reviews are benchmark-only. Playback, Apple ASR,
 and the existing deployment mechanism are retained.
 
@@ -137,11 +137,11 @@ Chapters come from three sources, in precedence order: the publisher's feed (`po
 
 ## Background preparation
 
-ListenArc prepares only what was asked for: the episode playing, **Prepare now**, the queue when **Automatically prepare queued episodes** is on (including episodes a show's **Add new episodes to queue** puts there), and a show's **Prepare latest episodes**. `PreparationScheduler` orders that work in those tiers and starts, in each window, only the stages the window can finish: everything in the foreground and in `BGProcessingTask`s (one request requires power, one does not; **Only run background processing while charging** withdraws the second), downloads and a short ad pass in the ~30 seconds after leaving the app, and downloads alone in feed refreshes and download deliveries. Nothing shows system UI — there are no continued-processing tasks or notifications — so an episode left mid-way finishes while charging or at the next open. Settings → Developer shows the last 20 background windows and how much was ready at the last open. Design and device acceptance: [plans/SILENT-BACKGROUND-PREPARATION.md](plans/SILENT-BACKGROUND-PREPARATION.md).
+ListenArc prepares only what was asked for: the episode playing, **Prepare now**, the queue when **Automatically prepare queued episodes** is on (including episodes a show's **Add new episodes to queue** puts there), and a show's **Prepare latest episodes**. `PreparationScheduler` orders that work in those tiers and starts, in each window, only the stages the window can finish: everything in the foreground and in `BGProcessingTask`s (one request requires power, one does not; **Only run background processing while charging** withdraws the second), downloads and a short ad pass in the ~30 seconds after leaving the app, and downloads alone in feed refreshes and download deliveries. Nothing shows system UI — there are no continued-processing tasks or notifications — so an episode left mid-way finishes while charging or at the next open. Settings → Developer shows the last 20 background windows and how much was ready at the last open. Design and device acceptance: [plans/archive/SILENT-BACKGROUND-PREPARATION.md](plans/archive/SILENT-BACKGROUND-PREPARATION.md).
 
 ## Design system
 
-The identity is "the arc over the ad": a playhead lifted over a hatched ad block. It is the app icon, the readiness ring (four arcs closing as an episode downloads, is transcribed, has its ads found, and gets chapters), and the one animation that matters, the hop on the player's timeline when a skip lands. The proposal and mockups are in [plans/UI-OVERHAUL-AND-BRAND.md](plans/UI-OVERHAUL-AND-BRAND.md).
+The identity is "the arc over the ad": a playhead lifted over a hatched ad block. It is the app icon, the readiness ring (four arcs closing as an episode downloads, is transcribed, has its ads found, and gets chapters), and the one animation that matters, the hop on the player's timeline when a skip lands. The proposal and mockups are in [plans/archive/UI-OVERHAUL-AND-BRAND.md](plans/archive/UI-OVERHAUL-AND-BRAND.md).
 
 - **Colors** are roles, not literals: `Palette` in `app/Shared/Palette.swift`, backed by color sets in `app/Shared/Brand.xcassets` with light, dark, and high-contrast appearances. `design/brand/make_brand_assets.py` generates them and the icon SVG masters; `design/brand/render_icons.sh` renders the app icons (default, dark, tinted) and the alternate icons (Paper, Highlighter, Classic). Highlighter yellow is a wash behind text on light grounds and a stroke only on ink.
 - **Type:** Literata (SIL Open Font License, `app/ListenArc/Resources/Fonts`) as three static instances subset to Latin: display for large titles, title for headings, text for transcripts and show notes. SF Pro handles everything you tap and SF Mono every number. Custom styles go through `relativeTo:` so they follow Dynamic Type.
@@ -185,6 +185,6 @@ Simulator tests do not validate real audio routes, lock-screen controls, backgro
 
 The static website has automated no-JavaScript/accessibility checks, but browser interaction and visual inspection were not available in this implementation environment. Treat those checks as necessary, not as evidence of cross-browser visual approval.
 
-See [the earlier reliability implementation record](plans/previous/CODEBASE-SIMPLIFICATION-AND-RELIABILITY-IMPLEMENTATION.md) for its finding-by-finding evidence matrix. The [diagnostic logging plan](plans/previous/2026-09-12/APP-DIAGNOSTIC-LOGGING.md) and [implementation record](plans/previous/2026-09-12/APP-DIAGNOSTIC-LOGGING-IMPLEMENTATION.md) are archived.
+See [the earlier reliability implementation record](plans/archive/CODEBASE-SIMPLIFICATION-AND-RELIABILITY-IMPLEMENTATION.md) for its finding-by-finding evidence matrix. The [diagnostic logging plan](plans/archive/2026-09-12/APP-DIAGNOSTIC-LOGGING.md) and [implementation record](plans/archive/2026-09-12/APP-DIAGNOSTIC-LOGGING-IMPLEMENTATION.md) are archived.
 
 Diagnostic logging is available in Settings beside Developer, **off by default**. Enable it to reproduce a problem, then explicitly export and choose Save/Share. Captures stay local and are never uploaded automatically. See [diagnostic logging](docs/diagnostics.md) for privacy, annotation content, and the offline reader.

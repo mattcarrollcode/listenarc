@@ -2,7 +2,7 @@
 
 Date: 2026-09-13, revised the same day. Scope: downloading, transcription, ad
 detection, and chapters as one system. Builds on the guarantees in
-[BACKGROUND-PREPARATION.md](previous/BACKGROUND-PREPARATION.md) and reverses its
+[BACKGROUND-PREPARATION.md](BACKGROUND-PREPARATION.md) and reverses its
 §3.5: the app no longer uses continued-processing tasks at all.
 
 ## Goal

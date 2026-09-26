@@ -1,6 +1,6 @@
 # Repository review implementation
 
-September 20, 2026. Follow-up to the [repository review](../docs/2026-09-20-repository-review.md).
+September 20, 2026. Follow-up to the [repository review](../../docs/2026-09-20-repository-review.md).
 
 This pass implements storage recovery controls, durable artifact retention,
 transactional write fixes, complete Watch reconciliation, and repeatable
@@ -21,7 +21,7 @@ exclusive transfer lease, preserves completed backups/recovery copies, and avoid
 following symlinks. Interrupted archive files are counted as temporary data even
 when they are inside a backup directory. No completed backup is automatically aged out.
 
-The [device acceptance procedure](../docs/TRANSFER-ACCEPTANCE.md) covers interruption,
+The [device acceptance procedure](../../docs/TRANSFER-ACCEPTANCE.md) covers interruption,
 low storage, file providers, AirDrop, recovery copies, large libraries and Watch
 delivery. It specifies measurements and evidence to retain; it does not claim
 those physical-device experiments have been completed.

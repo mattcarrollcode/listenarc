@@ -1,6 +1,6 @@
 # Repository review — September 20, 2026
 
-Follow-up: [implementation and updated validation](../plans/REPOSITORY-REVIEW-IMPLEMENTATION.md)
+Follow-up: [implementation and updated validation](../plans/archive/REPOSITORY-REVIEW-IMPLEMENTATION.md)
 records the subsequent recovery, persistence, Watch, and verification work.
 The assessment and counts below describe the earlier review snapshot.
 
@@ -79,11 +79,11 @@ Add backup/staging storage accounting and explicit cleanup controls. Verified im
 
 ### 2. Finish the shared-state model before automatic iCloud or peer sync
 
-The archive-transfer release is functional, but the [full sync plan](../plans/DATA-TRANSFER-AND-SYNC.md) is still incomplete. `EpisodeRepository.releaseLocalArtifacts` currently removes transcript/derived state during local retention. Separate durable logical artifacts from local file availability first, so eviction on one device does not become deletion everywhere.
+The archive-transfer release is functional, but the [full sync plan](../plans/archive/DATA-TRANSFER-AND-SYNC.md) is still incomplete. `EpisodeRepository.releaseLocalArtifacts` currently removes transcript/derived state during local retention. Separate durable logical artifacts from local file availability first, so eviction on one device does not become deletion everywhere.
 
 Then add persisted aliases, per-field revisions, tombstones/membership generations, a transactional mutation/outbox boundary, and explicit merge rules for progress, queue membership, annotations, preferences, and statistics. Every writer—including feed refresh, player, retention, Watch messages, and import—must use that boundary. Freeze versioned schema definitions before the next structural migration. Keep SwiftData unless concrete transaction or migration constraints justify replacing it.
 
-Only then implement CKSyncEngine/private-zone synchronization and a qualified nearby transport. `ReplicaRegister` is currently an isolated primitive, not an integrated sync engine. Exporting to iCloud Drive is file transfer, not automatic CloudKit synchronization. The existing MeshSync iOS build blocker and remaining work are recorded in the [implementation status](../plans/DATA-TRANSFER-AND-SYNC-IMPLEMENTATION.md).
+Only then implement CKSyncEngine/private-zone synchronization and a qualified nearby transport. `ReplicaRegister` is currently an isolated primitive, not an integrated sync engine. Exporting to iCloud Drive is file transfer, not automatic CloudKit synchronization. The existing MeshSync iOS build blocker and remaining work are recorded in the [implementation status](../plans/archive/DATA-TRANSFER-AND-SYNC-IMPLEMENTATION.md).
 
 ### 3. Make Watch reconciliation complete and recoverable
 

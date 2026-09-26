@@ -474,7 +474,7 @@ enum ChapterSource: Int, Codable, Sendable {
 }
 
 /// User ground truth. Deliberately separate from `AdSegment` so it survives
-/// reprocessing when the detector version changes (plans/MVP.md §5).
+/// reprocessing when the detector version changes (plans/archive/MVP.md §5).
 @Model final class Annotation {
     var transferID: String?
     var diagnosticID: String { String(describing: persistentModelID) }

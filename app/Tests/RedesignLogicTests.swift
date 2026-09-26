@@ -1,7 +1,7 @@
 import XCTest
 @testable import ListenArc
 
-/// New logic behind the redesign (plans/UI-OVERHAUL-AND-BRAND.md): the
+/// New logic behind the redesign (plans/archive/UI-OVERHAUL-AND-BRAND.md): the
 /// readiness summary, the time-saved stat, and the tab migration.
 @MainActor
 final class RedesignLogicTests: XCTestCase {

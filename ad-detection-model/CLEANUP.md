@@ -59,7 +59,7 @@ Human32 is historically exposed and remains benchmark-only. Only the 1,000-recor
 manifest may supply fitting/selection/calibration data. No SponsorBlock, legacy
 examples, extra downloads or new annotations are permitted by the new plan.
 
-Next: [implement the new training plan](../plans/AD-DETECTION-MODERNBERT-TRAINING.md).
+Next: [implement the new training plan](../docs/ad-model/training-spec.md).
 No training or benchmark scores are claimed by this cleanup.
 
 ## Verification

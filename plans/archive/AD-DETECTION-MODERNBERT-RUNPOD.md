@@ -16,7 +16,7 @@ smoke below are mandatory acceptance tests, not steps we claim already passed.
 No paid Pod was launched, and local Mac training remains stopped.
 
 The scientific/release requirements in
-[AD-DETECTION-MODERNBERT-TRAINING.md](AD-DETECTION-MODERNBERT-TRAINING.md) remain
+[AD-DETECTION-MODERNBERT-TRAINING.md](../../docs/ad-model/training-spec.md) remain
 authoritative. This is an execution workflow, not permission to weaken those gates.
 
 ## 2. What is included

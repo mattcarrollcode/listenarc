@@ -50,7 +50,7 @@ These are not one bug. Symptom A is *work being destroyed* about thirty seconds 
 
 Nine defects are involved. Seven are provable by reading the code at `107005c` and are cited with file and line below. Two (§1.1's exact expiry behaviour under a live `BGTask`, and whether the transfer itself stalls) need a device to confirm, and §5 says how to confirm them rather than guessing.
 
-The last background overhaul (`plans/previous/SETTINGS-AND-BACKGROUND.md`, shipped in `4cf4eae`, repaired through `107005c`) built the right *pieces*. What it did not do is make them **chain**: each mechanism hands off to the next only in the one case its author was thinking about, and the app's own grace-period wrapper actively cancels the work the system tasks exist to finish.
+The last background overhaul (`plans/archive/SETTINGS-AND-BACKGROUND.md`, shipped in `4cf4eae`, repaired through `107005c`) built the right *pieces*. What it did not do is make them **chain**: each mechanism hands off to the next only in the one case its author was thinking about, and the app's own grace-period wrapper actively cancels the work the system tasks exist to finish.
 
 ---
 

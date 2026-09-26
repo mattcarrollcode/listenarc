@@ -25,7 +25,7 @@ import urllib.request
 # (docs.runpod.io/storage/s3-api, September 2026).
 S3_DATA_CENTERS = ("EU-CZ-1", "EU-RO-1", "EUR-IS-1", "EUR-NO-1", "US-CA-2", "US-GA-2", "US-IL-1",
                    "US-KS-2", "US-MD-1", "US-MO-1", "US-MO-2", "US-NC-1", "US-NC-2", "US-NE-1", "US-WA-1")
-# Preference order from plans/AD-DETECTION-MODERNBERT-POD-3-TRAIN.md §1.
+# Preference order from plans/archive/AD-DETECTION-MODERNBERT-POD-3-TRAIN.md §1.
 ALLOWED = ("A40", "RTX 6000 Ada", "L40", "A100")
 QUERY = """query Availability($input: GpuAvailabilityInput) {
   dataCenters { id name storageSupport

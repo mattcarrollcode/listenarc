@@ -124,7 +124,7 @@ def campaign(parent: Path, *, stage: str, device: str = "auto", precision: str =
             char not in "0123456789abcdef" for char in run_id):
         raise ValueError("legacy/invalid campaign identity; use a fresh campaign directory")
     recipe = {"kind": KIND, "run_id": run_id,
-              "source": "plans/AD-DETECTION-MODERNBERT-POD-1-LOCAL.md",
+              "source": "plans/archive/AD-DETECTION-MODERNBERT-POD-1-LOCAL.md",
               "baseline_architecture": "timed", "ablation_architecture": "text",
               "first_seed": FIRST_SEED, "learning_rates": list(LEARNING_RATES),
               "repeat_seeds": list(REPEAT_SEEDS), "max_epochs": 5,

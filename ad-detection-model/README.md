@@ -6,14 +6,14 @@ pipeline, NextGen/POC trainers, recipes and weights are retired. The new
 `text_ads` package is the only active training implementation. Its small smoke
 checkpoint is an integration test, **not** a qualified or released ad model.
 
-The sole implementation specification is [the training plan](../plans/AD-DETECTION-MODERNBERT-TRAINING.md).
+The sole implementation specification is [the training plan](../docs/ad-model/training-spec.md).
 
 The current cloud plan is the **timing-aware baseline on one Runpod A40 Pod**:
-[local preparation](../plans/AD-DETECTION-MODERNBERT-POD-1-LOCAL.md),
-[launch prep](../plans/AD-DETECTION-MODERNBERT-POD-2-PREPARE.md),
-[Pod training](../plans/AD-DETECTION-MODERNBERT-POD-3-TRAIN.md) and
-[return](../plans/AD-DETECTION-MODERNBERT-POD-4-RETURN.md), with
-[your checklist](../plans/AD-DETECTION-MODERNBERT-POD-CHECKLIST.md). The timed
+[local preparation](../plans/archive/AD-DETECTION-MODERNBERT-POD-1-LOCAL.md),
+[launch prep](../plans/archive/AD-DETECTION-MODERNBERT-POD-2-PREPARE.md),
+[Pod training](../plans/archive/AD-DETECTION-MODERNBERT-POD-3-TRAIN.md) and
+[return](../plans/archive/AD-DETECTION-MODERNBERT-POD-4-RETURN.md), with
+[your checklist](../plans/archive/AD-DETECTION-MODERNBERT-POD-CHECKLIST.md). The timed
 model adds each word's position in the episode (`text_ads/time_features.py`) to
 the token embeddings; a one-run text-only model is kept as an ablation. The Pod
 receives a `git archive` bundle (`python -m text_ads.bundle create`), never a

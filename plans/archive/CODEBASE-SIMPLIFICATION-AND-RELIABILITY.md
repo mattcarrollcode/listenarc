@@ -44,7 +44,7 @@ Priority meanings: **P1** = reliability, data integrity, or broken supported wor
 
 ### B1 — V4's curated input moved, breaking validation and training (P1)
 
-Evidence: `ad-detection-model/configs/minilm-v4.yaml:9` points to `../plans/manual-youtube-video-training-set`; the file is now `plans/previous/manual-youtube-video-training-set`. `v4_train.verify_clean_room` reads the missing path. `tests/test_v4_train.py::test_clean_room_manifest_matches_every_unique_curated_video` fails with `FileNotFoundError`. `v4_corpus.py` also defaults to the old path.
+Evidence: `ad-detection-model/configs/minilm-v4.yaml:9` points to `../plans/manual-youtube-video-training-set`; the file is now `plans/archive/manual-youtube-video-training-set`. `v4_train.verify_clean_room` reads the missing path. `tests/test_v4_train.py::test_clean_room_manifest_matches_every_unique_curated_video` fails with `FileNotFoundError`. `v4_corpus.py` also defaults to the old path.
 
 Plan:
 

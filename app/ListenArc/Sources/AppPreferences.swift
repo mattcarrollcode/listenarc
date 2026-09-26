@@ -22,7 +22,7 @@ enum AdModelSettings {
         boolKey: usesNeuralEngineKey)
 
     /// Off until a device benchmark shows the Neural Engine is faster and
-    /// survives background preparation (plans/CHAPTERS-AND-CODEBASE-FIXES.md
+    /// survives background preparation (plans/archive/CHAPTERS-AND-CODEBASE-FIXES.md
     /// §2.2). A release that fails to load this way falls back to CPU-only.
     static var usesNeuralEngine: Bool {
         get { usesNeuralEngineStore.value }

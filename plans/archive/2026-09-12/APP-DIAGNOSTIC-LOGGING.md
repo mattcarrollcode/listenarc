@@ -3,7 +3,7 @@
 Date: 2026-09-04
 
 Baseline: `c4ebe67fe305253ddc7e9ee545d26cdc621b4243`
-Status: implemented. See [usage, event catalog, and privacy contract](../docs/diagnostics.md) and [implementation evidence](APP-DIAGNOSTIC-LOGGING-IMPLEMENTATION.md). Natural device background failures remain undiagnosed until the user provides a capture; implementation did not change scheduling policy or access a physical device.
+Status: implemented. See [usage, event catalog, and privacy contract](../../../docs/diagnostics.md) and [implementation evidence](APP-DIAGNOSTIC-LOGGING-IMPLEMENTATION.md). Natural device background failures remain undiagnosed until the user provides a capture; implementation did not change scheduling policy or access a physical device.
 
 ## 1. Purpose and non-negotiable requirements
 
