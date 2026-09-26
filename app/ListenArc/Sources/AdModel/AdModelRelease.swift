@@ -331,9 +331,14 @@ enum AdModelReleaseLayout {
         func hashFile(_ file: URL) throws {
             let handle = try FileHandle(forReadingFrom: file)
             defer { try? handle.close() }
-            while let chunk = try handle.read(upToCount: 1_048_576), !chunk.isEmpty {
+            // Each chunk is autoreleased; without a per-chunk pool a 600 MB
+            // model stays resident until the enclosing task ends, and the
+            // several validations of one install exhausted device memory.
+            while try autoreleasepool(invoking: {
+                guard let chunk = try handle.read(upToCount: 1_048_576), !chunk.isEmpty else { return false }
                 digest.update(data: chunk)
-            }
+                return true
+            }) {}
         }
         if isDirectory.boolValue {
             let keys: [URLResourceKey] = [.isRegularFileKey]

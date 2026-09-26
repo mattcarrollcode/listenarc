@@ -522,7 +522,12 @@ enum ModernBERTCandidateRunner {
         let handle = try FileHandle(forReadingFrom: resolved)
         defer { try? handle.close() }
         var digest = SHA256()
-        while let data = try handle.read(upToCount: 1_048_576), !data.isEmpty { digest.update(data: data) }
+        // Drain each autoreleased chunk; see AdModelReleaseLayout.contentSHA256.
+        while try autoreleasepool(invoking: {
+            guard let data = try handle.read(upToCount: 1_048_576), !data.isEmpty else { return false }
+            digest.update(data: data)
+            return true
+        }) {}
         return digest.finalize().hexString
     }
 
