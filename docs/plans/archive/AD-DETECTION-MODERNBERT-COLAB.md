@@ -2,7 +2,7 @@
 
 Status: implementation plan. This document does not launch Colab, transfer data,
 stop the current Mac run, or purchase compute. It is the execution companion to
-[the model training plan](../../docs/ad-model/training-spec.md); that plan remains
+[the model training plan](../../ad-model/training-spec.md); that plan remains
 authoritative for data, model, evaluation and release requirements.
 
 Update: CUDA/BF16 training, input-only validation, and portable training receipts

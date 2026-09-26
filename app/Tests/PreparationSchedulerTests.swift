@@ -4,7 +4,7 @@ import SwiftData
 import XCTest
 @testable import ListenArc
 
-/// plans/archive/SILENT-BACKGROUND-PREPARATION.md: prepare only what was asked for,
+/// docs/plans/archive/SILENT-BACKGROUND-PREPARATION.md: prepare only what was asked for,
 /// in priority order, and in each window only what that window can finish.
 @MainActor
 final class PreparationSchedulerTests: XCTestCase {

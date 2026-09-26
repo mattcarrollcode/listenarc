@@ -24,11 +24,9 @@ the ad-model training code and data, and the project website.
 | `app/Packages/LibraryTransferCore` | Portable library schema, encrypted archives, sync registers. |
 | `app/Tests` | Hosted app, persistence, integration, migration and model contract tests. |
 | `ad-detection-model` | Ad-model training, grading and export, with its corpus and results ([README](ad-detection-model/README.md)). |
-| `design` | Brand asset generators, App Store art and mockups. |
-| `website` | Static project site and its tests. |
+| `brand` | Brand identity (icon and color generators), App Store screenshots, mockups, and the project website ([README](brand/README.md)). |
+| `docs` | Reference documentation and plans ([index](docs/README.md)); active plans in `docs/plans/`, finished ones in `docs/plans/archive/`. |
 | `scripts` | Build number, install, release, verification, and the diagnostics reader. |
-| `docs` | Reference documentation ([index](docs/README.md)). |
-| `plans` | Active plans ([index](plans/README.md)); finished plans in `plans/archive/`. |
 
 ## Build and test
 
@@ -61,5 +59,5 @@ repo-root `.env`. The build number is derived from the source
 
 - [How the app works](docs/app.md): preparation, ad detection, chapters, sync, Watch.
 - [Design system](docs/design-system.md).
-- [Ad detection model](ad-detection-model/README.md) and [what's next](plans/AD-MODEL-NEXT.md).
+- [Ad detection model](ad-detection-model/README.md) and [what's next](docs/plans/AD-MODEL-NEXT.md).
 - [Diagnostic logging](docs/diagnostics.md).

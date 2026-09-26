@@ -143,8 +143,8 @@ def test_upload_allows_unrelated_plan_edit(
     release_repo: tuple[Path, dict[str, str]]
 ) -> None:
     repo, env = release_repo
-    (repo / "plans").mkdir()
-    (repo / "plans/notes.md").write_text("draft\n", encoding="utf-8")
+    (repo / "docs/plans").mkdir(parents=True)
+    (repo / "docs/plans/notes.md").write_text("draft\n", encoding="utf-8")
     # It gets past cleanliness and reaches credential validation.
     result = run_release(repo, env)
     assert "uncommitted app inputs" not in result.stderr

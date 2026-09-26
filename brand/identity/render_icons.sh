@@ -5,7 +5,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-BRAND="$ROOT/design/brand"
+BRAND="$ROOT/brand/identity"
 CATALOG="$ROOT/app/ListenArc/Assets.xcassets"
 CHROME="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 WORK="$(mktemp -d)"

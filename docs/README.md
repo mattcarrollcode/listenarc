@@ -1,5 +1,7 @@
 # Documentation
 
+Reference docs describe how things work today; `plans/` holds work still to do.
+
 | Document | What it covers |
 | --- | --- |
 | [app.md](app.md) | How the app behaves: preparation, background work, ad detection, chapters, backup and sync, Apple Watch, export compatibility. |
@@ -10,6 +12,4 @@
 | [ad-model/training-spec.md](ad-model/training-spec.md) | Data, split and grading rules for the ad model. |
 | [ad-model/2026-09-24-retirement.md](ad-model/2026-09-24-retirement.md) | What the September 24 reset preserved and retired. |
 | [reviews/](reviews/) | Dated repository reviews (September 14 and 20). |
-
-Active plans are in [plans/](../plans/README.md); finished ones are in
-`plans/archive/`.
+| [plans/](plans/README.md) | Active plans; finished and superseded ones in [plans/archive/](plans/archive/). |

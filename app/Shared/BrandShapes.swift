@@ -24,7 +24,7 @@ struct Hatch: View {
 
 /// The ListenArc mark: a baseline, a hatched ad block, and the arc that
 /// takes off before the block and lands after it. Drawn from the same
-/// geometry as the icon masters in design/brand.
+/// geometry as the icon masters in brand/identity.
 struct ArcMark: View {
     var line: Color = Palette.secondary
     var hatch: Color = Palette.hatch

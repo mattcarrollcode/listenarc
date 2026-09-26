@@ -12,7 +12,7 @@ Outcome, and where it departed from the plan:
   eight private members. It gained section marks instead.
 - The optional pointer-based Core ML I/O rewrite was skipped. Real-model parity
   is verified, and the gain is unmeasured.
-- `design/` and `website/` were not merged; retired benchmark replays were deleted.
+- `brand/` and `brand/website/` were not merged; retired benchmark replays were deleted.
 
 Goal: a repository where a newcomer (or Claude) can find the active work, the
 durable reference docs and the code that actually runs, without wading through
@@ -55,8 +55,8 @@ After Phase 1 the root holds only the top-level folders, the three repo files,
 
 ## Phase 2 — Plans: active at the top, everything else archived
 
-New layout: `plans/` holds only work that is still to be done; `plans/archive/`
-holds finished, superseded and historical plans (the current `plans/previous/`
+New layout: `docs/plans/` holds only work that is still to be done; `docs/plans/archive/`
+holds finished, superseded and historical plans (the current `docs/plans/previous/`
 moves into it unchanged, including its `2026-09-12/` folder). Durable reference
 material that describes how things *are* moves to `docs/`.
 
@@ -65,11 +65,11 @@ material that describes how things *are* moves to `docs/`.
 | `AD-DETECTION-MODERNBERT-POD-1..4`, `…-POD-CHECKLIST` | `archive/` | The Pod campaign ran; these are its record. |
 | `AD-DETECTION-MODERNBERT-RUNPOD.md`, `…-COLAB.md` | `archive/` | Superseded by the Pod plan. |
 | `AD-DETECTION-MODERNBERT-TRAINING.md` | `docs/ad-model/training-spec.md` | Still the governing data/grading rules; it is a spec, not a plan. |
-| (new) `AD-MODEL-NEXT.md` | `plans/` | Consolidates the real remaining ad-model work (below). |
+| (new) `AD-MODEL-NEXT.md` | `docs/plans/` | Consolidates the real remaining ad-model work (below). |
 | `CARPLAY-AND-HANDOFF.md`, `CHAPTERS-AND-CODEBASE-FIXES.md`, `SILENT-BACKGROUND-PREPARATION.md`, `UI-OVERHAUL-AND-BRAND.md`, `SCROLLING-PERFORMANCE-FIX.md`, `WATCHDOG-CRASH-FIX.md`, `REPOSITORY-REVIEW-IMPLEMENTATION.md`, `PERFORMANCE-AUDIT.md`, `DATA-TRANSFER-AND-SYNC-IMPLEMENTATION.md`, `LIVE-SYNC-IMPLEMENTATION.md` | `archive/` | Implementation records. Before archiving, copy any "remaining" items into an active plan (see below) so nothing open is buried. |
-| `DATA-TRANSFER-AND-SYNC.md` | `archive/` after extracting its open items into `plans/SYNC-REMAINING.md`, or kept active if most of it is still open | "Partially implemented": decide by counting open vs done items. |
-| `FEEDBACK.md` | Triage into `plans/BACKLOG.md` (open items only, each with a one-line status); archive the original | Several items are done (UI overhaul, Watch app); others are open (playback sound features, chapter list at top of transcript, queued transcription UI). |
-| `website-mock.png` | `design/` | An asset, not a plan. |
+| `DATA-TRANSFER-AND-SYNC.md` | `archive/` after extracting its open items into `docs/plans/SYNC-REMAINING.md`, or kept active if most of it is still open | "Partially implemented": decide by counting open vs done items. |
+| `FEEDBACK.md` | Triage into `docs/plans/BACKLOG.md` (open items only, each with a one-line status); archive the original | Several items are done (UI overhaul, Watch app); others are open (playback sound features, chapter list at top of transcript, queued transcription UI). |
+| `website-mock.png` | `brand/` | An asset, not a plan. |
 | `REPO-CLEANUP.md` (this file) | `archive/` when done | |
 
 `AD-MODEL-NEXT.md` should list, with owners/decisions:
@@ -82,7 +82,7 @@ material that describes how things *are* moves to `docs/`.
   (creative IDs, DAI flags, multi-break groupings);
 - `appStoreReceiptURL` deprecation → `AppTransaction` for the TestFlight gate.
 
-`plans/README.md` becomes a short index: active plans with one-line purpose,
+`docs/plans/README.md` becomes a short index: active plans with one-line purpose,
 a link to `archive/`, and a link to `docs/`.
 
 ## Phase 3 — Docs, `CLAUDE.md` and READMEs
@@ -111,7 +111,7 @@ root one grows past ~150 lines.
 - `ad-detection-model/README.md`: retitle (it still says "Text-only ModernBERT
   reset"); describe the timed baseline, campaign, results layout, and how to
   reproduce; drop the stopped local `full-v1` narrative.
-- `benchmarks/README.md`, `website/README.md`, `corpus-backups/README.md`:
+- `benchmarks/README.md`, `brand/website/README.md`, `corpus-backups/README.md`:
   check each command still runs; fix or delete what doesn't.
 - `docs/`: add `docs/README.md` index; group the two dated reviews under
   `docs/reviews/`; keep `diagnostics.md`, `TRANSFER-ACCEPTANCE.md`; add
@@ -120,8 +120,8 @@ root one grows past ~150 lines.
 
 ## Phase 4 — Top-level folders
 
-Current: `app/`, `ad-detection-model/`, `benchmarks/`, `design/`, `docs/`,
-`plans/`, `scripts/`, `website/`.
+Current: `app/`, `ad-detection-model/`, `benchmarks/`, `brand/`, `docs/`,
+`docs/plans/`, `scripts/`, `brand/website/`.
 
 Recommendation — keep the structure, with two small changes:
 
@@ -130,8 +130,8 @@ Recommendation — keep the structure, with two small changes:
 | `app/` | Keep. | Clear; `project.yml`, packages and tests are already coherent. |
 | `ad-detection-model/` | **Keep the name.** | It is baked into receipts, the source bundle tooling (`bundle.py` subtree), the Swift golden-fixture test path, results and LFS rules. A rename (for example `ml/ad-detection/`) is cosmetic and would break historical receipt paths. |
 | `benchmarks/` | Keep, pruned (Phase 6). | Still run by `scripts/verify.sh`; its golden tests protect the lexical fallback. |
-| `design/` + `website/` | Optional merge into `brand/` (`brand/icons`, `brand/app-store`, `brand/website`). | Both are brand/marketing assets; do it only if you want one fewer top-level folder. |
-| `docs/`, `plans/`, `scripts/` | Keep. | Roles become clear after Phases 2–3. |
+| `brand/` + `brand/website/` | Optional merge into `brand/` (`brand/icons`, `brand/app-store`, `brand/website`). | Both are brand/marketing assets; do it only if you want one fewer top-level folder. |
+| `docs/`, `docs/plans/`, `scripts/` | Keep. | Roles become clear after Phases 2–3. |
 
 ## Phase 5 — App refactors (readability, simplicity, performance)
 
@@ -185,7 +185,7 @@ full suite. Order is by value.
   `test_cleanup_pcm.py`; the Swift `goldentest` guards the lexical engine);
 - move retired-engine material (NextGen/v3 model replays under `data/analysis/`,
   `ASSESSMENT*.md`, SponsorBlock/top-100 acquisition scripts if unused) to
-  `plans/archive/benchmarks/` or delete, keeping git history;
+  `docs/plans/archive/benchmarks/` or delete, keeping git history;
 - rename `ASSESSMENT2.MD` casing if it stays.
 
 ## Phase 7 — Final pass
@@ -198,7 +198,7 @@ full suite. Order is by value.
 
 ## Decisions needed from you
 
-1. Merge `design/` and `website/` into `brand/`? (Recommended: optional; default no.)
+1. Merge `brand/` and `brand/website/` into `brand/`? (Recommended: optional; default no.)
 2. Remove the NextGen and line-level model code outright, or first move it to
    an archive branch/tag? (Recommended: tag the last commit that has it, then delete.)
 3. For retired benchmark data: archive in-repo or delete (history keeps it)?

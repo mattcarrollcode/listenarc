@@ -2,7 +2,7 @@
 
 **Status:** Ready to implement · **Updated:** 2026-08-25 · **Owner:** @mattcarrollcode
 
-This document is a self-contained work order. It is written so an agent can implement every item without asking questions: each work item states the goal, the current state of the code, the design decisions (already made — do not re-litigate them), concrete steps, and acceptance criteria. The previous strategic plan this file replaces lives in git history (`git show 7f1f80e:plans/PLAN.md`); `plans/MVP.md` and `benchmarks/ASSESSMENT*.md` are still current background reading but are not required to do this work.
+This document is a self-contained work order. It is written so an agent can implement every item without asking questions: each work item states the goal, the current state of the code, the design decisions (already made — do not re-litigate them), concrete steps, and acceptance criteria. The previous strategic plan this file replaces lives in git history (`git show 7f1f80e:docs/plans/PLAN.md`); `docs/plans/MVP.md` and `benchmarks/ASSESSMENT*.md` are still current background reading but are not required to do this work.
 
 ---
 
@@ -187,7 +187,7 @@ Implement in the order given in §4. Each item is independently landable.
 - **Feed ordering & appearance** (`FeedView`). `recentEpisodes` becomes: within the existing 30-day window, first all episodes with `!isCompleted` (newest first), then all with `isCompleted` (newest first) — a stable two-key sort. Additionally filter **out** any episode whose retention has lapsed: `isPlayed && playedAt != nil && retention.seconds != nil && Date.now.timeIntervalSince(playedAt!) > retention.seconds!`. Played rows render at `0.5` opacity with a `checkmark.circle.fill` + "Played" caption (green, matching the queue affordance style) replacing the queue button area's spacer — keep the play and queue buttons functional.
 - **Cleanup** (`EpisodeAutomation.cleanupPlayed(context: ModelContext, keeping currentGUID: String?)`). For every episode where retention has lapsed (same predicate as the feed filter), skipping the episode whose `guid == currentGUID`:
   - Delete the audio file (`episode.localURL`), set `localFileName = nil`.
-  - Set `transcriptJSON = nil`; delete all `adSegments` (detector **and** user — both are re-derivable or re-annotatable) and all `chapters`. **Keep `annotations`** — they are the durable ground truth and export material, per `plans/MVP.md` §5.
+  - Set `transcriptJSON = nil`; delete all `adSegments` (detector **and** user — both are re-derivable or re-annotatable) and all `chapters`. **Keep `annotations`** — they are the durable ground truth and export material, per `docs/plans/MVP.md` §5.
   - Set `processing = .none`, `addedToQueueAt = nil`.
   - Save once at the end. `.immediately` (seconds == 0) means the first cleanup pass after an episode is marked played removes its artifacts; `.never` (nil) means cleanup skips it forever.
   - Also, first, backfill: any episode with `isPlayed == false` but `playPosition >= 0.9 * duration` (duration > 0) gets `isPlayed = true, playedAt = .now` — this catches listening that predates this feature; its retention clock starts at backfill time.

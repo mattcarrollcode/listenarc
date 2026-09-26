@@ -2,7 +2,7 @@
 
 Only work that is still to be done lives here. Finished, superseded and
 historical plans are in [archive/](archive/); durable reference material (how
-things work today) is in [docs/](../docs/).
+things work today) is in the rest of [docs/](../README.md).
 
 | Plan | Purpose |
 | --- | --- |

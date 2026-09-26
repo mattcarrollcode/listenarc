@@ -12,7 +12,7 @@ Preparation has four visible stages: Download, Transcribe, Ads, and Chapters. Ch
 
 ## Background preparation
 
-ListenArc prepares only what was asked for: the episode playing, **Prepare now**, the queue when **Automatically prepare queued episodes** is on (including episodes a show's **Add new episodes to queue** puts there), and a show's **Prepare latest episodes**. `PreparationScheduler` orders that work in those tiers and starts, in each window, only the stages the window can finish: everything in the foreground and in `BGProcessingTask`s (one request requires power, one does not; **Only run background processing while charging** withdraws the second), downloads and a short ad pass in the ~30 seconds after leaving the app, and downloads alone in feed refreshes and download deliveries. Nothing shows system UI — there are no continued-processing tasks or notifications — so an episode left mid-way finishes while charging or at the next open. Settings → Developer shows the last 20 background windows and how much was ready at the last open. Design and device acceptance: [plans/archive/SILENT-BACKGROUND-PREPARATION.md](../plans/archive/SILENT-BACKGROUND-PREPARATION.md).
+ListenArc prepares only what was asked for: the episode playing, **Prepare now**, the queue when **Automatically prepare queued episodes** is on (including episodes a show's **Add new episodes to queue** puts there), and a show's **Prepare latest episodes**. `PreparationScheduler` orders that work in those tiers and starts, in each window, only the stages the window can finish: everything in the foreground and in `BGProcessingTask`s (one request requires power, one does not; **Only run background processing while charging** withdraws the second), downloads and a short ad pass in the ~30 seconds after leaving the app, and downloads alone in feed refreshes and download deliveries. Nothing shows system UI — there are no continued-processing tasks or notifications — so an episode left mid-way finishes while charging or at the next open. Settings → Developer shows the last 20 background windows and how much was ready at the last open. Design and device acceptance: [docs/plans/archive/SILENT-BACKGROUND-PREPARATION.md](plans/archive/SILENT-BACKGROUND-PREPARATION.md).
 
 ## Ad detection
 
@@ -51,7 +51,7 @@ iCloud Drive and AirDrop can carry the archive.
 sync, including exact downloads and prepared results. Nearby pairing needs no
 account; iCloud uses the same Apple Account across devices. Production CloudKit
 schema deployment and two-phone qualification are still release gates; see
-[plans/SYNC-REMAINING.md](../plans/SYNC-REMAINING.md) and the
+[docs/plans/SYNC-REMAINING.md](plans/SYNC-REMAINING.md) and the
 [device acceptance procedure](TRANSFER-ACCEPTANCE.md).
 
 ## Apple Watch

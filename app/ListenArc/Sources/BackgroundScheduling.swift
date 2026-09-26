@@ -7,7 +7,7 @@ import UIKit
 
 /// Owns the app's `BGTaskScheduler` requests and launch handlers. What to
 /// prepare, and in which order, is `PreparationScheduler`'s; this type only
-/// asks iOS for windows and spends them (plans/archive/SILENT-BACKGROUND-PREPARATION.md).
+/// asks iOS for windows and spends them (docs/plans/archive/SILENT-BACKGROUND-PREPARATION.md).
 ///
 /// Nothing here shows system UI. There are no continued-processing tasks: a
 /// preparation someone leaves mid-way continues in the leaving grace window,

@@ -16,7 +16,7 @@ smoke below are mandatory acceptance tests, not steps we claim already passed.
 No paid Pod was launched, and local Mac training remains stopped.
 
 The scientific/release requirements in
-[AD-DETECTION-MODERNBERT-TRAINING.md](../../docs/ad-model/training-spec.md) remain
+[AD-DETECTION-MODERNBERT-TRAINING.md](../../ad-model/training-spec.md) remain
 authoritative. This is an execution workflow, not permission to weaken those gates.
 
 ## 2. What is included
@@ -65,8 +65,8 @@ git add ad-detection-model/.gitignore ad-detection-model/README.md \
   ad-detection-model/text_ads/finalize.py \
   ad-detection-model/tests/test_runpod.py ad-detection-model/tests/test_cuda_training.py \
   ad-detection-model/tests/test_corpus.py ad-detection-model/tests/test_finalize.py \
-  plans/AD-DETECTION-MODERNBERT-RUNPOD.md plans/README.md \
-  plans/AD-DETECTION-MODERNBERT-COLAB.md
+  docs/plans/AD-DETECTION-MODERNBERT-RUNPOD.md docs/plans/README.md \
+  docs/plans/AD-DETECTION-MODERNBERT-COLAB.md
 git diff --cached --stat
 git commit -m "Prepare reproducible ModernBERT CUDA training on Runpod A100"
 git push origin HEAD

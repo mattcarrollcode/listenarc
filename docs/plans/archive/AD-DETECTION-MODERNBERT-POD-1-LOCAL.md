@@ -48,7 +48,7 @@ approval before Stage A and again before Stage B.
 Detail and assumptions: [Phase 3 §2](AD-DETECTION-MODERNBERT-POD-3-TRAIN.md#2-cost-and-time-estimate).
 If the gate stops the campaign after Stage A, the total is ~$10.
 
-The [training plan](../../docs/ad-model/training-spec.md) still governs data,
+The [training plan](../../ad-model/training-spec.md) still governs data,
 decoding, safety and release requirements; this adds timing inputs and waives
 none of it. This supersedes the text-only [A100 Pod handoff](AD-DETECTION-MODERNBERT-RUNPOD.md)
 and reuses its scripts (`setup-runpod.sh`, `train-runpod.sh`, `text_ads/runpod.py`).

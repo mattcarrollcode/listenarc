@@ -4,7 +4,7 @@ import Foundation
 // MARK: - Background window history
 
 /// One window of runtime and what it achieved. The history is how the device
-/// acceptance in plans/archive/SILENT-BACKGROUND-PREPARATION.md is judged.
+/// acceptance in docs/plans/archive/SILENT-BACKGROUND-PREPARATION.md is judged.
 struct BackgroundWindowRecord: Codable, Equatable, Identifiable, Sendable {
     var id = UUID()
     let kind: String

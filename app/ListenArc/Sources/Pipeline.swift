@@ -25,7 +25,7 @@ enum PreparationResult: String {
 /// download → transcribe → find ads, in that order.
 ///
 /// Ads come before chapters because ads gate playback and chapters don't
-/// (plans/archive/PLAN.md D4). Processing runs front-to-back so the head of the
+/// (docs/plans/archive/PLAN.md D4). Processing runs front-to-back so the head of the
 /// episode — where pre-rolls live — is covered first. Chapters follow in
 /// `ChapterWorker` once an episode is ready.
 ///

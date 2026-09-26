@@ -7,7 +7,7 @@ preview** (seed 20260926 epoch 5, the lowest development false-skip rate; decode
 threshold +0.5, temperature 0.75). How it was trained and graded:
 [the Pod campaign record](archive/AD-DETECTION-MODERNBERT-POD-1-LOCAL.md) (phases 1–4)
 and `ad-detection-model/results/`. Data and grading rules:
-[training spec](../docs/ad-model/training-spec.md).
+[training spec](../ad-model/training-spec.md).
 
 Human32 (PyTorch path, graded once): recall 90.5%, precision 96.5%, content
 wrongly skipped 0.27%, 0 of 4 ad-free episodes touched. Release gates not met.

@@ -9,7 +9,7 @@ ablation only.
 The shipped model is an **unqualified, owner-approved preview** from the
 `timing-v1` campaign (seed 20260926, epoch 5, lowest development false-skip
 rate). Results and receipts are in [`results/`](results/); open work is in
-[plans/AD-MODEL-NEXT.md](../plans/AD-MODEL-NEXT.md). Data and grading rules are
+[docs/plans/AD-MODEL-NEXT.md](../docs/plans/AD-MODEL-NEXT.md). Data and grading rules are
 in the [training spec](../docs/ad-model/training-spec.md).
 
 ## Layout
@@ -59,7 +59,7 @@ commands from this directory with `HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1`.
 On a GPU Pod the same campaign runs through `scripts/train-runpod.sh`. The Pod
 receives a `git archive` bundle, never a clone, and the Linux setup excludes
 Core ML. The history of that run is in the archived Pod plans
-([plans/archive/](../plans/archive/)).
+([docs/plans/archive/](../docs/plans/archive/)).
 
 ## Modules
 

@@ -2,15 +2,15 @@
 # Composes App Store screenshots (1320 × 2868, the 6.9" size) from simulator
 # captures: a headline in Literata over the ink ground, and the screen below.
 #
-#   design/app-store/compose.sh <directory of captures>
+#   brand/app-store/compose.sh <directory of captures>
 #
 # Captures come from Debug builds launched with -selectedTab and -debugScreen
-# (see the README's Design system section).
+# (see docs/design-system.md).
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 SHOTS="${1:?directory of simulator captures}"
-OUT="$ROOT/design/app-store"
+OUT="$ROOT/brand/app-store"
 FONT="$ROOT/app/ListenArc/Resources/Fonts/LiterataDisplay-SemiBold.ttf"
 CHROME="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 WORK="$(mktemp -d)"

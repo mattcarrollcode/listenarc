@@ -9,8 +9,9 @@ Start with [README.md](README.md) (map, build, release) and [docs/](docs/README.
   Ad model runtime is `app/ListenArc/Sources/AdModel/`; pure detection is
   `app/Packages/AdDetectionCore`.
 - Ad model training/grading: `ad-detection-model/` (Python package `text_ads`).
-- Plans: active ones at the top of `plans/` (indexed in `plans/README.md`);
-  finished ones move to `plans/archive/`. Reference docs go in `docs/`.
+- Docs: reference docs in `docs/`; active plans at the top of `docs/plans/`
+  (indexed in its README); finished plans move to `docs/plans/archive/`.
+- Brand assets, App Store art and the website: `brand/`.
 - Removed code is reachable through `archive/*` git tags (for example
   `archive/retired-ad-models`), not kept in the tree.
 

@@ -82,7 +82,7 @@ enum PreparationStage: String, Sendable, CaseIterable {
 }
 
 /// The execution contexts iOS gives the app, and what each may start (G5 in
-/// plans/archive/SILENT-BACKGROUND-PREPARATION.md). None of them shows system UI (G4):
+/// docs/plans/archive/SILENT-BACKGROUND-PREPARATION.md). None of them shows system UI (G4):
 /// the app never submits a continued-processing task.
 enum PreparationWindow: String, Sendable, CaseIterable {
     case foreground

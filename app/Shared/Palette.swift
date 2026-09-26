@@ -2,7 +2,7 @@ import SwiftUI
 
 /// The brand palette. Every color is a color set in `Assets.xcassets/Colors`
 /// with light, dark, and high-contrast appearances, generated from
-/// `design/brand/make_brand_assets.py`. Views use these roles, never literals.
+/// `brand/identity/make_brand_assets.py`. Views use these roles, never literals.
 ///
 /// The one rule the palette encodes: Highlighter is a wash behind text on
 /// paper and a stroke only on ink.

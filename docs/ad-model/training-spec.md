@@ -2,7 +2,7 @@
 
 Status: implemented. The timed model was trained on Runpod (`timing-v1`) and
 ships as an unqualified, owner-approved preview; release qualification is still
-open ([plans/AD-MODEL-NEXT.md](../../plans/AD-MODEL-NEXT.md)). Written
+open ([docs/plans/AD-MODEL-NEXT.md](../plans/AD-MODEL-NEXT.md)). Written
 September 24, 2026; the timing features were added afterward.
 This is the only active ad-model training specification. It supersedes the removed acquisition,
 NextGen, SponsorBlock, browser, POC, recovery, and multi-model recipes.

@@ -127,11 +127,11 @@ Only two policy values can change the output: `decode.enterThreshold` and `merge
 
 That is ~520 lines of live, correct, carefully tested code whose only production effect is a handful of decorative strings appended to `AdSegment.evidence` (`"prior:pre-roll"`, `"score:1.234"`, `"decode:passthrough"`, `"rule:selfPromoDemote"`) — strings the UI never shows, because `DetectedRow` renders only `segment.evidence.first`.
 
-This is not an argument to delete the engine. `plans/AD-ENGINE-MATRIX-BENCHMARK.md` makes clear passthrough is a deliberate, temporary coverage-first stance while the matrix benchmark runs, and the gated path is the intended destination. It *is* an argument to:
+This is not an argument to delete the engine. `docs/plans/AD-ENGINE-MATRIX-BENCHMARK.md` makes clear passthrough is a deliberate, temporary coverage-first stance while the matrix benchmark runs, and the gated path is the intended destination. It *is* an argument to:
 
 1. **Make the cost conditional.** `buildLineFeatures`' long-range block, `AdRules.evaluate`, and the whole `Trace` array should be skipped when `policy.passthrough` is true and nothing is consuming traces. This is a pure win: same output, less work per episode.
 2. **Write down that this is temporary**, in `AdEnginePolicy`'s doc comment, with the condition for flipping it back. Right now a reader has to cross-reference a benchmark plan to learn that most of the file is dormant.
-3. **Decide about `acceptLogOdds`.** `plans/AD-ENGINE-MATRIX-BENCHMARK.md` §1.5 already records that sweeping it is a no-op under the shipped policy (finding M5). That is a live footgun for anyone tuning the engine.
+3. **Decide about `acceptLogOdds`.** `docs/plans/AD-ENGINE-MATRIX-BENCHMARK.md` §1.5 already records that sweeping it is a no-op under the shipped policy (finding M5). That is a live footgun for anyone tuning the engine.
 
 ### 2.2 The shipped model reports its own release gate as failed, and nothing reads it — **Medium**
 
@@ -702,4 +702,4 @@ Ranked by (user impact ÷ effort). Nothing here changes detection behaviour exce
 - **§7.5 (audio session on pause)** is a judgement call about a documented-but-unusual choice, not a proven defect. It needs a Bluetooth device to settle.
 - **§4.7** assumes SwiftUI re-evaluates the named computed properties on each body pass. `AdTimeline` specifically may be skipped by SwiftUI's structural comparison since its inputs are a class reference and a `Double`; I did not instrument it.
 - **Migration cost** of removing the SwiftData fields in §3.1 against real user stores.
-- **`plans/AD-ENGINE-MATRIX-BENCHMARK.md` status.** It is marked "Plan; not started". If it has since run, some of §2.1's framing (passthrough as temporary) may already be resolved.
+- **`docs/plans/AD-ENGINE-MATRIX-BENCHMARK.md` status.** It is marked "Plan; not started". If it has since run, some of §2.1's framing (passthrough as temporary) may already be resolved.

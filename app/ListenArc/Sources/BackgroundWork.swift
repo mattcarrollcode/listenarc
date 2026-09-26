@@ -13,7 +13,7 @@ import Foundation
 ///   They are discretionary: iOS decides when.
 ///
 /// None of it shows system UI. The app no longer submits continued-processing
-/// tasks (plans/archive/SILENT-BACKGROUND-PREPARATION.md, G4), so background work is
+/// tasks (docs/plans/archive/SILENT-BACKGROUND-PREPARATION.md, G4), so background work is
 /// an optimisation, never a guarantee: everything also happens in the
 /// foreground, and every stage is resumable.
 enum BackgroundIdentifiers {

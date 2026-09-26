@@ -57,7 +57,7 @@ So W1 is not a fix to broken advance logic; it is building the advance path that
 3. **The 90% mark does *not* unqueue.** `persistPosition` already flips `isPlayed` at 90% for feed ordering; yanking a row out of the queue while the user is still listening would be surprising. Only actual completion (end of item, or an ad skip that lands at the end) unqueues.
 4. **Replaying a finished episode starts from 0.** Without this, `load` would seek to a stored position at the very end, immediately fire end-of-item, and auto-advance again — an infinite skip through the queue. This guard is mandatory, not optional polish.
 5. **Auto-advance never triggers processing.** `PlayerService` stays free of any `Pipeline` dependency; `RootView`'s foreground catch-up and the background tasks already prepare queued episodes.
-6. **Reprocessing preserves user ground truth.** Re-running any stage deletes detector `AdSegment`s and `Chapter`s only. User segments (`source == .user`) and every `Annotation` survive — they are the training data the export feature exists to collect (`plans/MVP.md` §5).
+6. **Reprocessing preserves user ground truth.** Re-running any stage deletes detector `AdSegment`s and `Chapter`s only. User segments (`source == .user`) and every `Annotation` survive — they are the training data the export feature exists to collect (`docs/plans/MVP.md` §5).
 
 ---
 

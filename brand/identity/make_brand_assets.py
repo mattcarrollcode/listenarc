@@ -1,10 +1,10 @@
 """Generates ListenArc's brand assets from one set of definitions.
 
 Writes the color sets into the app's asset catalog and the icon SVG masters
-into design/brand. `render_icons.sh` rasterizes the masters into the app icon
+into brand/identity. `render_icons.sh` rasterizes the masters into the app icon
 sets. Run from the repository root:
 
-    python3 design/brand/make_brand_assets.py
+    python3 brand/identity/make_brand_assets.py
 """
 import json
 import pathlib
@@ -12,7 +12,7 @@ import pathlib
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 # Colors live in the catalog the app and the widget extension share.
 CATALOG = ROOT / "app/Shared/Brand.xcassets"
-BRAND = ROOT / "design/brand"
+BRAND = ROOT / "brand/identity"
 
 # name: (light, dark, light high contrast, dark high contrast), as #RRGGBB or #RRGGBBAA
 COLORS = {

@@ -113,8 +113,8 @@ GitHub `main`, and `scripts/release.sh` successfully archived and uploaded
 version **1.0 (97.984599564)** to App Store Connect. Upload does not establish
 CloudKit server readiness or physical-device qualification.
 
-Schema source: [app/CloudKit/Library.ckdb](../../app/CloudKit/Library.ckdb).
-Tooling: [scripts/cloudkit-schema.sh](../../scripts/cloudkit-schema.sh).
+Schema source: [app/CloudKit/Library.ckdb](../../../app/CloudKit/Library.ckdb).
+Tooling: [scripts/cloudkit-schema.sh](../../../scripts/cloudkit-schema.sh).
 
 ### Provisioning and production handoff
 
@@ -192,7 +192,7 @@ app could not access Keychain (`-34018`), and a separately ad-hoc signed copy
 failed to launch. The simulator test suite passed, but the settings UI still
 needs a smoke check in a normally signed installation.
 
-Remaining qualification follows [docs/TRANSFER-ACCEPTANCE.md](../../docs/TRANSFER-ACCEPTANCE.md):
+Remaining qualification follows [docs/TRANSFER-ACCEPTANCE.md](../../TRANSFER-ACCEPTANCE.md):
 
 1. Provision/validate/promote the CloudKit schema with developer authorization.
 2. Run two signed phones through CloudKit and nearby discovery, offline edits,

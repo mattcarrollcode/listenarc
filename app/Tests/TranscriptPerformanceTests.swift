@@ -2,7 +2,7 @@ import Foundation
 import XCTest
 @testable import ListenArc
 
-/// Quantifies the fix in plans/PERFORMANCE-AND-FIXES.md §2.1 against the same
+/// Quantifies the fix in docs/plans/PERFORMANCE-AND-FIXES.md §2.1 against the same
 /// 1,327-line fixture the plan names, and guards the regression.
 ///
 /// This measures *one body pass* — the work `AnnotationView.body` did every

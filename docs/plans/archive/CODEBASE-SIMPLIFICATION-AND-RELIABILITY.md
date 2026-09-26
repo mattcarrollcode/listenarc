@@ -44,7 +44,7 @@ Priority meanings: **P1** = reliability, data integrity, or broken supported wor
 
 ### B1 — V4's curated input moved, breaking validation and training (P1)
 
-Evidence: `ad-detection-model/configs/minilm-v4.yaml:9` points to `../plans/manual-youtube-video-training-set`; the file is now `plans/archive/manual-youtube-video-training-set`. `v4_train.verify_clean_room` reads the missing path. `tests/test_v4_train.py::test_clean_room_manifest_matches_every_unique_curated_video` fails with `FileNotFoundError`. `v4_corpus.py` also defaults to the old path.
+Evidence: `ad-detection-model/configs/minilm-v4.yaml:9` points to `../plans/manual-youtube-video-training-set`; the file is now `docs/plans/archive/manual-youtube-video-training-set`. `v4_train.verify_clean_room` reads the missing path. `tests/test_v4_train.py::test_clean_room_manifest_matches_every_unique_curated_video` fails with `FileNotFoundError`. `v4_corpus.py` also defaults to the old path.
 
 Plan:
 
@@ -156,7 +156,7 @@ Acceptance: a temporary failure followed by recovery works without relaunch; can
 
 ### B12 — Website reveal animation hides content when JavaScript fails (P2)
 
-Evidence: `website/styles.css:206` defaults `.reveal` to `opacity: 0`; only `script.js` adds visibility. The IntersectionObserver fallback runs only if JavaScript itself runs. Most page content remains invisible when the script fails or is disabled, except under reduced-motion styling.
+Evidence: `brand/website/styles.css:206` defaults `.reveal` to `opacity: 0`; only `script.js` adds visibility. The IntersectionObserver fallback runs only if JavaScript itself runs. Most page content remains invisible when the script fails or is disabled, except under reduced-motion styling.
 
 Plan: make content visible by default and enable initial hiding only after animation enhancement initializes. Keep reduced-motion behavior. Validate mobile navigation keyboard focus, Escape/close behavior, focus visibility, and narrow layouts. Keep the static site static; no framework migration is justified by this issue.
 
@@ -242,7 +242,7 @@ Acceptance: incomplete imports, stale compiled caches, wrong vocabulary/config, 
 
 ## 6. Reconcile existing feedback and deferred product work
 
-`plans/FEEDBACK.md` is a backlog, not proof that each issue is still open:
+`docs/plans/FEEDBACK.md` is a backlog, not proof that each issue is still open:
 
 - Excess preparation jobs already enter `PipelineAdmission`; transcription has a separate capacity queue. Validate queue ordering, displayed waiting state, cancellation, and promotion rather than implementing another queue.
 - `Pipeline.forecast` already derives completed stages from durable data, and successful progress is discarded. Reproduce any remaining “downloaded only” report with a migrated/real store before changing presentation.
