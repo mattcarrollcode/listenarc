@@ -642,12 +642,10 @@ final class Pipeline {
         renumberWaiting()
     }
 
-    /// Re-run detection on a stored transcript. After signal reuse, the
-    /// 1,327-line/82-minute audit fixture measures 639 ms in a Debug iPhone 17
-    /// Pro simulator run (down from 833 ms), entirely off the main actor. The
-    /// v3 Core ML actor pass is measured separately by the release-parity test
-    /// (7.21 s for its 783-line fixture under macOS Core ML; the physical-device
-    /// release benchmark remains 0.862 s per 60 minutes of audio).
+    // MARK: - Rescan and reprocess
+
+    /// Re-run detection on a stored transcript, entirely off the main actor.
+    /// Chapters already generated for the same transcript stay current.
     func redetect(_ episode: Episode) {
         guard !libraryTransferSuspended else { return }
         let diagnosticSpan = DiagnosticSpan.begin("Pipeline.redetect")
@@ -777,6 +775,8 @@ final class Pipeline {
         }
     }
 
+    // MARK: - Progress and job bookkeeping
+
     private func setProgress(_ guid: String, value: PipelineProgress) {
         progressPresenter.set(guid, value: value)
     }
@@ -856,6 +856,8 @@ final class Pipeline {
     private func discardSuccessfulProgress(_ guid: String) {
         progressPresenter.discardIfSuccessful(guid)
     }
+
+    // MARK: - Ad detection
 
     /// Where the ad stage's bar stands after each part of the pass finishes.
     /// Weighted by measured cost: the per-window Core ML pass dominates, so it
@@ -1094,6 +1096,8 @@ final class Pipeline {
             }
         }
     }
+
+    // MARK: - Generation guards
 
     private func requireCurrentGeneration(
         _ generation: String, episodeID: String
