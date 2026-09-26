@@ -31,10 +31,10 @@ benchmarks/devicebench/build/
 benchmarks/tools/*.dSYM
 app/.build*/
 app/build/
-app/ListenArc/Resources/AdModel/ModernBERTPOC/
+app/Packages/*/build/
 app/.uv-cache/
 app/*.xcodeproj/
 benchmarks/goldentest/.build/
 
-# Local App Store Connect credentials; copy .env.example.
+# Local release settings (ASC_KEY_PATH, ASC_BETA_GROUP_ID); keys live in .secrets/.
 .env

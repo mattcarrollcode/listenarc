@@ -1,6 +1,18 @@
 # Repository cleanup
 
-Status: plan, September 26, 2026. Nothing here is implemented yet.
+Status: done, September 26, 2026 (commits `6cfb1de` through the phase 7 commit).
+
+Outcome, and where it departed from the plan:
+- Retired model code was tagged `archive/retired-ad-models` (local tag) before
+  deletion. The `ad-quality-replay` tool and ~80 MB of tracked package build
+  output were also removed.
+- `train.py`'s selection metrics went to `selection.py`, not `evaluation.py`, so
+  it isn't confused with the graded `evaluate.py`.
+- `Pipeline.swift` was not split: moving the detection path would have widened
+  eight private members. It gained section marks instead.
+- The optional pointer-based Core ML I/O rewrite was skipped. Real-model parity
+  is verified, and the gain is unmeasured.
+- `design/` and `website/` were not merged; retired benchmark replays were deleted.
 
 Goal: a repository where a newcomer (or Claude) can find the active work, the
 durable reference docs and the code that actually runs, without wading through
