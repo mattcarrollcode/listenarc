@@ -32,7 +32,11 @@ Detection runs on the stored transcript. The bundled timed ModernBERT model
 scores that a semi-Markov decoder turns into ad intervals. The engine in
 `AdDetectionCore` then fuses them with the lexical rules under
 `engine-policy.json`. If the model is missing, invalid or fails, the lexical
-detector still produces a result.
+detector still produces a result. Two rules then clean up the final blocks
+(`AdBlockCleanup`): ads less than 10 s apart become one ad, gap included, and
+an ad shorter than 10 s is dropped unless it is within the first or last two
+minutes. Each show has a **Skip ads** switch in its settings; with it off, the
+show's ads are still found and marked but never skipped, on iPhone or Watch.
 
 - **Install:** the app installs the bundled release into `Documents/models` and
   validates it against `manifest.json`. An installed release from a retired

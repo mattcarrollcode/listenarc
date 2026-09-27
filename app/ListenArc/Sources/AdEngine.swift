@@ -133,3 +133,17 @@ enum AdEngine {
     }
 #endif
 }
+
+extension AdBlockCleanup {
+    static func apply(_ blocks: [AdEngineResult.Block], duration: Double) -> [AdEngineResult.Block] {
+        apply(blocks, duration: duration, start: \.start, end: \.end) { a, b in
+            AdEngineResult.Block(
+                start: min(a.start, b.start), end: max(a.end, b.end),
+                confidence: max(a.confidence, b.confidence),
+                source: a.source == b.source ? a.source : .model,
+                evidence: Array(Set(a.evidence + b.evidence)).sorted() + ["rule:gap-bridged"],
+                score: max(a.score, b.score),
+                lineRange: a.lineRange.map { x in b.lineRange.map { min(x.lowerBound, $0.lowerBound)...max(x.upperBound, $0.upperBound) } ?? x } ?? b.lineRange)
+        }
+    }
+}

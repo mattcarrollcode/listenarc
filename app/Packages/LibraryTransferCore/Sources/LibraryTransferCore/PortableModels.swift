@@ -18,6 +18,7 @@ public struct PortablePodcast: Codable, Equatable, Sendable {
     public var autoQueueNewEpisodes: Bool? = nil
     public var autoPrepareEpisodeCount: Int? = nil
     public var transcriptLanguageCode: String? = nil
+    public var skipsAds: Bool? = nil
     public init(feedURL: String, isFollowed: Bool, title: String, author: String, summary: String, addedAt: Date) {
         self.feedURL = feedURL
         self.isFollowed = isFollowed

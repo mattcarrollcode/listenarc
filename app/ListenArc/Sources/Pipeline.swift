@@ -994,7 +994,7 @@ final class Pipeline {
         }
 
         var committedSegments: [DetectionSegmentCommit] = []
-        for block in result.blocks {
+        for block in AdBlockCleanup.apply(result.blocks, duration: duration) {
             guard block.source != .model || denseDetectionResult != nil else { continue }
 
             committedSegments.append(DetectionSegmentCommit(

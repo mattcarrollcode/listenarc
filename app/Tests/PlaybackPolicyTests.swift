@@ -295,6 +295,17 @@ final class PlaybackPolicyTests: XCTestCase {
         XCTAssertEqual(ids("elsewhere"), ["a", "b", "c"])
     }
 
+    func testSleepTimerPausesPlayback() async throws {
+        let (player, transport, _) = makePlayer()
+        let item = episode("sleep", duration: 900)
+        player.load(item, autoplay: true)
+        transport.emit(.state(generation: transport.loads.last!.generation, .playing))
+        player.sleepTimer = .at(.now.addingTimeInterval(0.2))
+        try await Task.sleep(for: .milliseconds(600))
+        XCTAssertGreaterThan(transport.pauseCount, 0, "the timer paused playback")
+        XCTAssertEqual(player.sleepTimer, .off)
+    }
+
     func testTransportReducerAndCompletionRejectInvalidInputs() {
         var state = PlaybackTransportState()
         state.requestPlay()

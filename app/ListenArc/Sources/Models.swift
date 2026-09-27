@@ -54,6 +54,8 @@ enum UserOverride: Int, Codable, Sendable { case none = 0, notAnAd, adjusted }
     // lightweight migration.
     var autoQueueNewEpisodes: Bool?
     var autoPrepareEpisodeCount: Int?
+    /// Per-show ad skipping. Nil (every existing show) means on.
+    var skipsAds: Bool?
     /// Explicit BCP-47 transcription language. Nil means the device locale
     /// with the existing English fallback.
     var transcriptLanguageCode: String?
@@ -78,6 +80,7 @@ enum UserOverride: Int, Codable, Sendable { case none = 0, notAnAd, adjusted }
     }
 
     var queuesNewEpisodes: Bool { autoQueueNewEpisodes ?? false }
+    var skipsAdsEnabled: Bool { skipsAds ?? true }
     var preparesLatestCount: Int { max(0, autoPrepareEpisodeCount ?? 0) }
     var podcastID: String { stableID ?? feedURL }
 

@@ -91,6 +91,7 @@ struct RootView: View {
                 WatchSync.shared.sync()
             }
             if phase == .active {
+                player.checkSleepDeadline()
                 if returningFromBackground {
                     returningFromBackground = false
                     PreparationScheduler.recordReadinessAtOpen(in: context)

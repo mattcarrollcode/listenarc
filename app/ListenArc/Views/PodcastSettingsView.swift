@@ -65,6 +65,19 @@ struct PodcastSettingsView: View {
             }
 
             Section {
+                Toggle("Skip ads", isOn: Binding(
+                    get: { podcast.skipsAdsEnabled },
+                    set: { value in
+                        guard save({ podcast.skipsAds = value ? nil : false }) else { return }
+                        WatchSync.shared.sync()
+                    }))
+            } header: {
+                Text("Ads")
+            } footer: {
+                Text("Turn off to hear this show's ads. They are still found and marked in the transcript.")
+            }
+
+            Section {
                 Picker("Prepare latest episodes", selection: Binding(
                     get: { podcast.preparesLatestCount },
                     set: { value in

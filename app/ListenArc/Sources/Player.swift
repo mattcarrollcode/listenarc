@@ -343,14 +343,25 @@ final class PlayerService: NSObject {
     private func scheduleSleepTimer() {
         sleepTask?.cancel()
         sleepTask = nil
+        Diagnostics.emit("playback.sleep_timer", outcome: "started", episode: current?.episodeID,
+                         fields: ["timer": "\(sleepTimer)"])
         guard case .at(let date) = sleepTimer else { return }
         sleepTask = Task { [weak self] in
             let delay = date.timeIntervalSinceNow
             if delay > 0 { try? await Task.sleep(for: .seconds(delay)) }
-            guard !Task.isCancelled, let self else { return }
-            self.pause()
-            self.sleepTimer = .off
+            guard !Task.isCancelled else { return }
+            self?.checkSleepDeadline()
         }
+    }
+
+    /// Also checked on every playback position update, which keeps arriving
+    /// while audio plays in the background, so the timer does not depend on a
+    /// single scheduled wake-up.
+    func checkSleepDeadline(now: Date = .now) {
+        guard case .at(let date) = sleepTimer, now >= date else { return }
+        sleepTimer = .off
+        Diagnostics.emit("playback.sleep_timer", outcome: "succeeded", episode: current?.episodeID)
+        pause()
     }
 
     func dismissSkipToast() { lastSkip = nil }
@@ -390,6 +401,7 @@ final class PlayerService: NSObject {
             transportState.fail(message)
             publishNowPlaying()
         case let .position(_, seconds):
+            checkSleepDeadline()
             tick(seconds)
         case let .duration(_, seconds):
             if assetDuration == nil || abs((assetDuration ?? 0) - seconds) > 0.001 {
@@ -445,7 +457,7 @@ final class PlayerService: NSObject {
             publishNowPlaying()
         }
 
-        guard skipAdsEnabled, current != nil,
+        guard skipAdsEnabled, current?.podcast?.skipsAdsEnabled ?? true, current != nil,
               let target = PlaybackSkipPolicy.target(
                 at: safeTime,
                 segments: playbackSegments,
@@ -484,6 +496,8 @@ final class PlayerService: NSObject {
         time = finished.playPosition
 
         if sleepTimer == .endOfEpisode {
+            Diagnostics.emit("playback.sleep_timer", outcome: "succeeded", episode: finished.episodeID,
+                             fields: ["timer": "endOfEpisode"])
             sleepTimer = .off
             pause()
             return

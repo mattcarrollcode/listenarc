@@ -16,6 +16,7 @@ extension PortablePodcast {
         self.autoQueueNewEpisodes = model.autoQueueNewEpisodes
         self.autoPrepareEpisodeCount = model.autoPrepareEpisodeCount
         self.transcriptLanguageCode = model.transcriptLanguageCode
+        self.skipsAds = model.skipsAds
     }
     @MainActor func apply(to model: Podcast) {
         model.feedURL = feedURL
@@ -33,6 +34,7 @@ extension PortablePodcast {
         model.autoQueueNewEpisodes = autoQueueNewEpisodes
         model.autoPrepareEpisodeCount = autoPrepareEpisodeCount
         model.transcriptLanguageCode = transcriptLanguageCode
+        model.skipsAds = skipsAds
     }
 }
 
