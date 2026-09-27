@@ -21,3 +21,6 @@ app/*.xcodeproj/
 
 # Local release settings (ASC_KEY_PATH, ASC_BETA_GROUP_ID); keys live in .secrets/.
 .env
+
+# Per-user Xcode state.
+xcuserdata/
