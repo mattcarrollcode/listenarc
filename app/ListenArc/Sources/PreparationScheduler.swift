@@ -68,6 +68,7 @@ enum PreparationScheduler {
         contextProvider = context
         pipelineProvider = pipeline
         playerProvider = player
+        BackgroundRuntime.workCompleted = { updatePlaybackWindow() }
         guard playbackObserver == nil else { return }
         playbackObserver = NotificationCenter.default.addObserver(
             forName: .listenArcPlaybackStateDidChange, object: nil, queue: .main
@@ -305,31 +306,43 @@ enum PreparationScheduler {
         updatePlaybackWindow()
     }
 
-    /// Experiment, off by default: while audio plays in the background,
-    /// prepare the next queued episode (and only that one). Every window is
-    /// recorded with its CPU time so the cost can be judged on device.
+    /// On by default: while audio plays in the background, prepare the
+    /// playing episode first, then Up Next in order, one episode at a time.
+    /// Every window is recorded with its CPU time so the cost can be judged
+    /// on device.
     static func updatePlaybackWindow() {
         guard let context = contextProvider?(), let pipeline = pipelineProvider?(),
               let player = playerProvider?() else { return }
         let wanted = UserDefaults.standard.bool(forKey: AppDefaults.prepareWhilePlayingKey)
             && UIApplication.shared.applicationState == .background
             && player.isPlaying
-        if wanted, playbackGrant == nil {
-            let playing = player.current?.episodeID
-            guard let target = requested(in: context).first(where: {
-                $0.tier == .queue && $0.episode.episodeID != playing
-                    && ($0.stage.map(isPipeline) ?? false)
-            }) else { return }
-            playbackGrant = BackgroundRuntime.beginWindow(
-                .playback, target: target.episode.episodeID)
-            playbackMeter = BackgroundWindowMeter(kind: .playback)
-            reconcile(context: context, pipeline: pipeline, reason: "playback")
-        } else if !wanted, let grant = playbackGrant {
-            playbackGrant = nil
-            BackgroundRuntime.endSystemTask(grant)
-            playbackMeter?.finish(outcome: "playback_ended")
-            playbackMeter = nil
+        let target = wanted ? playbackTarget(in: context) : nil
+        guard let target else {
+            if let grant = playbackGrant {
+                playbackGrant = nil
+                BackgroundRuntime.endSystemTask(grant)
+                playbackMeter?.finish(outcome: wanted ? "drained" : "playback_ended")
+                playbackMeter = nil
+            }
+            return
         }
+        if playbackGrant == nil {
+            playbackGrant = BackgroundRuntime.beginWindow(.playback, target: target)
+            playbackMeter = BackgroundWindowMeter(kind: .playback)
+        } else if BackgroundRuntime.playbackTarget != target {
+            BackgroundRuntime.retargetPlayback(target)
+        } else {
+            return
+        }
+        reconcile(context: context, pipeline: pipeline, reason: "playback")
+    }
+
+    /// The playing episode while it still needs work, then the first Up Next
+    /// episode that does.
+    static func playbackTarget(in context: ModelContext) -> String? {
+        requested(in: context)
+            .first { ($0.tier == .playing || $0.tier == .queue) && $0.stage != nil }?
+            .episode.episodeID
     }
 
     private static func episode(withID id: String, in context: ModelContext) -> Episode? {

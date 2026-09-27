@@ -173,8 +173,12 @@ enum ChapterStitcher {
 /// Turns generated candidates into navigation: no chapter inside a skipped
 /// ad, none shorter than two minutes except the last, and one at t=0.
 enum ChapterReducer {
+    /// At most this many generated chapters per hour of episode.
+    static let maximumPerHour: Double = 12
+
     static func reduce(_ input: [ChapterCandidate],
-                       excluding adSpans: [(start: Double, end: Double)])
+                       excluding adSpans: [(start: Double, end: Double)],
+                       duration: Double? = nil)
         -> [ChapterCandidate] {
         var chapters = input
             .sorted { $0.start < $1.start }
@@ -222,12 +226,32 @@ enum ChapterReducer {
                                             sourceChunk: -1), at: 0)
         }
 
+        if let duration { reduced = capDensity(reduced, duration: duration) }
+
         return reduced.map { chapter in
             var chapter = chapter
             let trimmed = chapter.title.trimmingCharacters(in: .whitespacesAndNewlines)
             chapter.title = String((trimmed.isEmpty ? "Untitled" : trimmed).prefix(80))
             return chapter
         }
+    }
+
+    /// The 8–12 per hour target's upper bound: merge the shortest section into
+    /// its predecessor (keeping the predecessor's title) until few enough
+    /// remain. Nothing is split to reach the lower bound.
+    static func capDensity(_ chapters: [ChapterCandidate], duration: Double) -> [ChapterCandidate] {
+        guard duration.isFinite, duration > 0 else { return chapters }
+        let limit = max(1, Int((duration / 3_600 * maximumPerHour).rounded(.up)))
+        var chapters = chapters
+        while chapters.count > limit {
+            let lengths = chapters.indices.map { index in
+                (index + 1 < chapters.count ? chapters[index + 1].start : duration) - chapters[index].start
+            }
+            // The opening chapter at 0 absorbs its successor rather than vanishing.
+            let shortest = lengths.indices.min { lengths[$0] < lengths[$1] } ?? 0
+            chapters.remove(at: max(1, shortest))
+        }
+        return chapters
     }
 }
 

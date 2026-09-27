@@ -10,25 +10,25 @@ final class BackgroundReliabilityTests: XCTestCase {
     func testGrantEndPausesInFlightWorkTheRemainingWindowDoesNotCover() {
         BackgroundRuntime.resetForTesting()
         defer { BackgroundRuntime.resetForTesting() }
-        let refresh = BackgroundRuntime.beginWindow(.refresh)
+        let delivery = BackgroundRuntime.beginWindow(.downloadDelivery)
         BackgroundRuntime.powerOverride = true
         let processing = BackgroundRuntime.beginWindow(.processing)
         XCTAssertEqual(BackgroundRuntime.currentWindow(foreground: false), .processingOnPower)
         var paused = 0
-        let stage = BackgroundRuntime.registerStage(.transcribe, episode: "a") { paused += 1 }
+        let stage = BackgroundRuntime.registerStage(.detect, episode: "a") { paused += 1 }
         defer { BackgroundRuntime.unregisterStage(stage) }
 
         BackgroundRuntime.endSystemTask(processing)
         let remaining = BackgroundRuntime.currentWindow(foreground: false)
-        XCTAssertEqual(remaining, .refresh)
+        XCTAssertEqual(remaining, .downloadDelivery)
         BackgroundRuntime.pauseUnownedStages(window: remaining)
-        XCTAssertEqual(paused, 1, "a refresh does not cover a transcription")
+        XCTAssertEqual(paused, 1, "a download delivery does not cover ad detection")
 
         let playback = BackgroundRuntime.beginWindow(.playback, target: "b")
         XCTAssertTrue(BackgroundRuntime.admitsNew(.transcribe, episode: "b", window: .playback))
         XCTAssertFalse(BackgroundRuntime.admitsNew(.transcribe, episode: "a", window: .playback))
         BackgroundRuntime.endSystemTask(playback)
-        BackgroundRuntime.endSystemTask(refresh)
+        BackgroundRuntime.endSystemTask(delivery)
         XCTAssertFalse(BackgroundRuntime.hasLiveSystemTask)
         XCTAssertEqual(BackgroundRuntime.currentWindow(foreground: true), .foreground)
     }

@@ -1,6 +1,9 @@
 # Background preparation: use the runtime iOS already gives
 
-Status: active, September 26, 2026. Not started.
+Status: implemented September 27, 2026, except item 4 (needs the phone's
+background history). The "ads as the transcript grows" part of item 1 is
+not built: the playing episode is prepared in one pass, which finishes within
+a few minutes of playback starting.
 
 Problem: an episode you start preparing and then pocket often makes no
 progress. Outside the foreground the app runs only in short windows, and

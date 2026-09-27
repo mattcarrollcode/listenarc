@@ -225,6 +225,11 @@ final class BackgroundDownloader: NSObject, URLSessionDownloadDelegate, @uncheck
                   progress: @escaping @Sendable (Int64, Int64) -> Void) async throws -> String {
         Diagnostics.emit("download.await", outcome: "started", episode: guid)
         guard let url = URL(string: urlString) else { throw URLError(.badURL) }
+        // Playback is already downloading this episode as it plays; that file
+        // is the one to analyse, so wait for it instead of fetching another.
+        if let name = try await ProgressiveDownloads.shared.awaitCompletion(of: guid) {
+            return name
+        }
 
         let name = Self.fileName(for: guid, url: url)
         let dest = Self.audioDirectory.appending(path: name)
@@ -284,7 +289,8 @@ final class BackgroundDownloader: NSObject, URLSessionDownloadDelegate, @uncheck
     @MainActor
     func start(guid: String, legacyGUID: String? = nil, from urlString: String) {
         Diagnostics.emit("download.start", outcome: "started", episode: guid)
-        guard let url = URL(string: urlString) else { return }
+        guard !ProgressiveDownloads.shared.isActive(for: guid),
+              let url = URL(string: urlString) else { return }
         let name = Self.fileName(for: guid, url: url)
         let dest = Self.audioDirectory.appending(path: name)
         guard !FileManager.default.fileExists(atPath: dest.path) else { return }

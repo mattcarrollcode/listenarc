@@ -12,7 +12,18 @@ Preparation has four visible stages: Download, Transcribe, Ads, and Chapters. Ch
 
 ## Background preparation
 
-ListenArc prepares only what was asked for: the episode playing, **Prepare now**, the queue when **Automatically prepare queued episodes** is on (including episodes a show's **Add new episodes to queue** puts there), and a show's **Prepare latest episodes**. `PreparationScheduler` orders that work in those tiers and starts, in each window, only the stages the window can finish: everything in the foreground and in `BGProcessingTask`s (one request requires power, one does not; **Only run background processing while charging** withdraws the second), downloads and a short ad pass in the ~30 seconds after leaving the app, and downloads alone in feed refreshes and download deliveries. Nothing shows system UI — there are no continued-processing tasks or notifications — so an episode left mid-way finishes while charging or at the next open. Settings → Developer shows the last 20 background windows and how much was ready at the last open. Design and device acceptance: [docs/plans/archive/SILENT-BACKGROUND-PREPARATION.md](plans/archive/SILENT-BACKGROUND-PREPARATION.md).
+ListenArc prepares only what was asked for: the episode playing, **Prepare now**, the queue when **Automatically prepare queued episodes** is on (including episodes a show's **Add new episodes to queue** puts there), and a show's **Prepare latest episodes**. `PreparationScheduler` orders that work in those tiers and starts, in each window, what the window admits. Every stage saves progress as it goes, so short windows start work too:
+
+- **Foreground and processing tasks** (`BGProcessingTask`s; one requires power, one does not, and **Only run background processing while charging** withdraws the second): everything.
+- **The ~30 seconds after leaving the app, and background app refresh (~30 s):** download, transcription, ads and chapters. A chapter chunk starts only with at least 12 seconds left, and a background rate limit pauses chapters rather than failing them.
+- **Download deliveries:** attach the file, start the next download, and begin transcribing.
+- **While playing in the background** (**Prepare while playing**, on by default): the playing episode first, then Up Next in order.
+
+Nothing shows system UI — there are no continued-processing tasks or notifications — so an episode left mid-way finishes in these windows or at the next open. Settings → Developer shows the last 20 background windows and how much was ready at the last open. Design and device acceptance: [plans/archive/SILENT-BACKGROUND-PREPARATION.md](plans/archive/SILENT-BACKGROUND-PREPARATION.md); current work: [plans/BACKGROUND-PREPARATION-NEXT.md](plans/BACKGROUND-PREPARATION-NEXT.md).
+
+## Playing an episode that is not downloaded
+
+It plays from its own download while that download arrives (`ProgressiveDownload.swift`): playback starts after the first seconds of data, the player shows the download's progress, and the finished file becomes the episode's download. With dynamic ad insertion a separate stream could carry different ads, so this is what lets the episode's transcript, ads and chapters apply to what is heard. If the download fails, playback continues from the stream without ad skipping. An episode whose background download is already in flight streams as before.
 
 ## Ad detection
 
@@ -39,7 +50,7 @@ detector still produces a result.
 
 ## Chapters
 
-Chapters come from three sources, in precedence order: the publisher's feed (`podcast:chapters` JSON or Podlove Simple Chapters), chapters muxed into the downloaded audio, and on-device Foundation Models generation from the transcript. `ChapterWorker` runs all of it: one episode at a time, checkpointed after every chunk, in the order `PreparationScheduler` gives it, and only where chapter work is admitted — the foreground and background processing tasks. Generation asks for structured topics first (capped at six per chunk); a chunk the guardrails refuse gets one plain-text retry under permissive guardrails, accepted only if it names a few separated topic starts, and otherwise just that chunk is skipped. Bump `ChapterService.generatorVersion` when generation changes enough that existing generated chapters should be replaced.
+Chapters come from three sources, in precedence order: the publisher's feed (`podcast:chapters` JSON or Podlove Simple Chapters), chapters muxed into the downloaded audio, and on-device Foundation Models generation from the transcript. `ChapterWorker` runs all of it: one episode at a time, checkpointed after every chunk, in the order `PreparationScheduler` gives it, and only where chapter work is admitted — the foreground and background processing tasks. Generation asks for structured topics first (capped at six per chunk); a chunk the guardrails refuse gets one plain-text retry under permissive guardrails, accepted only if it names a few separated topic starts, and otherwise just that chunk is skipped. The model reads the transcript without skipped ads, with short lines merged into 15–30 s lines, in chunks sized by its own token count (about 2,800 tokens), and reports at most two new topics per chunk; a local pass keeps at most 12 chapters per hour. Bump `ChapterService.generatorVersion` when generation changes enough that existing generated chapters should be replaced.
 
 ## Backup and sync
 

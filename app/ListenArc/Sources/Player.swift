@@ -199,7 +199,14 @@ final class PlayerService: NSObject {
         positionPersistence.resetInterval()
 
         current = episode
-        loadedAssetIdentity = url.isFileURL ? episode.currentAssetIdentity : "remote:\(episode.enclosureURL)"
+        // Not downloaded: play its download as it arrives, so the file that
+        // gets analysed is exactly what is heard (see ProgressiveDownload).
+        let progressive = url.isFileURL || !(transport is AVPlayerTransport) ? nil
+            : ProgressiveDownloads.shared.begin(
+                episodeID: episode.episodeID, legacyGUID: episode.guid, remoteURL: url)
+        loadedAssetIdentity = url.isFileURL ? episode.currentAssetIdentity
+            : progressive != nil ? Self.progressiveIdentity(episode.episodeID)
+            : "remote:\(episode.enclosureURL)"
         ownsPosition = false
         handoffRequest = nil
         duration = Self.validDuration(episode.duration)
@@ -211,7 +218,11 @@ final class PlayerService: NSObject {
         refreshSegments()
         refreshChapters()
 
-        transport.load(url: url, initialTime: time, generation: generation)
+        if let progressive {
+            transport.load(progressive: progressive, initialTime: time, generation: generation)
+        } else {
+            transport.load(url: url, initialTime: time, generation: generation)
+        }
         if autoplay { play() }
         publishNowPlaying()
         updateNextTrackCommand()
@@ -346,7 +357,12 @@ final class PlayerService: NSObject {
 
     func refreshSegments() {
         guard let episode = current else { return }
-        guard loadedAssetIdentity == episode.currentAssetIdentity else { playbackSegments = []; return }
+        // A completed progressive download is the episode's file: its
+        // analysis applies to what is playing.
+        let loaded = loadedAssetIdentity == Self.progressiveIdentity(episode.episodeID)
+            && ProgressiveDownloads.shared.completedFiles[episode.episodeID] == episode.localFileName
+            ? episode.currentAssetIdentity : loadedAssetIdentity
+        guard loaded == episode.currentAssetIdentity else { playbackSegments = []; return }
         playbackSegments = PlaybackSkipPolicy.validSegments(episode.activeAdSegments)
     }
 
@@ -550,6 +566,24 @@ final class PlayerService: NSObject {
     private static func validDuration(_ value: Double) -> Double {
         guard value.isFinite, value > 0 else { return 0 }
         return value
+    }
+
+    private static func progressiveIdentity(_ episodeID: String) -> String { "progressive:\(episodeID)" }
+
+    /// The download feeding playback failed: keep listening from the stream at
+    /// the same position, without ad skipping (its ads may differ).
+    func streamAfterProgressiveFailure(_ episodeID: String) {
+        guard let episode = current, episode.episodeID == episodeID,
+              loadedAssetIdentity == Self.progressiveIdentity(episodeID),
+              let url = URL(string: episode.enclosureURL) else { return }
+        let resume = transportState.playbackRequested
+        let generation = eventGate.advance()
+        transportState.reset()
+        loadedAssetIdentity = "remote:\(episode.enclosureURL)"
+        refreshSegments()
+        Diagnostics.emit("playback.progressive_fallback", episode: episodeID)
+        transport.load(url: url, initialTime: time, generation: generation)
+        if resume { play() }
     }
 
     private static func isPlayableURL(_ url: URL) -> Bool {

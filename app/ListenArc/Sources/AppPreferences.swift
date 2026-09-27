@@ -53,6 +53,7 @@ enum AppDefaults {
         defaults.register(defaults: [
             autoPrepareQueuedEpisodesKey: true,
             prepareOnlyWhileChargingKey: false,
+            prepareWhilePlayingKey: true,
             // Newly queued episodes go to the top. The queue is usually a
             // "play this next" list rather than a long-lived backlog.
             addToQueueTopKey: true

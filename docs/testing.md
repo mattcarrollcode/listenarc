@@ -24,9 +24,15 @@ The simulator tier regenerates `app/ListenArc.xcodeproj`, and the native test
 scripts delete it. Run `xcodegen generate --spec app/project.yml --project app`
 before opening Xcode afterward.
 
-Opt-in tests that load the real bundled model (parity, memory, the 32-episode
-shipping path) are skipped unless their environment variables are set; see
-`app/Tests/ModernBERT*Tests.swift`.
+Opt-in tests are skipped unless their environment variables are set (prefix
+them with `TEST_RUNNER_` for `xcodebuild`):
+
+- the real bundled model (parity, memory, the 32-episode shipping path):
+  `app/Tests/ModernBERT*Tests.swift`;
+- `LISTENARC_CHAPTER_TIMING=1`: the real chapter pass on the 82-minute sample
+  (seconds, chunks, chapters per hour, titles);
+- `LISTENARC_PROGRESSIVE_URL=<url>`: playing from a download as it arrives,
+  best against a slow local server with a `Content-Length`.
 
 ## Scroll and tab-switch benchmark
 

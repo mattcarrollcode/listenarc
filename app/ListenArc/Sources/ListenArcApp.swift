@@ -25,6 +25,9 @@ struct ListenArcApp: App {
         UIDevice.current.isBatteryMonitoringEnabled = true
         let player = PlayerService()
         _player = State(initialValue: player)
+        ProgressiveDownloads.shared.onFailure = { [weak player] id in
+            player?.streamAfterProgressiveFailure(id)
+        }
         DiagnosticContext.snapshot(reason: "process_launch")
         DiagnosticContext.updateObservers()
         ArtworkCache.configure()

@@ -375,9 +375,14 @@ final class ChapterWorker {
         let transcriptKey = episode.transcriptRevision ?? "legacy"
         let attemptKey = ChapterService.attemptKey(transcriptRevision: episode.transcriptRevision)
         let data = episode.transcriptJSON, ledgerData = episode.chapterLedgerJSON
-        let preparation = Task.detached(priority: .utility) {
-            let segments = data.flatMap { try? JSONDecoder().decode([TranscriptSegment].self, from: $0) } ?? []
-            return (segments, ChapterService.chunker.plan(segments), ChapterLedger.decode(ledgerData))
+        let ads = adSpans(episode)
+        let generator = self.generator
+        let preparation = Task.detached(priority: .utility) { () async -> ([TranscriptSegment], [ChapterChunk], ChapterLedger?) in
+            let transcript = data.flatMap { try? JSONDecoder().decode([TranscriptSegment].self, from: $0) } ?? []
+            let lines = ChapterInput.lines(transcript, excluding: ads)
+            let ratio = await generator.charactersPerToken(in: ChapterInput.rendered(lines))
+            let chunker = ChapterService.chunker(charsPerToken: ratio ?? ChapterService.worstCaseCharsPerToken)
+            return (lines, chunker.plan(lines), ChapterLedger.decode(ledgerData))
         }
         let (segments, plan, savedLedger) = await withTaskCancellationHandler {
             await preparation.value
@@ -431,6 +436,7 @@ final class ChapterWorker {
             return
         }
 
+        generator.prewarm()
         setStatus(.running(completed: ledger.nextChunk, total: plan.count), for: id)
         Diagnostics.emit("chapters.run", outcome: "started", episode: id, fields: [
             "chunks": "\(plan.count)", "resume_chunk": "\(ledger.nextChunk)",
@@ -482,7 +488,8 @@ final class ChapterWorker {
             episode.chapterLedgerJSON = ledger.encoded()
             episode.chapterAttemptRevision = attemptKey
             Persistence.save(context, operation: "Checkpoint chapters", pipeline: pipeline)
-            previews[id] = ChapterReducer.reduce(ledger.candidates, excluding: adSpans(episode))
+            previews[id] = ChapterReducer.reduce(ledger.candidates, excluding: adSpans(episode),
+                                                 duration: chapterDuration(episode))
             setStatus(.running(completed: index + 1, total: plan.count), for: id)
             Diagnostics.emit("chapters.chunk", outcome: result.diagnosticOutcome, episode: id,
                              fields: ["index": "\(index)", "count": "\(plan.count)"])
@@ -511,7 +518,7 @@ final class ChapterWorker {
     ) -> Bool {
         let ads = adSpans(episode)
         let chapters = ledger.origin == .generated
-            ? ChapterReducer.reduce(ledger.candidates, excluding: ads)
+            ? ChapterReducer.reduce(ledger.candidates, excluding: ads, duration: chapterDuration(episode))
             : ExternalChapterReducer.reduce(ledger.candidates, excluding: ads)
         let resolved = outcome ?? {
             if !chapters.isEmpty { return .complete }
@@ -584,6 +591,11 @@ final class ChapterWorker {
         let matches = (try? context.fetch(legacy)) ?? []
         guard matches.count == 1, !matches[0].isDeleted else { return nil }
         return matches[0]
+    }
+
+    private func chapterDuration(_ episode: Episode) -> Double? {
+        let duration = episode.transcriptAssetDuration ?? episode.duration
+        return duration > 0 ? duration : nil
     }
 
     private func adSpans(_ episode: Episode) -> [(start: Double, end: Double)] {

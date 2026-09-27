@@ -178,7 +178,7 @@ struct AdvancedSettingsView: View {
     @State private var adModelAvailability: AdModelAvailability = .absent
     @State private var adEnginePolicyVersion: String?
     @State private var lastReadiness = PreparationScheduler.lastReadiness()
-    @AppStorage(AppDefaults.prepareWhilePlayingKey) private var prepareWhilePlaying = false
+    @AppStorage(AppDefaults.prepareWhilePlayingKey) private var prepareWhilePlaying = true
 
     var body: some View {
         Form {
@@ -202,14 +202,14 @@ struct AdvancedSettingsView: View {
             Section {
                 NavigationLink("Background history") { BackgroundHistoryView() }
                 LabeledContent("Ready at last open", value: readinessText)
-                Toggle("Prepare next episode while playing", isOn: $prepareWhilePlaying)
+                Toggle("Prepare while playing", isOn: $prepareWhilePlaying)
                     .onChange(of: prepareWhilePlaying) { _, _ in
                         PreparationScheduler.updatePlaybackWindow()
                     }
             } header: {
                 Text("Background")
             } footer: {
-                Text("Background history lists the last 20 windows iOS gave ListenArc and what each achieved. Preparing while playing is an experiment: while audio plays in the background it prepares the next episode in Up Next, at a battery cost.")
+                Text("Background history lists the last 20 windows iOS gave ListenArc and what each achieved. While audio plays in the background, ListenArc prepares the episode that is playing, then Up Next in order.")
             }
 
             Section {

@@ -31,11 +31,19 @@ protocol PlaybackTransporting: AnyObject {
     var eventHandler: ((PlaybackTransportEvent) -> Void)? { get set }
 
     func load(url: URL, initialTime: Double, generation: Int)
+    /// Loads bytes a progressive download serves as they arrive.
+    func load(progressive loader: ProgressiveAudioLoader, initialTime: Double, generation: Int)
     func play(rate: Double)
     func setRate(_ rate: Double)
     func pause()
     func seek(to seconds: Double)
     func stop()
+}
+
+extension PlaybackTransporting {
+    func load(progressive loader: ProgressiveAudioLoader, initialTime: Double, generation: Int) {
+        load(url: loader.assetURL, initialTime: initialTime, generation: generation)
+    }
 }
 
 /// The only type that owns AVPlayer and AVAudioSession. It translates
@@ -47,6 +55,8 @@ final class AVPlayerTransport: NSObject, PlaybackTransporting {
 
     private var player: AVPlayer?
     private var generation = 0
+    /// The resource loader delegate is weak; keep the loader alive with its asset.
+    private var progressiveLoader: ProgressiveAudioLoader?
     private var itemStatusObservation: NSKeyValueObservation?
     private var timeControlObservation: NSKeyValueObservation?
     private var durationTask: Task<Void, Never>?
@@ -130,10 +140,21 @@ final class AVPlayerTransport: NSObject, PlaybackTransporting {
     }
 
     func load(url: URL, initialTime: Double, generation: Int) {
+        load(asset: AVURLAsset(url: url), initialTime: initialTime, generation: generation)
+    }
+
+    func load(progressive loader: ProgressiveAudioLoader, initialTime: Double, generation: Int) {
+        let asset = AVURLAsset(url: loader.assetURL)
+        asset.resourceLoader.setDelegate(loader, queue: loader.queue)
+        progressiveLoader = loader
+        load(asset: asset, initialTime: initialTime, generation: generation)
+    }
+
+    private func load(asset: AVURLAsset, initialTime: Double, generation: Int) {
         tearDownPlayer()
         self.generation = generation
+        if asset.url.scheme != ProgressiveAudioLoader.scheme { progressiveLoader = nil }
 
-        let asset = AVURLAsset(url: url)
         let item = AVPlayerItem(asset: asset)
         let player = AVPlayer(playerItem: item)
         player.automaticallyWaitsToMinimizeStalling = true

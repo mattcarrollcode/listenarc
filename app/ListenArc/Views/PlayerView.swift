@@ -128,6 +128,18 @@ struct PlayerView: View {
                         .font(.footnote)
                         .foregroundStyle(.white.opacity(0.7))
                     }
+                    if let episode, ProgressiveDownloads.shared.isActive(for: episode.episodeID),
+                       let fraction = ProgressiveDownloads.shared.fraction {
+                        // Playing from the download as it arrives; ads can be
+                        // found once the whole file is here.
+                        HStack(spacing: 8) {
+                            ProgressView(value: fraction).tint(.white).frame(width: 60)
+                            Text("Downloading · \(Int(fraction * 100))%")
+                        }
+                        .font(.footnote.monospacedDigit())
+                        .foregroundStyle(.white.opacity(0.7))
+                        .accessibilityElement(children: .combine)
+                    }
                     if let playbackError = player.playbackError {
                         Notice(message: playbackError, systemImage: "exclamationmark.triangle",
                                tint: Palette.problem, actionTitle: "Try again",

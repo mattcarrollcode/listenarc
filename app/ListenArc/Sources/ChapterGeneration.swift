@@ -12,11 +12,27 @@ enum ChapterService {
     /// replaced. Version 1 failed a whole episode on one guardrail hit and
     /// could save a lone "Introduction".
     /// Version 3 re-admits runs stopped by unmapped iOS 27 model errors.
-    static let generatorVersion = 3
+    /// Version 4 reads merged lines without ads in larger chunks, asks for at
+    /// most two topics each, and targets 8–12 chapters per hour.
+    static let generatorVersion = 4
 
-    /// Calibrated against the 4,096-token context in benchmarks/ASSESSMENT.md §5
-    /// (tag archive/benchmarks).
-    static let chunker = ChapterChunker(bodyCharBudget: 3_500, overlapChars: 1_200)
+    /// Input tokens per prompt the chunker aims for, of the 4,096-token
+    /// context: instructions, schema and replayed context take ~400, and
+    /// a two-topic answer fits easily in what remains.
+    static let promptTokenBudget = 2_800
+    static let overlapChars = 600
+    /// Worst case measured in benchmarks/ASSESSMENT.md §5 (tag
+    /// archive/benchmarks); used when the OS cannot count tokens.
+    static let worstCaseCharsPerToken = 3.12
+
+    /// Chunks as large as the context allows. `charsPerToken` is measured on
+    /// the episode's own lines where the OS can count tokens; a chunk that
+    /// still overflows is halved by `process`.
+    static func chunker(charsPerToken: Double) -> ChapterChunker {
+        let bodyTokens = Double(promptTokenBudget - 400)
+        let ratio = min(max(charsPerToken, worstCaseCharsPerToken), 5) * 0.9
+        return ChapterChunker(bodyCharBudget: Int(bodyTokens * ratio), overlapChars: overlapChars)
+    }
 
     /// Identifies the inputs a generation attempt was made against. Candidates
     /// depend only on the transcript; the ad exclusion is applied afterwards.
@@ -24,7 +40,7 @@ enum ChapterService {
         "g\(generatorVersion):\(transcriptRevision ?? "legacy")"
     }
 
-    /// Runs one chunk. Structured output comes first: its six-topic cap keeps
+    /// Runs one chunk. Structured output comes first: its two-topic cap keeps
     /// answers restrained. A chunk the guardrails refuse gets one plain-text
     /// retry under permissive guardrails (see `recover`). Whatever remains
     /// unusable skips only this chunk; just cancellation and conditions worth
@@ -51,7 +67,8 @@ enum ChapterService {
             case .contextOverflow:
                 // Split once. A half that still overflows is skipped rather
                 // than split again: the halves are already small.
-                let parts = allowSplit ? chunker.split(chunk, segments: segments) : []
+                let parts = allowSplit
+                    ? chunker(charsPerToken: worstCaseCharsPerToken).split(chunk, segments: segments) : []
                 guard parts.count > 1 else { return .malformed }
                 var results: [ChapterChunkResult] = []
                 for part in parts {
@@ -135,6 +152,16 @@ protocol ChapterGenerating: Sendable {
     /// Plain text under permissive guardrails, for a chunk the structured pass
     /// was refused.
     func plainText(instructions: String, prompt: String) async throws -> String
+    /// Characters per model token in `text`, where the OS can count them.
+    func charactersPerToken(in text: String) async -> Double?
+    /// Load the model before the first chunk so its start-up is not on the
+    /// first call's clock.
+    func prewarm()
+}
+
+extension ChapterGenerating {
+    func charactersPerToken(in text: String) async -> Double? { nil }
+    func prewarm() {}
 }
 
 /// Why one model call produced nothing usable. The first three are specific
@@ -183,16 +210,15 @@ enum ChapterChunkResult: Equatable, Sendable {
 
 @Generable
 struct ChapterTopicOutput: Equatable {
-    @Guide(description: "Global transcript line ID where this topic starts")
+    @Guide(description: "Line ID where the topic starts")
     var startLine: Int
-    @Guide(description: "A short factual title, at most 8 words")
+    @Guide(description: "Factual title, at most 6 words")
     var title: String
 }
 
 @Generable
 struct ChapterTopicsOutput: Equatable {
-    @Guide(description: "The distinct substantial topics in this excerpt, in order.",
-           .maximumCount(6))
+    @Guide(description: "New topics, in order", .maximumCount(2))
     var chapters: [ChapterTopicOutput]
 }
 
@@ -219,6 +245,18 @@ struct FoundationModelsChapterGenerator: ChapterGenerating {
         // can report an available model while every actual generation fails.
         let ready = await Self.availabilityCache.resolve { await Self.probe() }
         return ready ? nil : "Apple Intelligence couldn't generate text right now. Chapters will retry."
+    }
+
+    func charactersPerToken(in text: String) async -> Double? {
+        guard #available(iOS 26.4, *), !text.isEmpty,
+              let tokens = try? await SystemLanguageModel.default.tokenCount(for: text),
+              tokens > 0 else { return nil }
+        return Double(text.count) / Double(tokens)
+    }
+
+    func prewarm() {
+        LanguageModelSession(model: SystemLanguageModel.default,
+                             instructions: ChapterPrompt.structuredInstructions).prewarm()
     }
 
     func structured(instructions: String, prompt: String) async throws -> [ChapterLineParser.Entry] {
@@ -441,6 +479,43 @@ enum ChapterLineParser {
     }
 }
 
+/// What the chapter model reads: the transcript without skipped ads, with
+/// short recognizer lines merged into 15–30 s lines. Fewer `L42:` prefixes and
+/// no ad text mean each call covers more of the episode for fewer tokens;
+/// chapter starts are ~15 s coarser, which navigation does not notice.
+enum ChapterInput {
+    static let minimumLineSeconds: Double = 15
+    static let maximumLineSeconds: Double = 30
+
+    static func lines(_ segments: [TranscriptSegment],
+                      excluding ads: [(start: Double, end: Double)]) -> [TranscriptSegment] {
+        var lines: [TranscriptSegment] = []
+        var open: TranscriptSegment?
+        var lastKept = -2
+        for (index, segment) in segments.enumerated() {
+            let middle = (segment.start + segment.end) / 2
+            if ads.contains(where: { middle >= $0.start && middle < $0.end }) { continue }
+            if let current = open, index == lastKept + 1,
+               current.end - current.start < minimumLineSeconds,
+               segment.end - current.start <= maximumLineSeconds {
+                open = TranscriptSegment(start: current.start, end: segment.end,
+                                         text: current.text + " " + segment.text)
+            } else {
+                if let current = open { lines.append(current) }
+                open = TranscriptSegment(start: segment.start, end: segment.end, text: segment.text)
+            }
+            lastKept = index
+        }
+        if let current = open { lines.append(current) }
+        return lines
+    }
+
+    /// Everything the model would read, for measuring characters per token.
+    static func rendered(_ lines: [TranscriptSegment]) -> String {
+        lines.enumerated().map { "L\($0.offset): \($0.element.text)" }.joined(separator: "\n")
+    }
+}
+
 struct ChapterChunk: Equatable, Sendable {
     let id: Int
     let bodyStartIdx: Int
@@ -518,14 +593,12 @@ struct ChapterChunker: Sendable {
 }
 
 enum ChapterPrompt {
-    /// The structured pass. The six-topic cap lives in `ChapterTopicsOutput`.
+    /// The structured pass. The two-topic cap lives in `ChapterTopicsOutput`.
     static let structuredInstructions = """
-    You divide podcast transcripts into chapters.
-
-    Each line is prefixed with an ID like L42. Report each distinct substantial \
-    topic with the line ID where it starts and a short factual title drawn from \
-    what is actually said. Do not invent topics that are not discussed. Prefer a \
-    handful of substantial chapters over many tiny ones.
+    You divide podcast transcripts into chapters. Lines start with IDs like L42. \
+    Report where the conversation moves to a genuinely new subject: the line ID \
+    and a short factual title from what is said. Most excerpts have one new \
+    subject or none. Never invent topics.
     """
 
     /// The plain-text retry. Worded against listing lines, the failure free
@@ -539,7 +612,7 @@ enum ChapterPrompt {
     subject. Most excerpts have one or two such points; many have none. \
     Neighbouring lines are never separate chapters.
 
-    Answer with at most three lines, each in exactly this form:
+    Answer with at most two lines, each in exactly this form:
     L42 | Short factual title
     where L42 is the first line of the new subject. Skip subjects that began in \
     the earlier context, advertisements, and sponsor messages. If there is no \

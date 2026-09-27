@@ -85,13 +85,13 @@ final class PreparationSchedulerTests: XCTestCase {
                        "queued episodes wait for the queue setting; Prepare now does not")
     }
 
-    /// G5: each window starts only what it can finish before it ends.
+    /// G5: every stage checkpoints, so short windows start work too; a
+    /// download delivery only transcribes after attaching the file.
     func testEachWindowStartsOnlyTheStagesItCanFinish() {
         let all = Set(PreparationStage.allCases)
         let expected: [PreparationWindow: Set<PreparationStage>] = [
             .foreground: all, .processingOnPower: all, .processingOnBattery: all, .playback: all,
-            .leavingGrace: [.download, .detect],
-            .refresh: [.download], .downloadDelivery: [.download],
+            .leavingGrace: all, .refresh: all, .downloadDelivery: [.download, .transcribe],
             .suspended: [],
         ]
         for window in PreparationWindow.allCases {
@@ -121,24 +121,30 @@ final class PreparationSchedulerTests: XCTestCase {
         }
 
         XCTAssertTrue(pipeline.isRunning(needsDownload.episodeID), "a refresh starts downloads")
-        XCTAssertFalse(pipeline.isRunning(needsTranscript.episodeID), "but no transcription")
+        XCTAssertTrue(pipeline.isRunning(needsTranscript.episodeID), "and transcription")
         XCTAssertEqual(Set(requests.map(\.identifier)),
                        Set(BackgroundIdentifiers.processingIdentifiers))
         XCTAssertFalse(requests.contains { $0 is BGContinuedProcessingTaskRequest })
     }
 
-    /// Leaving mid-way: what is running finishes in the grace window, nothing
-    /// long starts there, and the assertion expiring pauses at a checkpoint.
-    func testLeavingGraceFinishesInFlightWorkAndStartsNoTranscription() {
+    /// Leaving mid-way: work continues and starts in the grace window, a
+    /// chapter chunk only with enough time left, and the assertion expiring
+    /// pauses at a checkpoint.
+    func testLeavingGraceStartsCheckpointedWorkAndChaptersOnlyWithTimeLeft() {
         BackgroundRuntime.resetForTesting()
         defer { BackgroundRuntime.resetForTesting() }
         let left = Date.now
         BackgroundRuntime.enterBackground(now: left)
         let window = BackgroundRuntime.currentWindow(now: left.addingTimeInterval(5), foreground: false)
         XCTAssertEqual(window, .leavingGrace)
-        XCTAssertFalse(BackgroundRuntime.admitsNew(.transcribe, episode: "a", window: window))
-        XCTAssertFalse(BackgroundRuntime.admitsNew(.chapters, episode: "a", window: window))
+        XCTAssertTrue(BackgroundRuntime.admitsNew(.transcribe, episode: "a", window: window))
+        XCTAssertTrue(BackgroundRuntime.admitsNew(.chapters, episode: "a", window: window))
         XCTAssertTrue(BackgroundRuntime.admitsNew(.detect, episode: "a", window: window))
+        BackgroundRuntime.enterBackground(now: left.addingTimeInterval(-25))
+        XCTAssertFalse(BackgroundRuntime.admitsNew(.chapters, episode: "a", window: .leavingGrace),
+                       "5 s left is too little for a chapter chunk")
+        XCTAssertTrue(BackgroundRuntime.admitsNew(.transcribe, episode: "a", window: .leavingGrace))
+        BackgroundRuntime.enterBackground(now: left)
 
         var cancelled = 0
         let stage = BackgroundRuntime.registerStage(.transcribe, episode: "a") { cancelled += 1 }

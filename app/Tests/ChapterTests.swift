@@ -78,7 +78,8 @@ func makeChapterFixtureContainer() throws -> ModelContainer {
 /// starting at lines 0, 16, and 32 — 0, 8, and 16 minutes in.
 @MainActor
 func insertReadyChapterEpisode(into context: ModelContext) throws -> Episode {
-    let text = String(repeating: "word ", count: 40)
+    // ~418 rendered characters: 16 lines fill one chunk at the worst-case budget.
+    let text = String(repeating: "word ", count: 82)
     let segments = (0..<48).map {
         TranscriptSegment(start: Double($0) * 30, end: Double($0) * 30 + 29, text: text)
     }
@@ -127,6 +128,30 @@ final class ChapterTests: XCTestCase {
         let pipeline = Pipeline(
             context: context, chapterGenerator: generator, chapterAdmitted: { _ in true })
         return (pipeline, episode, context)
+    }
+
+    func testChapterInputDropsAdsAndMergesShortLines() {
+        let segments = (0..<12).map {
+            TranscriptSegment(start: Double($0) * 5, end: Double($0) * 5 + 5, text: "s\($0)")
+        }
+        // Segments 4-5 (20-30 s) are a skipped ad.
+        let lines = ChapterInput.lines(segments, excluding: [(start: 20, end: 30)])
+        // A line closes once it reaches 15 s; the ad also ends one.
+        XCTAssertEqual(lines.map(\.text), ["s0 s1 s2", "s3", "s6 s7 s8", "s9 s10 s11"])
+        XCTAssertEqual(lines.map(\.start), [0, 15, 30, 45])
+    }
+
+    func testDensityCapMergesShortestSectionsToTwelvePerHour() {
+        let starts = [0.0, 300, 330, 900, 1_200, 1_260, 1_800, 2_400, 2_700, 2_760,
+                      3_000, 3_100, 3_300, 3_400]
+        let chapters = starts.map { ChapterCandidate(start: $0, title: "t\($0)", sourceChunk: 0) }
+        let capped = ChapterReducer.capDensity(chapters, duration: 3_600)
+        XCTAssertEqual(capped.count, 12)
+        XCTAssertEqual(capped.first?.start, 0)
+        XCTAssertFalse(capped.contains { $0.start == 300 || $0.start == 1_200 },
+                       "the two 30 s and 60 s sections merge into their predecessors")
+        XCTAssertEqual(ChapterReducer.capDensity(Array(chapters.prefix(5)), duration: 3_600).count, 5,
+                       "nothing is split or dropped below the cap")
     }
 
     func testLineParserAcceptsCommonShapesAndRejectsNoise() {

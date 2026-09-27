@@ -103,12 +103,14 @@ enum PreparationWindow: String, Sendable, CaseIterable {
         case .foreground, .processingOnPower, .processingOnBattery, .playback:
             // On battery, chapters run last and a rate limit only pauses them.
             return true
-        case .leavingGrace:
-            // Finish rather than start: a short ad pass fits in the grace
-            // window; a transcription or a Foundation Models call does not.
-            return stage == .download || stage == .detect
-        case .refresh, .downloadDelivery:
-            return stage == .download
+        case .leavingGrace, .refresh:
+            // Every stage checkpoints, so starting one banks progress even if
+            // the window ends first (transcription ~40x realtime, a chapter
+            // chunk only when enough time is left; see `admitsNew` below).
+            return true
+        case .downloadDelivery:
+            // Attach the file, start the next download, and begin transcribing.
+            return stage == .download || stage == .transcribe
         case .suspended:
             return false
         }
@@ -146,6 +148,7 @@ enum BackgroundRuntime {
     private static var grantOrder: [String] = []
     private static var stages: [String: (PreparationWindow) -> Void] = [:]
     private static var graceDeadline: Date?
+    private static var refreshStarted: Date?
     private static var graceMeter: BackgroundWindowMeter?
     /// When the last grace-window stage ended; the app is suspended after.
     private static var graceLastActivity: Date?
@@ -192,10 +195,28 @@ enum BackgroundRuntime {
         return .suspended
     }
 
+    /// A chapter chunk is one model call of several seconds that is lost if
+    /// the window ends mid-call; start one only with this much time left.
+    static let chapterStartMinimum: TimeInterval = 12
+    /// iOS gives an app refresh about 30 seconds.
+    static let refreshBudget: TimeInterval = 30
+
+    /// Time left in a short window (leaving grace or app refresh); nil when the
+    /// window is not time-boxed this way.
+    static func shortWindowRemaining(_ window: PreparationWindow, now: Date = .now) -> TimeInterval? {
+        switch window {
+        case .leavingGrace: return graceDeadline.map { $0.timeIntervalSince(now) }
+        case .refresh: return refreshStarted.map { refreshBudget - now.timeIntervalSince($0) }
+        default: return nil
+        }
+    }
+
     static func admitsNew(_ stage: PreparationStage, episode: String?,
                           window: PreparationWindow? = nil) -> Bool {
         let window = window ?? currentWindow()
         guard window.admitsNew(stage) else { return false }
+        if stage == .chapters, let remaining = shortWindowRemaining(window),
+           remaining < chapterStartMinimum { return false }
         return window != .playback || (episode != nil && episode == playbackTarget)
     }
 
@@ -218,6 +239,7 @@ enum BackgroundRuntime {
         let id = UUID().uuidString
         grants[id] = kind
         grantOrder.append(id)
+        if kind == .refresh, refreshStarted == nil { refreshStarted = .now }
         if kind == .playback { playbackTarget = target }
         Diagnostics.emit("runtime.grant.begin", fields: [
             "kind": kind.rawValue, "live_count": "\(grants.count)", "grant": id])
@@ -229,6 +251,7 @@ enum BackgroundRuntime {
               let kind = grants.removeValue(forKey: id) else { return }
         grantOrder.removeAll { $0 == id }
         if kind == .playback, !grants.values.contains(.playback) { playbackTarget = nil }
+        if kind == .refresh, !grants.values.contains(.refresh) { refreshStarted = nil }
         Diagnostics.emit("runtime.grant.end", fields: [
             "kind": kind.rawValue, "live_count": "\(grants.count)", "grant": id])
         pauseUnownedStages()
@@ -299,14 +322,26 @@ enum BackgroundRuntime {
         graceLastActivity = nil
     }
 
-    static func recordStageCompletion() { stageCompletions += 1 }
-    static func recordChapterCompletion() { chapterCompletions += 1 }
+    /// Called after each completed stage or chapter run, so the playback
+    /// window can move on to the next episode.
+    static var workCompleted: (() -> Void)?
+
+    static func recordStageCompletion() { stageCompletions += 1; workCompleted?() }
+    static func recordChapterCompletion() { chapterCompletions += 1; workCompleted?() }
+
+    /// The playback window moves on to the next episode that needs work.
+    static func retargetPlayback(_ target: String) {
+        guard grants.values.contains(.playback) else { return }
+        playbackTarget = target
+        Diagnostics.emit("runtime.playback.target", fields: ["episode": target])
+    }
 
     static func resetForTesting() {
         grants.removeAll()
         grantOrder.removeAll()
         stages.removeAll()
         graceDeadline = nil
+        refreshStarted = nil
         graceMeter = nil
         graceLastActivity = nil
         playbackTarget = nil
