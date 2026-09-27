@@ -79,7 +79,6 @@ Chapter generation is the slowest stage: ~19 Foundation Models calls for a
    ~6–7 minutes of speech, about one chapter at the target below.
 4. **Less overlap, prewarmed session.** Replay ~600 characters of the previous
    chunk instead of 1,200, and prewarm the model before the first chunk.
-
 5. **Size chunks by real tokens.** Fill each prompt to ~2,800 tokens using the
    model's token count instead of a conservative character budget: ~7–8 calls
    per hour instead of ~11, still leaving room for a two-topic answer.
@@ -100,10 +99,3 @@ Estimated effect for a 60-minute episode, from the archived measurements (not
 yet measured): ~19 calls at ~5.7 s (~110 s on a Mac) → ~7–8 calls at ~4 s
 (~30 s). Measure in the simulator (Foundation Models runs there) for seconds
 per episode, chapters per hour and title quality before changing defaults.
-
-## Later
-
-- A "Prepare Up Next" App Intent for a Shortcuts automation (for example, when
-  connected to power).
-- A continued-processing task (with its Live Activity) for explicit Prepare
-  now / Add to Up Next, if the invisible windows above prove insufficient.
