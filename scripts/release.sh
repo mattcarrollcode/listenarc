@@ -33,11 +33,12 @@
 #   ASC_KEY_PATH    path to AuthKey_<KEY_ID>.p8
 #
 # Create one at App Store Connect → Users and Access → Integrations → App Store
-# Connect API, with the "App Manager" role.
-# API-key export also needs a local Apple Distribution signing identity or
-# access to cloud-managed distribution certificates. Alternatively, set
-# ASC_AUTH_MODE=xcode-account to use the account in Xcode Settings for signing
-# and uploading; API-key credentials are then not required.
+# Connect API, with the "Admin" role: exporting with only an API key signs
+# with Xcode's cloud-managed distribution certificate, which lesser roles
+# cannot use ("Cloud signing permission error"). This is the default mode and
+# needs no interactive sign-in. Alternatively, set ASC_AUTH_MODE=xcode-account
+# to sign and upload with the account in Xcode Settings; its session can lapse
+# and must then be renewed interactively.
 
 # External testing (optional)
 # ---------------------------
