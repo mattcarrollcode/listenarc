@@ -73,14 +73,33 @@ Chapter generation is the slowest stage: ~19 Foundation Models calls for a
 2. **Leave ad lines out of the chapter input.** Ads are detected first; drop
    their lines from what the model reads instead of filtering ad chapters
    afterwards. Chapter boundaries do not need to line up with ad boundaries.
-3. **Fewer topics per chunk.** Ask for up to three instead of six. Output
+3. **Fewer topics per chunk.** Ask for at most two instead of six. Output
    length drives latency, and six per ~3-minute chunk over-splits (the
-   benchmark saw a chapter every 1.7 minutes); the reducer merges the rest.
+   benchmark saw a chapter every 1.7 minutes). A ~6,000-character chunk is
+   ~6–7 minutes of speech, about one chapter at the target below.
 4. **Less overlap, prewarmed session.** Replay ~600 characters of the previous
    chunk instead of 1,200, and prewarm the model before the first chunk.
 
-Measure each change in the simulator (Foundation Models runs there) for
-seconds per episode, chapter count and title quality before changing defaults.
+5. **Size chunks by real tokens.** Fill each prompt to ~2,800 tokens using the
+   model's token count instead of a conservative character budget: ~7–8 calls
+   per hour instead of ~11, still leaving room for a two-topic answer.
+6. **Merge short transcript lines.** Each line carries an `L123:` prefix and ASR
+   lines are often short phrases; merge them into ~15–30 s lines. Chapter
+   starts become ~15 s coarser, which is fine for chapters.
+7. **Trim fixed prompt overhead.** Instructions plus schema cost ~270 tokens per
+   call; shorten the field descriptions and cap titles at ~6 words.
+8. **One call for short episodes.** An episode under ~12 minutes fits one
+   chunk: one call for at most two topics, or none.
+
+**Target: 8–12 chapters per hour.** After generation, a local pass (no model
+call) trims to at most 12 per hour by merging the shortest sections into their
+neighbours; it never splits to reach 8. Today the reducer only de-duplicates
+starts within 45 s.
+
+Estimated effect for a 60-minute episode, from the archived measurements (not
+yet measured): ~19 calls at ~5.7 s (~110 s on a Mac) → ~7–8 calls at ~4 s
+(~30 s). Measure in the simulator (Foundation Models runs there) for seconds
+per episode, chapters per hour and title quality before changing defaults.
 
 ## Later
 
