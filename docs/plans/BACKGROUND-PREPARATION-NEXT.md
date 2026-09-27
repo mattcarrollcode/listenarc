@@ -22,29 +22,35 @@ Background audio playback keeps the app running. Use it.
 - Keep the per-window CPU recording (`BackgroundWindowMeter`) and watch energy
   and thermal state on device.
 
-## 2. Download before playing
+## 2. Play from the download as it arrives
 
 With dynamic ad insertion, a stream and a separate download can carry
 different ads at different times, and the app correctly refuses analysis of a
-different asset. So an undownloaded episode downloads first and plays the
-local file.
+different asset. So an undownloaded episode plays from its own download while
+that download is still arriving, like a buffering stream, instead of from a
+separate stream. Playback starts after the first seconds of data, and what you
+hear is exactly the file that gets transcribed and analysed.
 
-- Show download progress in the player while it fetches.
-- Decide the fallback when the download is slow or fails (offer to stream,
-  without ad skipping).
+- Serve the partly downloaded file to the player (for example through
+  `AVAssetResourceLoaderDelegate`), waiting for bytes past what has arrived.
+- Seeking beyond the downloaded range must fetch that range or wait.
+- Decide the fallback when the download fails (stream without ad skipping).
 
 ## 3. Start work in every short window
 
-Transcription and detection both checkpoint, so starting them in a short
-window banks progress instead of wasting it.
+Transcription, detection and chapters all checkpoint, so starting them in a
+short window banks progress instead of wasting it; an interrupted chapter call
+loses only that chunk.
 
-- **Leaving grace (~30 s):** admit transcription, not only download and ads.
-  At ~40x that is ~20 minutes of audio per app switch.
-- **Background app refresh (~30 s, a few times a day):** admit transcription
-  and ads, not only downloads.
+- **Leaving grace (~30 s):** admit transcription and chapters, not only
+  download and ads. At ~40x that is ~20 minutes of audio per app switch.
+- **Background app refresh (~30 s, a few times a day):** admit transcription,
+  ads and chapters, not only downloads.
+- In both, priority is transcription, then ads, then chapters, and a chapter
+  chunk starts only with ~10–15 s left. A background rate limit pauses
+  chapters rather than failing them.
 - **Download-delivery wakeups:** start the first transcription chunk after
   attaching the file.
-- Chapters (Foundation Models calls) stay out of the short windows.
 
 ## 4. Check overnight charging on the phone
 
