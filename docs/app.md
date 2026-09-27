@@ -29,9 +29,11 @@ detector still produces a result.
   working release.
 - **Preview approval:** the model is unqualified. `preview-approval.json` lets
   it run only in TestFlight and Debug builds.
-- **Compute:** the compiled model is cached in Caches, keyed by model hash and
-  OS build. The foreground uses the GPU (loaded per episode, then released) and
-  background work uses the CPU.
+- **Compute:** the model is FP16. The compiled model is cached in Caches,
+  keyed by model hash and OS build. The foreground uses the GPU (loaded per
+  episode, then released). The background uses the Neural Engine once its
+  one-time Neural Engine compile, started after a foreground run, has
+  succeeded on this device; until then it uses the CPU.
 - **Rescans:** a rescan keeps chapters that are current for the same transcript.
 - Training and grading live in [ad-detection-model/](../ad-detection-model/README.md).
 

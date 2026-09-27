@@ -29,14 +29,19 @@ private final class ModernBERTModelBox: @unchecked Sendable {
 actor CoreMLModernBERTModelAdapter: AdModelAdapter {
     nonisolated let version: String
     nonisolated let isCalibrated: Bool
-    /// Background-safe model (CPU, or CPU+Neural Engine when enabled).
+    /// CPU model: validates the package at load and is the fallback.
     private let model: ModernBERTModelBox
     /// GPU model for the foreground, loaded on first foreground use. iOS
-    /// forbids GPU work in the background, and FP32 cannot use the Neural
-    /// Engine, so the GPU is only the foreground accelerator (~4x on a Mac).
+    /// forbids GPU work in the background.
     private let compiledURL: URL
     private var foregroundModel: ModernBERTModelBox?
     private var foregroundUnavailable = false
+    /// FP16 Neural Engine model for the background, the only accelerator iOS
+    /// allows there. Its first load compiles for the Neural Engine, which can
+    /// take minutes, so that happens in the foreground (`warmNeuralEngine`)
+    /// and the background only uses it once `NeuralEngineWarmth` says so.
+    private var neuralEngineModel: ModernBERTModelBox?
+    private var neuralEngineWarming = false
     private let tokenizer: ModernBERTTokenizer
     private let maxSequenceLength: Int
     private let requiresPositionIDs: Bool
@@ -50,7 +55,7 @@ actor CoreMLModernBERTModelAdapter: AdModelAdapter {
 
     init(artifact: ModernBERTValidatedArtifact) throws {
         let configuration = MLModelConfiguration()
-        configuration.computeUnits = AdModelStore.preferredComputeUnits
+        configuration.computeUnits = .cpuOnly
         let url = artifact.modelURL.pathExtension == "mlpackage"
             ? try Self.compiledModel(for: artifact) : artifact.modelURL
         let loaded = try MLModel(contentsOf: url, configuration: configuration)
@@ -112,6 +117,8 @@ actor CoreMLModernBERTModelAdapter: AdModelAdapter {
         let name = "\(artifact.manifest.model.sha256)-\(os).mlmodelc"
         let target = root.appending(path: name, directoryHint: .isDirectory)
         if fileManager.fileExists(atPath: target.path) { return target }
+        // A new compiled copy needs its own Neural Engine compile.
+        NeuralEngineWarmth.reset()
         let compiled = try MLModel.compileModel(at: artifact.modelURL)
         try fileManager.createDirectory(at: root, withIntermediateDirectories: true)
         // Only one compiled model is kept; older packages or OS builds are removed.
@@ -149,6 +156,7 @@ actor CoreMLModernBERTModelAdapter: AdModelAdapter {
         outputs.reserveCapacity(windows.count)
         let started = ContinuousClock.now
         var foregroundWindows = 0
+        var neuralEngineWindows = 0
         for (index, window) in windows.enumerated() {
             try Task.checkCancellation()
             let features = try vectors.map {
@@ -170,17 +178,29 @@ actor CoreMLModernBERTModelAdapter: AdModelAdapter {
                     Diagnostics.emit("detection.accelerator", outcome: "failed", error: error)
                     outputs.append(try score(tokens: tokens, window: window, timeFeatures: features, with: model))
                 }
+            } else if let neuralEngine = backgroundAccelerator() {
+                do {
+                    outputs.append(try score(tokens: tokens, window: window, timeFeatures: features, with: neuralEngine))
+                    neuralEngineWindows += 1
+                } catch {
+                    neuralEngineModel = nil
+                    NeuralEngineWarmth.reset()
+                    Diagnostics.emit("detection.neural_engine", outcome: "failed", error: error)
+                    outputs.append(try score(tokens: tokens, window: window, timeFeatures: features, with: model))
+                }
             } else {
                 outputs.append(try score(tokens: tokens, window: window, timeFeatures: features, with: model))
             }
             progress?(Double(index + 1) / Double(windows.count))
         }
-        // The GPU copy holds ~1.1 GB of FP32 weights; free it between
-        // episodes instead of keeping it resident for the app's lifetime.
+        // The GPU copy holds the weights again; free it between episodes
+        // instead of keeping it resident for the app's lifetime.
         foregroundModel = nil
         let elapsed = started.duration(to: .now)
+        if foregroundWindows > 0 { warmNeuralEngine() }
         Diagnostics.emit("detection.inference", outcome: "succeeded", fields: [
             "windows": "\(windows.count)", "gpu_windows": "\(foregroundWindows)",
+            "neural_engine_windows": "\(neuralEngineWindows)",
             "seconds": String(format: "%.2f", Double(elapsed.components.seconds)
                 + Double(elapsed.components.attoseconds) / 1e18)])
         let logits = try ModernBERTTextWindowing.reconcile(windows: windows, outputs: outputs,
@@ -224,6 +244,52 @@ actor CoreMLModernBERTModelAdapter: AdModelAdapter {
         }
     }
 
+    /// The Neural Engine model when its compile is known to be cached;
+    /// otherwise nil, and the CPU model runs.
+    private func backgroundAccelerator() -> ModernBERTModelBox? {
+        if let neuralEngineModel { return neuralEngineModel }
+        guard NeuralEngineWarmth.isReady(for: compiledURL) else { return nil }
+        let configuration = MLModelConfiguration()
+        configuration.computeUnits = .cpuAndNeuralEngine
+        do {
+            let box = ModernBERTModelBox(try MLModel(contentsOf: compiledURL, configuration: configuration))
+            neuralEngineModel = box
+            return box
+        } catch {
+            NeuralEngineWarmth.reset()
+            Diagnostics.emit("detection.neural_engine", outcome: "failed", error: error)
+            return nil
+        }
+    }
+
+    /// Compile for the Neural Engine once, off the detection path, while the
+    /// app is in the foreground. The system keeps the result, so later
+    /// background loads are fast.
+    private func warmNeuralEngine() {
+        guard !neuralEngineWarming, !NeuralEngineWarmth.isReady(for: compiledURL) else { return }
+        neuralEngineWarming = true
+        let url = compiledURL
+        Task.detached(priority: .background) { [weak self] in
+            let started = ContinuousClock.now
+            let configuration = MLModelConfiguration()
+            configuration.computeUnits = .cpuAndNeuralEngine
+            let loaded = Result { try MLModel(contentsOf: url, configuration: configuration) }
+            let elapsed = started.duration(to: .now)
+            let seconds = Double(elapsed.components.seconds) + Double(elapsed.components.attoseconds) / 1e18
+            switch loaded {
+            case .success:
+                NeuralEngineWarmth.markReady(for: url)
+                Diagnostics.emit("detection.neural_engine_warm", outcome: "succeeded",
+                                 fields: ["seconds": String(format: "%.1f", seconds)])
+            case .failure(let error):
+                Diagnostics.emit("detection.neural_engine_warm", outcome: "failed", error: error)
+            }
+            await self?.finishedWarming()
+        }
+    }
+
+    private func finishedWarming() { neuralEngineWarming = false }
+
     private func score(tokens: [ModernBERTToken], window: ModernBERTWindow,
                        timeFeatures: [Float]?, with model: ModernBERTModelBox) throws -> ModernBERTLogits {
         let prepared = try ModernBERTTextWindowing.modelInput(
@@ -266,6 +332,22 @@ actor CoreMLModernBERTModelAdapter: AdModelAdapter {
         }
         return try ModernBERTLogits(adness: values("adness_logits"), starts: values("start_logits"), ends: values("end_logits"))
     }
+}
+
+/// Whether the compiled model's Neural Engine compile has succeeded on this
+/// device, keyed by the compiled model's name (package hash and OS build).
+enum NeuralEngineWarmth {
+    private static let key = "adModelNeuralEngineReady"
+
+    static func isReady(for compiledURL: URL) -> Bool {
+        UserDefaults.standard.string(forKey: key) == compiledURL.lastPathComponent
+    }
+
+    static func markReady(for compiledURL: URL) {
+        UserDefaults.standard.set(compiledURL.lastPathComponent, forKey: key)
+    }
+
+    static func reset() { UserDefaults.standard.removeObject(forKey: key) }
 }
 
 /// Python windows.py weights the FIRST subword of each word in every window

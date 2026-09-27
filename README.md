@@ -9,7 +9,7 @@ the ad-model training code and data, and the project website.
 
 - macOS with Xcode 27 or later and an iPhone simulator runtime. The app supports iOS 26 and watchOS 26.
 - The watchOS platform (Xcode → Settings → Components); the `ListenArc` scheme embeds the Watch app.
-- [XcodeGen](https://github.com/yonaskolb/XcodeGen) and [Git LFS](https://git-lfs.com) (the bundled ad model is ~580 MB in LFS).
+- [XcodeGen](https://github.com/yonaskolb/XcodeGen) and [Git LFS](https://git-lfs.com) (the bundled ad model is ~290 MB in LFS).
 - Python 3.12. The test tiers need the model environment (`ad-detection-model/.venv`) plus `pytest` from `scripts/requirements-test.txt`.
 - For device work: a connected, unlocked, trusted iPhone. For releases: an App Store Connect API key (see below).
 

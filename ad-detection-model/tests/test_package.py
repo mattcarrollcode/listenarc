@@ -27,6 +27,16 @@ class PackageTests(unittest.TestCase):
                         "maxSequenceLength": 2048}
             self.assertEqual(len(artifact_digest(manifest)), 64)
 
+    def test_fp16_requires_development_spans_no_worse_than_fp32(self):
+        from text_ads.package import check_fp16_comparison
+        fp32 = {"content_loss_fraction": 0.002, "ad_time_recall": 0.90}
+        check_fp16_comparison({"episodes": 199, "fp32": fp32, "fp16": dict(fp32)})
+        with self.assertRaisesRegex(ValueError, "worse"):
+            check_fp16_comparison({"episodes": 199, "fp32": fp32,
+                                   "fp16": {"content_loss_fraction": 0.003, "ad_time_recall": 0.90}})
+        with self.assertRaisesRegex(ValueError, "too few"):
+            check_fp16_comparison({"episodes": 3, "fp32": fp32, "fp16": dict(fp32)})
+
     def test_smoke_export_cannot_be_packaged_as_release_candidate(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

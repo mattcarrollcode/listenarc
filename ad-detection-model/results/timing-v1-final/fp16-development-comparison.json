@@ -1,0 +1,31 @@
+{
+  "adness_logit_max_abs_diff": {
+    "max": 0.19855129718780518,
+    "median": 0.035392045974731445
+  },
+  "episodes": 199,
+  "fp16": {
+    "ad_seconds": 48249.960000000014,
+    "ad_time_recall": 0.9480306304917147,
+    "complete_ad_rate": 0.8686006825938567,
+    "content_loss_fraction": 0.0033819257110826095,
+    "content_seconds": 596943.9226249998
+  },
+  "fp32": {
+    "ad_seconds": 48249.960000000014,
+    "ad_time_recall": 0.948289283555883,
+    "complete_ad_rate": 0.8686006825938567,
+    "content_loss_fraction": 0.003384840557744166,
+    "content_seconds": 596943.9226249998
+  },
+  "kind": "modernbert-precision-comparison",
+  "roles": [
+    "calibration",
+    "selection"
+  ],
+  "span_agreement_seconds": {
+    "both": 47760.72000000001,
+    "fp16_only": 0.5400000000001626,
+    "fp32_only": 14.760000000000872
+  }
+}

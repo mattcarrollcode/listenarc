@@ -186,7 +186,7 @@ struct AdvancedSettingsView: View {
                 Toggle("Skip ads found only by the model", isOn: Binding(
                     get: { app.skipModelBlocks },
                     set: { app.skipModelBlocks = $0 }))
-                Toggle("Run the ad model on the Neural Engine", isOn: Binding(
+                Toggle("Use the Neural Engine in the foreground too", isOn: Binding(
                     get: { app.adModelUsesNeuralEngine },
                     set: { app.adModelUsesNeuralEngine = $0 }))
                 LabeledContent("Detector") { Text(AdDetector.version).font(.meta(.footnote)) }

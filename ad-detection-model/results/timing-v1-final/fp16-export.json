@@ -1,0 +1,32 @@
+{
+  "checkpoint_sha256": "0323871ef6d5e0dc4521e3fd9bd75f34f92a60455f92bd62632447261ae3b770",
+  "files": {
+    "Data/com.apple.CoreML/model.mlmodel": "2e223b3f6b4adc8d26aa29ed7e471d31967fef219e4d2a42bb89c93e17186341",
+    "Data/com.apple.CoreML/weights/weight.bin": "bf79353544606930e906e12b4a1b386ac86cb7850290f62c0c66f415634dc8d0",
+    "Manifest.json": "f8dbf3720e2246220081c9d52665049f9a3e229d7aee2e68181852d1a39ab3fc"
+  },
+  "format": "mlprogram",
+  "input_dtype": "int32",
+  "inputs": [
+    "input_ids",
+    "attention_mask",
+    "time_features"
+  ],
+  "kind": "modernbert-coreml-export",
+  "max_absolute_error": 0.04002881050109863,
+  "mean_absolute_error": 0.019882500792543095,
+  "outputs": [
+    "adness_logits",
+    "start_logits",
+    "end_logits"
+  ],
+  "precision": "float16",
+  "schema": "modernbert-time-v1",
+  "sequence_length": 2048,
+  "smoke_only": false,
+  "time_features": {
+    "count": 5,
+    "digest": "9a87c06b8141725052e1f423a910fbf8dbe3772b3bc4da288cba188e9f754c52",
+    "schema": "listenarc-time-v1"
+  }
+}

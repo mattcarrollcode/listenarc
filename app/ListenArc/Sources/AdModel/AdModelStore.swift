@@ -20,10 +20,6 @@ struct AdDetectionReleaseSnapshot: Sendable {
 actor AdModelStore {
     static let shared = AdModelStore()
 
-    static var preferredComputeUnits: MLComputeUnits {
-        AdModelSettings.usesNeuralEngine ? .cpuAndNeuralEngine : .cpuOnly
-    }
-
     private let modelsDirectory: URL
     private let bundle: Bundle
     private let bundledRelease: URL?

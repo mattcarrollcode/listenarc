@@ -52,9 +52,11 @@ commands from this directory with `HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1`.
   and 20260926.
 - Runs resume from identity-checked checkpoints. Each campaign shares one
   tokenized window cache plus its split audit and label counts.
-- The finalizer exports FP32 Core ML (the FP16 conversion missed the logit
-  tolerance), freezes all 32 predictions before opening any review, and stages
-  an **unqualified** candidate.
+- The finalizer exports FP32 Core ML, freezes all 32 predictions before
+  opening any review, and stages an **unqualified** candidate.
+- The app ships an FP16 export for the Neural Engine. FP16 misses FP32's logit
+  tolerance, so `text_ads.compare_precision` decodes both on the development
+  roles and `package --fp16-comparison` requires the FP16 spans to be no worse.
 
 On a GPU Pod the same campaign runs through `scripts/train-runpod.sh`. The Pod
 receives a `git archive` bundle, never a clone, and the Linux setup excludes
@@ -70,6 +72,7 @@ Core ML. The history of that run is in the archived Pod plans
 | `campaign` | Stage A/B orchestration and the gate. |
 | `predict`, `decode`, `calibrate` | Dense logits, semi-Markov decoder, development-only calibration. |
 | `export_coreml`, `package`, `finalize` | Core ML export, content-addressed candidate staging, end-to-end finalize. |
+| `compare_precision` | FP16 vs FP32 export on development roles, decoded with the frozen decoder. |
 | `evaluate`, `grade` | Frozen interval grading of human32 (PyTorch path and `shipping-run` for the app path). |
 | `devreport` | Seed spread, timed vs text, timing-absent and strata report. |
 | `diagnostic` | Untrained timed model for Core ML interface and Swift parity checks. |

@@ -41,9 +41,26 @@ def artifact_digest(manifest: dict) -> str:
     return hashlib.sha256(b"\0".join(str(value).encode() for value in fields) + b"\0").hexdigest()
 
 
+# FP16 cannot match PyTorch logits to FP32's tolerance (the timing-v1 export
+# measured a 0.020 mean error), so it is held to decoded-span agreement with
+# the FP32 export on development roles instead.
+FP16_LOGIT_TOLERANCE = {"max": 0.1, "mean": 0.05}
+
+
+def check_fp16_comparison(comparison: dict) -> None:
+    """Development-role FP16 vs FP32 decoded spans: no more skipped content,
+    no less ad time found, beyond rounding."""
+    fp32, fp16 = comparison.get("fp32") or {}, comparison.get("fp16") or {}
+    if comparison.get("episodes", 0) < 50:
+        raise ValueError("FP16 comparison covers too few development episodes")
+    if (fp16["content_loss_fraction"] > fp32["content_loss_fraction"] * 1.05 + 1e-4
+            or fp16["ad_time_recall"] < fp32["ad_time_recall"] - 0.005):
+        raise ValueError("FP16 decoded spans are worse than FP32 on development roles")
+
+
 def package(*, checkpoint: Path, model_package: Path, export_receipt: Path,
             calibration: Path, training_config: Path, destination: Path,
-            policy: Path) -> dict:
+            policy: Path, fp16_comparison: Path | None = None) -> dict:
     checkpoint, model_package, export_receipt, calibration, training_config, destination, policy = (
         Path(path) for path in (checkpoint, model_package, export_receipt,
                                 calibration, training_config, destination, policy))
@@ -55,12 +72,18 @@ def package(*, checkpoint: Path, model_package: Path, export_receipt: Path,
     training = json.loads(training_config.read_text())
     calibrated = json.loads(calibration.read_text())
     exported = json.loads(export_receipt.read_text())
+    precision = exported.get("precision", "float32")
+    tolerance = FP16_LOGIT_TOLERANCE if precision == "float16" else {"max": 0.02, "mean": 0.005}
     if (exported.get("kind") != "modernbert-coreml-export" or exported.get("smoke_only") or
             exported.get("checkpoint_sha256") != sha256(checkpoint) or
             exported.get("sequence_length") != training["max_length"] or
-            exported.get("max_absolute_error", float("inf")) > 0.02 or
-            exported.get("mean_absolute_error", float("inf")) > 0.005):
+            exported.get("max_absolute_error", float("inf")) > tolerance["max"] or
+            exported.get("mean_absolute_error", float("inf")) > tolerance["mean"]):
         raise ValueError("export does not satisfy frozen-checkpoint parity")
+    if precision == "float16":
+        if fp16_comparison is None:
+            raise ValueError("FP16 export needs a development span comparison")
+        check_fp16_comparison(json.loads(Path(fp16_comparison).read_text()))
     for relative, checksum in exported["files"].items():
         path = model_package / relative
         if not path.is_file() or sha256(path) != checksum:
@@ -102,7 +125,7 @@ def package(*, checkpoint: Path, model_package: Path, export_receipt: Path,
         runtime["schemaVersion"] = 2
         runtime["timeFeatures"] = exported["time_features"]
     (destination / "config.json").write_text(json.dumps(runtime, indent=2, sort_keys=True) + "\n")
-    identity = sha256(checkpoint)[:20]
+    identity = sha256(checkpoint)[:20] + ("-fp16" if precision == "float16" else "")
     manifest = {"schemaVersion": 1, "artifactID": "modernbert-" + identity,
                 "runtime": "modernbert", "maxSequenceLength": training["max_length"],
                 "model": {"path": "model.mlpackage",
@@ -131,8 +154,11 @@ def main():
     parser.add_argument("--policy", type=Path,
                         default=Path(__file__).resolve().parents[2] /
                         "app/ListenArc/Resources/AdModel/engine-policy.json")
+    parser.add_argument("--fp16-comparison", type=Path,
+                        help="development FP16 vs FP32 decoded-span comparison (FP16 exports)")
     args = parser.parse_args()
     print(json.dumps(package(checkpoint=args.checkpoint, model_package=args.model_package,
+                             fp16_comparison=args.fp16_comparison,
                              export_receipt=args.export_receipt,
                              calibration=args.calibration,
                              training_config=args.training_config,

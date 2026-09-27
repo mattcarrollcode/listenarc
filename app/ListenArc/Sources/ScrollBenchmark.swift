@@ -75,12 +75,8 @@ enum ScrollBenchmark {
         Task { @MainActor in
             try? await Task.sleep(for: .seconds(4))
             quietIfRequested(pipeline)
-            guard let scrollView = largestScrollView() else {
-                print("SCROLLBENCH no scroll view")
-                return
-            }
+            guard let scrollView = largestScrollView() else { return }
             let result = await Runner(scrollView: scrollView).run()
-            print("SCROLLBENCH \(name) \(result)")
             let file = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
                 .appending(path: "scroll-benchmark.txt")
             try? "\(name) \(result)\n".write(to: file, atomically: true, encoding: .utf8)
@@ -103,7 +99,6 @@ enum ScrollBenchmark {
                 report.append(String(format: "%@=%.0fms", tab.rawValue, meter.stop() * 1000))
             }
             let line = "tabs " + report.joined(separator: " ")
-            print("SCROLLBENCH \(line)")
             let file = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
                 .appending(path: "scroll-benchmark.txt")
             try? "\(line)\n".write(to: file, atomically: true, encoding: .utf8)

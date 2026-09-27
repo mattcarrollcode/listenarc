@@ -16,16 +16,18 @@ wrongly skipped 0.27%, 0 of 4 ad-free episodes touched. Release gates not met.
 
 Every audit so far names this as the gap. On the owner's iPhone, for a 1-hour and
 a 3-hour episode: first-run setup time (install, verify, compile), seconds per
-window in the foreground (GPU) and background (CPU), peak memory, energy, and
+window in the foreground (GPU) and background (Neural Engine), peak memory, energy, and
 whether background preparation completes. The app already records
 `detection.model_prepare` and `detection.inference` diagnostics.
 
-## 2. FP16 / Neural Engine variant
+## 2. FP16 / Neural Engine variant (shipped, September 26)
 
-FP32 cannot use the Neural Engine, which is the only accelerator iOS allows in
-the background, and it doubles app size (600 MB). Export FP16, compare decoded
-spans (not only logits; FP16 missed the logit tolerance before) on the
-development roles, then decide whether it replaces FP32 and needs a new grade.
+The app now ships the FP16 export (290 MB, was 575 MB), run on the Neural
+Engine in the background once its one-time Neural Engine compile has finished
+in the foreground. On the 199 development episodes its decoded ads match FP32
+(`ad-detection-model/results/timing-v1-final/fp16-development-comparison.json`).
+Still to measure on the phone: how long that first compile takes, and
+background seconds per window on the Neural Engine versus the CPU.
 
 ## 3. Finish the Phase 4 checks
 
