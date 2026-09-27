@@ -58,6 +58,30 @@ and none launched. Before changing anything there:
   (`BackgroundWork.submitProcessingRequests`), network requirements, and
   whether iOS is deprioritizing the app.
 
+## 5. Faster chapters
+
+Chapter generation is the slowest stage: ~19 Foundation Models calls for a
+60-minute episode at ~5.7 s each on a Mac (archived benchmark, tag
+`archive/benchmarks`, ASSESSMENT.md §4–§8), each a fresh session reading
+~1,600 tokens and writing up to six topics.
+
+1. **Bigger chunks.** Raise the body budget from 3,500 to ~6,000 characters.
+   3,500 was sized for the retired combined ads+chapters prompt; the
+   chapters-only prompt still fits the 4,096-token window at ~6,000 with
+   ~1,500 tokens left for output (measured worst case 3.12 characters per
+   token). ~19 calls become ~11, and each chunk sees more of the episode.
+2. **Leave ad lines out of the chapter input.** Ads are detected first; drop
+   their lines from what the model reads instead of filtering ad chapters
+   afterwards. Chapter boundaries do not need to line up with ad boundaries.
+3. **Fewer topics per chunk.** Ask for up to three instead of six. Output
+   length drives latency, and six per ~3-minute chunk over-splits (the
+   benchmark saw a chapter every 1.7 minutes); the reducer merges the rest.
+4. **Less overlap, prewarmed session.** Replay ~600 characters of the previous
+   chunk instead of 1,200, and prewarm the model before the first chunk.
+
+Measure each change in the simulator (Foundation Models runs there) for
+seconds per episode, chapter count and title quality before changing defaults.
+
 ## Later
 
 - A "Prepare Up Next" App Intent for a Shortcuts automation (for example, when
