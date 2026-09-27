@@ -23,21 +23,34 @@ enum TranscriptionService {
         private(set) var segments: [TranscriptSegment] = []
         private var firstUncheckpointed = 0
         private var lastCheckpoint: TimeInterval
+        private let minimumWallInterval: TimeInterval
+        private let now: () -> Date
+        private var lastWallCheckpoint: Date
 
-        init(resumingFrom offset: TimeInterval) {
+        /// `minimumWallInterval` also spaces checkpoints in real time.
+        /// Transcription runs ~40x realtime, so a minute of audio arrives
+        /// every 1.5 s, and each checkpoint re-saves the whole transcript on
+        /// the main thread.
+        init(resumingFrom offset: TimeInterval, minimumWallInterval: TimeInterval = 0,
+             now: @escaping () -> Date = Date.init) {
             lastCheckpoint = offset
+            self.minimumWallInterval = minimumWallInterval
+            self.now = now
+            lastWallCheckpoint = now()
         }
 
         mutating func append(
             _ segment: TranscriptSegment
         ) -> (batch: [TranscriptSegment], completeThrough: TimeInterval)? {
             segments.append(segment)
-            guard segment.end - lastCheckpoint >= checkpointInterval else {
+            guard segment.end - lastCheckpoint >= checkpointInterval,
+                  now().timeIntervalSince(lastWallCheckpoint) >= minimumWallInterval else {
                 return nil
             }
             let batch = Array(segments[firstUncheckpointed...])
             firstUncheckpointed = segments.count
             lastCheckpoint = segment.end
+            lastWallCheckpoint = now()
             return (batch, segment.end)
         }
     }
@@ -151,7 +164,7 @@ enum TranscriptionService {
         // because it writes SwiftData.
         let collector = Task { () -> [TranscriptSegment] in
             do {
-            var accumulator = CheckpointAccumulator(resumingFrom: resumeOffset)
+            var accumulator = CheckpointAccumulator(resumingFrom: resumeOffset, minimumWallInterval: 10)
             var firstResult = true
             for try await result in transcriber.results {
                 if firstResult { Diagnostics.emit("speech.first_result"); firstResult = false }

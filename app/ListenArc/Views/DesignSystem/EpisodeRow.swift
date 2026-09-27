@@ -16,30 +16,38 @@ struct EpisodeRow: View {
     var body: some View {
         let progress = pipeline.rowProgress(for: episode)
         let readiness = Readiness.of(episode, progress: progress, requested: requested)
-        let layout = typeSize.isAccessibilitySize
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10))
-            : AnyLayout(HStackLayout(alignment: .center, spacing: Metrics.rowSpacing))
-        layout {
-            Artwork(url: episode.podcast?.artworkURL, size: artworkSize,
-                    corner: Metrics.artworkRadius(for: artworkSize))
-            VStack(alignment: .leading, spacing: 3) {
-                if showsShow, let show = episode.podcast?.title {
-                    Text(show).eyebrow().lineLimit(1)
-                }
-                Text(episode.title)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(Palette.text)
-                    .lineLimit(3)
-                    .multilineTextAlignment(.leading)
-                EpisodeMetaLine(episode: episode, readiness: readiness, progress: progress)
+        // Plain stacks, not AnyLayout: list rows are measured as they scroll
+        // in, and a static layout is markedly cheaper to size.
+        Group {
+            if typeSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: 10) { content(readiness, progress) }
+            } else {
+                HStack(alignment: .center, spacing: Metrics.rowSpacing) { content(readiness, progress) }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            ReadyRing(readiness: readiness, size: 24)
         }
         .contentShape(Rectangle())
         .opacity(episode.isCompleted ? 0.6 : 1)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilityText(readiness))
+    }
+
+    @ViewBuilder
+    private func content(_ readiness: Readiness, _ progress: PipelineProgress?) -> some View {
+        Artwork(url: episode.podcast?.artworkURL, size: artworkSize,
+                corner: Metrics.artworkRadius(for: artworkSize))
+        VStack(alignment: .leading, spacing: 3) {
+            if showsShow, let show = episode.podcast?.title {
+                Text(show).eyebrow().lineLimit(1)
+            }
+            Text(episode.title)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(Palette.text)
+                .lineLimit(3)
+                .multilineTextAlignment(.leading)
+            EpisodeMetaLine(episode: episode, readiness: readiness, progress: progress)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        ReadyRing(readiness: readiness, size: 24)
     }
 
     private func accessibilityText(_ readiness: Readiness) -> String {

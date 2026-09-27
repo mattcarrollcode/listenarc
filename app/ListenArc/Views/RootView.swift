@@ -68,6 +68,9 @@ struct RootView: View {
             // Before any catch-up: what did the time away leave ready?
             PreparationScheduler.recordReadinessAtOpen(in: context)
             #if DEBUG
+            ScrollBenchmark.seedLibraryIfRequested(in: context)
+            ScrollBenchmark.runIfRequested(app: app, pipeline: pipeline)
+            ScrollBenchmark.runTabsIfRequested(app: app, pipeline: pipeline)
             seedQueueIfRequested()
             autoPlayIfRequested()
             presentDebugScreenIfRequested()

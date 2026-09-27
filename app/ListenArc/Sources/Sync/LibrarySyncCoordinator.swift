@@ -60,6 +60,7 @@ struct LibrarySyncConflict: Identifiable {
     @ObservationIgnored private var timer: Task<Void, Never>?
     @ObservationIgnored private var debounce: Task<Void, Never>?
     @ObservationIgnored private var defaultsObserver: NSObjectProtocol?
+    @ObservationIgnored private var preferencesCheckpoint: Task<Void, Never>?
     @ObservationIgnored private var preferencesFingerprint: Data?
     @ObservationIgnored private let monitor = NWPathMonitor()
     @ObservationIgnored private var networkAvailable = false
@@ -87,7 +88,7 @@ struct LibrarySyncConflict: Identifiable {
         self.session = session
         LibrarySyncJournal.didCommit = { [weak self] in self?.requestSync() }
         defaultsObserver = NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { [weak self] _ in
-            Task { @MainActor in self?.checkpointPreferences() }
+            Task { @MainActor in self?.schedulePreferencesCheckpoint() }
         }
         monitor.pathUpdateHandler = { [weak self] path in
             let available = path.status == .satisfied
@@ -116,6 +117,18 @@ struct LibrarySyncConflict: Identifiable {
             } catch { report(error) }
         }
     }
+    /// Defaults change constantly (the selected tab is a shared setting, so
+    /// every tab switch is one). Checkpointing saves the store twice, so wait
+    /// for changes to settle instead of doing it during the transition.
+    private func schedulePreferencesCheckpoint() {
+        preferencesCheckpoint?.cancel()
+        preferencesCheckpoint = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(2))
+            guard !Task.isCancelled else { return }
+            self?.checkpointPreferences()
+        }
+    }
+
     private func checkpointPreferences() {
         guard let context, !LibrarySyncJournal.applyingRemote else { return }
         do {

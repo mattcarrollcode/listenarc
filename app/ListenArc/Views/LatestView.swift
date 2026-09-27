@@ -12,14 +12,25 @@ struct LatestView: View {
     /// every save, including the playback checkpoint every few seconds, which
     /// stalled scrolling. Rows and grouping follow each episode's own changes.
     @State private var episodes: [Episode] = []
+    /// Lookups for save handling; a plain reference so updating it never
+    /// re-renders the list.
+    @State private var index = Index()
     @State private var days: [DayGroup] = []
     @State private var played: [Episode] = []
     @State private var showsPlayed = false
+
+    final class Index {
+        var byID: [PersistentIdentifier: Episode] = [:]
+        var completed: Set<PersistentIdentifier> = []
+        var day: [PersistentIdentifier: Date] = [:]
+    }
 
     struct DayGroup: Identifiable {
         let id: Date
         let title: String
         let episodes: [Episode]
+
+        var signature: [PersistentIdentifier] { episodes.map(\.persistentModelID) }
     }
 
     var body: some View {
@@ -51,12 +62,14 @@ struct LatestView: View {
                 await FeedRefresh.refreshAll(podcasts, context: context, app: app,
                                              pipeline: pipeline)
             }
-            .task { reload() }
+            .task { appeared() }
+            // Regroup from saves, not by reading every episode in `body`: that
+            // made this view depend on all of them, so any change to any
+            // episode re-ran the whole list.
             .onReceive(NotificationCenter.default.publisher(for: ModelContext.didSave)) { note in
                 if Self.changesMembership(note) { reload() }
+                else if playedStateChanged(note) { rebuild() }
             }
-            // Track membership and grouping inputs, including same-count swaps.
-            .onChange(of: revision) { _, _ in rebuild() }
             .onChange(of: app.playedRetention) { _, _ in rebuild() }
         }
     }
@@ -108,29 +121,27 @@ struct LatestView: View {
         .contextMenu { EpisodeContextMenu(episode: episode) }
     }
 
-    struct Revision: Equatable {
-        let id: PersistentIdentifier
-        let date: Date
-        let completed: Bool
-        let playedAt: Date?
-        let podcast: PersistentIdentifier?
-    }
-
-    private var revision: [Revision] {
-        episodes.map {
-            Revision(id: $0.persistentModelID, date: $0.pubDate,
-                     completed: $0.isCompleted, playedAt: $0.playedAt,
-                     podcast: $0.podcast?.persistentModelID)
-        }
-    }
-
-    private func reload() {
+    private static func descriptor() -> FetchDescriptor<Episode> {
         let cutoff = Date.now.addingTimeInterval(-31 * 24 * 60 * 60)
         var descriptor = FetchDescriptor<Episode>(
             predicate: #Predicate { $0.pubDate >= cutoff && $0.podcast?.isFollowed == true },
             sortBy: [SortDescriptor(\Episode.pubDate, order: .reverse)])
         descriptor.fetchLimit = 2_000
-        episodes = (try? context.fetch(descriptor)) ?? []
+        return descriptor
+    }
+
+    /// Switching to this tab should not refetch a month of episodes: saves
+    /// keep the list current. A count confirms nothing was missed meanwhile.
+    private func appeared() {
+        let count = (try? context.fetchCount(Self.descriptor())) ?? -1
+        if index.byID.isEmpty || count != episodes.count { reload() } else { rebuild() }
+    }
+
+    private func reload() {
+        episodes = (try? context.fetch(Self.descriptor())) ?? []
+        let calendar = Calendar.current
+        index.byID = Dictionary(episodes.map { ($0.persistentModelID, $0) }, uniquingKeysWith: { first, _ in first })
+        index.day = index.byID.mapValues { calendar.startOfDay(for: $0.pubDate) }
         rebuild()
     }
 
@@ -146,6 +157,17 @@ struct LatestView: View {
             || entities(.updatedIdentifiers).contains("Podcast")
     }
 
+    /// Only the episodes a save touched, and only whether one of them moved
+    /// between the day groups and Played. Saves happen every few seconds
+    /// during playback and preparation, and run inside the save call.
+    private func playedStateChanged(_ note: Notification) -> Bool {
+        let updated = note.userInfo?[ModelContext.NotificationKey.updatedIdentifiers.rawValue] as? [PersistentIdentifier] ?? []
+        return updated.contains { id in
+            guard let episode = index.byID[id] else { return false }
+            return episode.isCompleted != index.completed.contains(id)
+        }
+    }
+
     private func rebuild() {
         let cutoff = Date.now.addingTimeInterval(-30 * 24 * 60 * 60)
         let retention = app.playedRetention
@@ -154,14 +176,20 @@ struct LatestView: View {
             $0.pubDate >= cutoff && $0.podcast?.isFollowed == true && $0.podcast != nil &&
                 !EpisodeAutomation.retentionLapsed($0, now: now, retention: retention)
         }
-        played = visible.filter(\.isCompleted)
+        let newPlayed = visible.filter(\.isCompleted)
+        index.completed = Set(newPlayed.map(\.persistentModelID))
         let calendar = Calendar.current
         let grouped = Dictionary(grouping: visible.filter { !$0.isCompleted }) {
-            calendar.startOfDay(for: $0.pubDate)
+            index.day[$0.persistentModelID] ?? calendar.startOfDay(for: $0.pubDate)
         }
-        days = grouped.keys.sorted(by: >).map { day in
+        let newDays = grouped.keys.sorted(by: >).map { day in
             DayGroup(id: day, title: Self.title(for: day, now: now, calendar: calendar),
                      episodes: (grouped[day] ?? []).sorted { $0.pubDate > $1.pubDate })
+        }
+        // Most saves change no grouping; leave the list untouched for those.
+        if newPlayed.map(\.persistentModelID) != played.map(\.persistentModelID) { played = newPlayed }
+        if newDays.map(\.signature) != days.map(\.signature) || newDays.map(\.title) != days.map(\.title) {
+            days = newDays
         }
     }
 

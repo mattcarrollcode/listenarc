@@ -219,9 +219,11 @@ enum UserOverride: Int, Codable, Sendable { case none = 0, notAnAd, adjusted }
     /// keeping the live filter to the durable user override means playback,
     /// transcript snapshots, and exports all agree on the same result.
     var activeAdCount: Int {
-        guard analysisAssetIdentity == nil || analysisAssetIdentity == currentAssetIdentity else { return 0 }
+        // Build the identity string once; list rows read this for every row.
+        let current = currentAssetIdentity
+        guard analysisAssetIdentity == nil || analysisAssetIdentity == current else { return 0 }
         return adSegments.reduce(into: 0) {
-            if $1.override != .notAnAd && ($1.assetIdentity == nil || $1.assetIdentity == currentAssetIdentity) { $0 += 1 }
+            if $1.override != .notAnAd && ($1.assetIdentity == nil || $1.assetIdentity == current) { $0 += 1 }
         }
     }
 
@@ -229,9 +231,10 @@ enum UserOverride: Int, Codable, Sendable { case none = 0, notAnAd, adjusted }
         // A newly downloaded/streamed dynamic enclosure may contain different
         // ad timing. Retain the old results, but never skip using a known
         // mismatched asset. Nil remains the legacy compatibility case.
-        guard analysisAssetIdentity == nil || analysisAssetIdentity == currentAssetIdentity else { return [] }
+        let current = currentAssetIdentity
+        guard analysisAssetIdentity == nil || analysisAssetIdentity == current else { return [] }
         return adSegments
-            .filter { $0.override != .notAnAd && ($0.assetIdentity == nil || $0.assetIdentity == currentAssetIdentity) }
+            .filter { $0.override != .notAnAd && ($0.assetIdentity == nil || $0.assetIdentity == current) }
             .sorted { $0.start < $1.start }
     }
 

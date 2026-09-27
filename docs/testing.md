@@ -28,6 +28,23 @@ Opt-in tests that load the real bundled model (parity, memory, the 32-episode
 shipping path) are skipped unless their environment variables are set; see
 `app/Tests/ModernBERT*Tests.swift`.
 
+## Scroll and tab-switch benchmark
+
+Debug builds carry a benchmark (`app/ListenArc/Sources/ScrollBenchmark.swift`)
+for comparing list performance as numbers. On a simulator with an empty store:
+
+- `-seedLibrary 1` creates 25 shows × 40 episodes with artwork, transcripts,
+  ads, chapters, a queue and started episodes.
+- `-scrollBenchmark latest|upNext|library` scrolls that tab's list at a steady
+  2,400 pt/s, then writes frame statistics to `Documents/scroll-benchmark.txt`.
+- `-tabBenchmark 1` switches tabs every 1.5 s and records the longest frame
+  after each switch.
+- `-benchQuiet 1` pauses chapter generation, to separate UI cost from
+  background saves.
+
+Build Debug with `SWIFT_OPTIMIZATION_LEVEL=-O` for realistic numbers. Absolute
+values on a Mac are several times better than on a phone; compare runs.
+
 ## Pre-merge receipt
 
 ```sh
