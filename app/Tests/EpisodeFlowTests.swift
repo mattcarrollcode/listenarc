@@ -76,13 +76,4 @@ final class EpisodeFlowTests: XCTestCase {
         episode.transcriptRevision = "replacement"
         XCTAssertEqual(ChapterPreparation.state(for: episode).phase, .waiting)
     }
-
-    func testRetiredSearchTabOpensLibrary() throws {
-        let suite = "EpisodeFlowTests.tabs.\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
-        defaults.set("search", forKey: AppDefaults.selectedTabKey)
-        AppTabMigration.migrate(defaults: defaults)
-        XCTAssertEqual(defaults.string(forKey: AppDefaults.selectedTabKey), "library")
-    }
 }

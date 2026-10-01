@@ -2,86 +2,26 @@ import AVKit
 import SwiftData
 import SwiftUI
 
-/// The accessory above the tab bar. Tap to open the player; long-press for
-/// Stop. It no longer stops playback on a swipe.
-struct MiniPlayer: View {
-    @Environment(PlayerService.self) private var player
-    @Environment(AppModel.self) private var app
-
-    var body: some View {
-        if let episode = player.current {
-            HStack(spacing: 10) {
-                Artwork(url: episode.podcast?.artworkURL, size: 32, corner: 8)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(episode.title)
-                        .font(.footnote.weight(.semibold))
-                        .foregroundStyle(Palette.text)
-                        .lineLimit(1)
-                    MiniProgress()
-                }
-                Spacer(minLength: 0)
-                Button { player.toggle() } label: {
-                    Image(systemName: player.playbackRequested ? "pause.fill" : "play.fill")
-                        .font(.body.weight(.semibold))
-                        .foregroundStyle(Palette.text)
-                        .frame(width: 36, height: 36)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(player.playbackRequested ? "Pause" : "Play")
-            }
-            .padding(.horizontal, 12)
-            .contentShape(Rectangle())
-            .onTapGesture { app.showingPlayer = true }
-            .contextMenu {
-                Button { app.showingPlayer = true } label: {
-                    Label("Open player", systemImage: "chevron.up")
-                }
-                Button(role: .destructive) { player.stop() } label: {
-                    Label("Stop playback", systemImage: "stop.fill")
-                }
-            }
-            .accessibilityElement(children: .contain)
-            .accessibilityAction(named: "Open player") { app.showingPlayer = true }
-        }
-    }
-}
-
-/// The only mini-player part that observes the playhead.
-private struct MiniProgress: View {
-    @Environment(PlayerService.self) private var player
-
-    var body: some View {
-        let total = max(player.duration, player.current?.duration ?? 0, 1)
-        GeometryReader { geometry in
-            ZStack(alignment: .leading) {
-                Capsule().fill(Palette.hatch)
-                Capsule().fill(Palette.ringDone)
-                    .frame(width: geometry.size.width * min(1, max(0, player.time / total)))
-            }
-        }
-        .frame(height: 2.5)
-        .accessibilityHidden(true)
-    }
-}
-
 enum PlayerRoute: Hashable {
     case transcript
     case markAds
     case details
 }
 
+/// Now Playing, in a sheet over Home: where it is playing from, the artwork,
+/// the timeline with its skipped ads, three controls, and a fixed bar of
+/// speed, sleep, transcript and output.
 struct PlayerView: View {
     @Environment(PlayerService.self) private var player
     @Environment(Pipeline.self) private var pipeline
+    @Environment(\.modelContext) private var context
     @Environment(\.dismiss) private var dismiss
     @State private var sortedChapters: [Chapter] = []
     @State private var currentChapter: Chapter?
-    @State private var chapterRevision = 0
     @State private var ads: [TimelineAd] = []
-    @State private var ground: Color = ArtworkTint.fallback
     @State private var showingSpeed = false
     @State private var showingChapters = false
+    @State private var size = CGSize(width: 390, height: 780)
 
     private var episode: Episode? { player.current }
     private var chapterKey: String {
@@ -91,21 +31,15 @@ struct PlayerView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(spacing: 22) {
-                    Artwork(url: episode?.podcast?.artworkURL, size: 264, corner: 22)
-                        .shadow(color: .black.opacity(0.4), radius: 24, y: 12)
-                        .padding(.top, 8)
+                VStack(spacing: 18) {
+                    // Everything below the artwork must fit above the fixed bar
+                    // without scrolling, so the artwork gives way on short screens.
+                    Artwork(url: episode?.podcast?.artworkURL,
+                            size: max(140, min(320, size.width - 64, size.height - 440)), corner: 22)
+                        .shadow(color: .black.opacity(0.22), radius: 22, y: 12)
+                        .padding(.top, 4)
 
-                    VStack(spacing: 6) {
-                        Text(episode?.title ?? "")
-                            .font(.brandTitle(22))
-                            .foregroundStyle(.white)
-                            .multilineTextAlignment(.center)
-                            .lineLimit(3)
-                        Text(episode?.podcast?.title ?? "")
-                            .font(.subheadline)
-                            .foregroundStyle(.white.opacity(0.7))
-                    }
+                    titleRow
 
                     ArcTimeline(duration: max(player.duration, episode?.duration ?? 0),
                                 chapterStarts: sortedChapters.map(\.start),
@@ -116,52 +50,29 @@ struct PlayerView: View {
                         if next !== currentChapter { currentChapter = next }
                     }
 
-                    if let chapter = currentChapter { chapterChip(chapter) }
+                    if let chapter = currentChapter {
+                        Button { showingChapters = true } label: {
+                            Text(chapter.title)
+                                .font(.footnote.weight(.semibold))
+                                .foregroundStyle(Palette.secondary)
+                                .lineLimit(1)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityHint("Shows all chapters")
+                        .padding(.top, -8)
+                    }
 
                     controls
-
-                    if player.isBuffering {
-                        HStack(spacing: 8) {
-                            ProgressView().tint(.white)
-                            Text("Buffering…")
-                        }
-                        .font(.footnote)
-                        .foregroundStyle(.white.opacity(0.7))
-                    }
-                    if let episode, ProgressiveDownloads.shared.isActive(for: episode.episodeID),
-                       let fraction = ProgressiveDownloads.shared.fraction {
-                        // Playing from the download as it arrives; ads can be
-                        // found once the whole file is here.
-                        HStack(spacing: 8) {
-                            ProgressView(value: fraction).tint(.white).frame(width: 60)
-                            Text("Downloading · \(Int(fraction * 100))%")
-                        }
-                        .font(.footnote.monospacedDigit())
-                        .foregroundStyle(.white.opacity(0.7))
-                        .accessibilityElement(children: .combine)
-                    }
-                    if let playbackError = player.playbackError {
-                        Notice(message: playbackError, systemImage: "exclamationmark.triangle",
-                               tint: Palette.problem, actionTitle: "Try again",
-                               action: { player.play() })
-                    }
-
-                    if let episode {
-                        PlayerReadiness(episode: episode)
-                        LiveTranscriptCard(episode: episode)
-                    }
+                    notices
                 }
                 .frame(maxWidth: .infinity)
                 .padding(.horizontal, 24)
-                .padding(.bottom, 110)
+                .padding(.bottom, 24)
             }
             .scrollBounceBehavior(.basedOnSize)
-            .background {
-                LinearGradient(colors: [ground, ArtworkTint.fallback],
-                               startPoint: .top, endPoint: .bottom)
-                    .ignoresSafeArea()
-            }
-            .overlay(alignment: .bottom) { bottomBar }
+            .background(Palette.ground)
+            .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
+            .safeAreaInset(edge: .bottom, spacing: 0) { bottomBar }
             // At the top, where it covers artwork rather than the controls
             // someone may reach for right after a skip.
             .overlay(alignment: .top) {
@@ -174,36 +85,19 @@ struct PlayerView: View {
                 }
                 .animation(.spring(duration: 0.35), value: player.lastSkip)
             }
-            .navigationTitle("")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button { dismiss() } label: { Image(systemName: "chevron.down") }
-                        .accessibilityLabel("Close player")
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Menu {
-                        NavigationLink(value: PlayerRoute.details) {
-                            Label("Episode details", systemImage: "info.circle")
-                        }
-                        NavigationLink(value: PlayerRoute.transcript) {
-                            Label("Transcript", image: "GlyphTranscript")
-                        }
-                        NavigationLink(value: PlayerRoute.markAds) {
-                            Label("Mark a missed ad", image: "GlyphArcSkip")
-                        }
-                        Divider()
-                        Button(role: .destructive) {
-                            dismiss()
-                            player.stop()
-                        } label: {
-                            Label("Stop playback", systemImage: "stop.fill")
-                        }
-                    } label: {
-                        Image(systemName: "ellipsis")
+                ToolbarItem(placement: .principal) {
+                    VStack(spacing: 0) {
+                        Text("Playing from").eyebrow()
+                        Text(sourceName)
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(Palette.text)
+                            .lineLimit(1)
                     }
-                    .accessibilityLabel("Player actions")
+                    .accessibilityElement(children: .combine)
                 }
+                ToolbarItem(placement: .topBarTrailing) { moreMenu }
             }
             .navigationDestination(for: PlayerRoute.self) { route in
                 if let episode {
@@ -219,26 +113,20 @@ struct PlayerView: View {
                 ChapterListSheet(chapters: sortedChapters, current: currentChapter)
             }
         }
-        .environment(\.colorScheme, .dark)
         .sensoryFeedback(.impact(weight: .light), trigger: player.lastSkip?.id) { _, new in
             new != nil
         }
         .task(id: chapterKey) {
             sortedChapters = episode?.chapters.sorted { $0.start < $1.start } ?? []
-            chapterRevision += 1
             // Publisher chapters need no preparation, so a streamed episode
             // gets them too. The worker decides whether anything is needed.
             if let episode { pipeline.requestChapters(episode) }
         }
         .task(id: episode?.episodeID) { rebuildAds() }
-        .task(id: episode?.podcast?.artworkURL) {
-            ground = await ArtworkTint.color(for: episode?.podcast?.artworkURL)
-        }
         .onReceive(NotificationCenter.default.publisher(
             for: .listenArcEpisodeChaptersDidChange)) { note in
                 guard note.object as? String == episode?.episodeID else { return }
                 sortedChapters = episode?.chapters.sorted { $0.start < $1.start } ?? []
-                chapterRevision += 1
             }
         .onReceive(NotificationCenter.default.publisher(
             for: .listenArcEpisodeSegmentsDidChange)) { note in
@@ -247,84 +135,154 @@ struct PlayerView: View {
             }
     }
 
-    private func chapterChip(_ chapter: Chapter) -> some View {
-        HStack(spacing: 4) {
-            Button { player.seekToPreviousChapter() } label: {
-                Image(systemName: "chevron.left").frame(width: 28, height: 28)
-            }
-            .accessibilityLabel("Previous chapter")
-            Button { showingChapters = true } label: {
-                Text(chapter.title).lineLimit(1)
-            }
-            .accessibilityHint("Shows all chapters")
-            Button { player.seekToNextChapter() } label: {
-                Image(systemName: "chevron.right").frame(width: 28, height: 28)
-            }
-            .accessibilityLabel("Next chapter")
+    private var sourceName: String {
+        switch player.source {
+        case .queue: "Queue"
+        case .playlist(_, let name): name
+        case .single: episode?.podcast?.title ?? "Episode"
         }
-        .font(.footnote.weight(.semibold))
-        .foregroundStyle(.white)
-        .buttonStyle(.plain)
-        .padding(.horizontal, 8)
-        .padding(.vertical, 4)
-        .glassEffect(.regular.interactive(), in: .capsule)
+    }
+
+    private var titleRow: some View {
+        HStack(alignment: .lastTextBaseline, spacing: 12) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(episode?.title ?? "")
+                    .font(.brandTitle(22))
+                    .foregroundStyle(Palette.text)
+                    .lineLimit(2)
+                Text(episode?.podcast?.title ?? "")
+                    .font(.subheadline)
+                    .foregroundStyle(Palette.secondary)
+                    .lineLimit(1)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            SkippedBadge(ads: ads)
+        }
     }
 
     private var controls: some View {
-        HStack(spacing: 40) {
+        HStack(spacing: 36) {
             Button { player.skip(-15) } label: {
                 Image(systemName: "gobackward.15").font(.system(size: 30, weight: .medium))
+                    .frame(width: 56, height: 56)
             }
             .accessibilityLabel("Back 15 seconds")
             Button { player.toggle() } label: {
                 Image(systemName: player.playbackRequested ? "pause.fill" : "play.fill")
-                    .font(.system(size: 32, weight: .bold))
-                    .frame(width: 84, height: 84)
-                    .glassEffect(.regular.interactive(), in: .circle)
+                    .font(.system(size: 30, weight: .bold))
+                    .foregroundStyle(Palette.onFill)
+                    .frame(width: 80, height: 80)
+                    .background(Palette.fill, in: Circle())
             }
             .accessibilityLabel(player.playbackRequested ? "Pause" : "Play")
             Button { player.skip(30) } label: {
                 Image(systemName: "goforward.30").font(.system(size: 30, weight: .medium))
+                    .frame(width: 56, height: 56)
             }
             .accessibilityLabel("Forward 30 seconds")
         }
         .buttonStyle(.plain)
-        .foregroundStyle(.white)
+        .foregroundStyle(Palette.text)
     }
 
+    @ViewBuilder private var notices: some View {
+        if player.isBuffering {
+            HStack(spacing: 8) {
+                ProgressView()
+                Text("Buffering…")
+            }
+            .font(.footnote)
+            .foregroundStyle(Palette.secondary)
+        }
+        if let episode, ProgressiveDownloads.shared.isActive(for: episode.episodeID),
+           let fraction = ProgressiveDownloads.shared.fraction {
+            // Playing from the download as it arrives; ads can be found once
+            // the whole file is here.
+            HStack(spacing: 8) {
+                ProgressView(value: fraction).frame(width: 60)
+                Text("Downloading · \(Int(fraction * 100))%")
+            }
+            .font(.footnote.monospacedDigit())
+            .foregroundStyle(Palette.secondary)
+            .accessibilityElement(children: .combine)
+        }
+        if let playbackError = player.playbackError {
+            Notice(message: playbackError, systemImage: "exclamationmark.triangle",
+                   tint: Palette.problem, actionTitle: "Try again",
+                   action: { player.play() })
+        }
+        if let episode { PlayerReadiness(episode: episode) }
+    }
+
+    private var moreMenu: some View {
+        Menu {
+            NavigationLink(value: PlayerRoute.details) {
+                Label("Episode details", systemImage: "info.circle")
+            }
+            NavigationLink(value: PlayerRoute.markAds) {
+                Label("Mark a missed ad", image: "GlyphArcSkip")
+            }
+            if !sortedChapters.isEmpty {
+                Button { showingChapters = true } label: {
+                    Label("Chapters", image: "GlyphChapterTicks")
+                }
+            }
+            if let podcast = episode?.podcast {
+                Toggle(isOn: Binding(
+                    get: { podcast.skipsAdsEnabled },
+                    set: { value in
+                        let previous = podcast.skipsAds
+                        podcast.skipsAds = value ? nil : false
+                        if Persistence.save(context, operation: "Skip ads for show", pipeline: pipeline) {
+                            WatchSync.shared.sync()
+                        } else {
+                            podcast.skipsAds = previous
+                        }
+                    })) {
+                    Label("Skip ads for this show", systemImage: "forward")
+                }
+            }
+            Divider()
+            Button(role: .destructive) {
+                dismiss()
+                player.stop()
+            } label: {
+                Label("Stop playback", systemImage: "stop.fill")
+            }
+        } label: {
+            Image(systemName: "ellipsis")
+        }
+        .accessibilityLabel("Player actions")
+    }
+
+    /// Always visible: speed, sleep timer, transcript and output.
     private var bottomBar: some View {
         HStack(spacing: 0) {
             Button { showingSpeed = true } label: {
-                Text(SpeedSheet.label(player.rate))
-                    .font(.meta(.subheadline).weight(.semibold))
-                    .frame(maxWidth: .infinity, minHeight: 44)
+                BarItem(title: SpeedSheet.label(player.rate)) {
+                    Image(systemName: "gauge.with.dots.needle.33percent")
+                }
             }
             .accessibilityLabel("Playback speed, \(SpeedSheet.label(player.rate))")
             SleepTimerMenu()
-                .frame(maxWidth: .infinity, minHeight: 44)
-            RoutePicker()
-                .frame(width: 44, height: 44)
-                .frame(maxWidth: .infinity)
-            if !sortedChapters.isEmpty {
-                Button { showingChapters = true } label: {
-                    Image("GlyphChapterTicks").renderingMode(.template)
-                        .frame(maxWidth: .infinity, minHeight: 44)
-                }
-                .accessibilityLabel("Chapters")
-            }
             NavigationLink(value: PlayerRoute.transcript) {
-                Image("GlyphTranscript").renderingMode(.template)
-                    .frame(maxWidth: .infinity, minHeight: 44)
+                BarItem(title: "Transcript") {
+                    Image("GlyphTranscript").renderingMode(.template)
+                }
             }
             .accessibilityLabel("Transcript")
+            VStack(spacing: 3) {
+                RoutePicker().frame(width: 28, height: 24)
+                Text("AirPlay").font(.caption2.weight(.semibold)).foregroundStyle(Palette.secondary)
+            }
+            .frame(maxWidth: .infinity, minHeight: 52)
         }
         .buttonStyle(.plain)
-        .foregroundStyle(.white)
-        .padding(.horizontal, 8)
-        .frame(height: 52)
-        .glassEffect(.regular, in: .capsule)
-        .padding(.horizontal, 20)
-        .padding(.bottom, 10)
+        .foregroundStyle(Palette.text)
+        .padding(.horizontal, 12)
+        .padding(.top, 8)
+        .background(Palette.surface)
+        .overlay(alignment: .top) { Divider().overlay(Palette.rule) }
     }
 
     private func rebuildAds() {
@@ -356,6 +314,43 @@ struct PlayerView: View {
     }
 }
 
+/// One item of the fixed bar: a glyph over a short label.
+private struct BarItem<Icon: View>: View {
+    let title: String
+    @ViewBuilder var icon: Icon
+
+    var body: some View {
+        VStack(spacing: 3) {
+            icon.font(.title3).frame(height: 24)
+            Text(title).font(.caption2.weight(.semibold)).foregroundStyle(Palette.secondary)
+        }
+        .frame(maxWidth: .infinity, minHeight: 52)
+        .contentShape(Rectangle())
+    }
+}
+
+/// "2 ads skipped" so far, or how many are still ahead. Observes the playhead,
+/// so it is its own view.
+private struct SkippedBadge: View {
+    let ads: [TimelineAd]
+    @Environment(PlayerService.self) private var player
+
+    var body: some View {
+        let skippable = ads.filter(\.skipped)
+        let passed = skippable.filter { $0.end <= player.time + 0.5 }.count
+        if !skippable.isEmpty {
+            Text(passed > 0 ? "\(passed) ad\(passed == 1 ? "" : "s") skipped"
+                            : "\(skippable.count) ad\(skippable.count == 1 ? "" : "s") to skip")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(Palette.secondary)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(Palette.field, in: Capsule())
+                .fixedSize()
+        }
+    }
+}
+
 /// What still stands between this episode and skipped ads.
 private struct PlayerReadiness: View {
     let episode: Episode
@@ -371,11 +366,11 @@ private struct PlayerReadiness: View {
                     Text(readiness == .needsRetry ? "Couldn’t prepare this episode"
                                                   : progress.analyze.isDone ? "Finishing chapters" : "Ads aren’t found yet")
                         .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(Palette.text)
                     Text(EpisodeMetaLine.text(episode: episode, readiness: readiness,
                                               progress: progress))
                         .font(.meta(.caption))
-                        .foregroundStyle(.white.opacity(0.7))
+                        .foregroundStyle(Palette.secondary)
                 }
                 Spacer(minLength: 0)
                 PrepareEpisodeButton(episode: episode) {
@@ -384,58 +379,8 @@ private struct PlayerReadiness: View {
                 .buttonStyle(.brandFilledSmall)
             }
             .padding(14)
-            .background(.white.opacity(0.08),
+            .background(Palette.surface,
                         in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        }
-    }
-}
-
-/// A few transcript lines around the playhead, like lyrics. Scroll the player
-/// up to read along; open for the full transcript.
-private struct LiveTranscriptCard: View {
-    let episode: Episode
-    @Environment(PlayerService.self) private var player
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var document = TranscriptDocument()
-
-    var body: some View {
-        Group {
-            if !document.isEmpty {
-                let index = min(document.lines.count - 1,
-                                max(0, document.nearestLineIndex(at: player.time) ?? 0))
-                let range = max(0, index - 1)...min(document.lines.count - 1, index + 3)
-                VStack(alignment: .leading, spacing: 12) {
-                    HStack {
-                        Text("Transcript").eyebrow()
-                        Spacer()
-                        NavigationLink(value: PlayerRoute.transcript) {
-                            Text("Open").font(.footnote.weight(.semibold))
-                        }
-                    }
-                    ForEach(range, id: \.self) { lineIndex in
-                        let line = document.lines[lineIndex]
-                        Text(line.text)
-                            .font(.reading(17))
-                            .foregroundStyle(lineIndex == index ? Palette.onHighlight
-                                : .white.opacity(lineIndex < index ? 0.45 : 0.82))
-                            .padding(.horizontal, lineIndex == index ? 4 : 0)
-                            .background(lineIndex == index ? Palette.highlighter : .clear,
-                                        in: RoundedRectangle(cornerRadius: 4))
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .contentShape(Rectangle())
-                            .onTapGesture { player.seek(to: line.start) }
-                    }
-                }
-                .padding(16)
-                .background(.white.opacity(0.07),
-                            in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: index)
-                .accessibilityElement(children: .combine)
-                .accessibilityLabel("Transcript: \(document.lines[index].text)")
-            }
-        }
-        .task(id: "\(episode.episodeID):\(episode.transcriptJSON?.count ?? 0)") {
-            document = await TranscriptDocument.make(episode: episode)
         }
     }
 }
@@ -503,21 +448,22 @@ private struct SleepTimerMenu: View {
             }
             Button("End of episode") { player.sleepTimer = .endOfEpisode }
         } label: {
-            switch player.sleepTimer {
-            case .off:
-                Image(systemName: "moon")
-            case .endOfEpisode:
-                Label("End", systemImage: "moon.fill")
-                    .labelStyle(.titleAndIcon)
-                    .font(.meta(.caption).weight(.semibold))
-            case .at(let date):
-                HStack(spacing: 4) {
-                    Image(systemName: "moon.fill")
-                    Text(timerInterval: Date.now...max(date, .now), countsDown: true)
-                        .font(.meta(.caption).weight(.semibold))
-                        .monospacedDigit()
+            VStack(spacing: 3) {
+                Image(systemName: player.sleepTimer == .off ? "moon" : "moon.fill")
+                    .font(.title3).frame(height: 24)
+                Group {
+                    switch player.sleepTimer {
+                    case .off: Text("Sleep")
+                    case .endOfEpisode: Text("End")
+                    case .at(let date):
+                        Text(timerInterval: Date.now...max(date, .now), countsDown: true).monospacedDigit()
+                    }
                 }
+                .font(.caption2.weight(.semibold))
+                .foregroundStyle(Palette.secondary)
             }
+            .frame(maxWidth: .infinity, minHeight: 52)
+            .contentShape(Rectangle())
         }
         .accessibilityLabel("Sleep timer")
     }
@@ -570,7 +516,7 @@ private struct ChapterListSheet: View {
 private struct RoutePicker: UIViewRepresentable {
     func makeUIView(context: Context) -> AVRoutePickerView {
         let view = AVRoutePickerView()
-        view.tintColor = .white
+        view.tintColor = UIColor(named: "TextPrimary")
         view.activeTintColor = UIColor(named: "Highlighter")
         view.prioritizesVideoDevices = false
         return view

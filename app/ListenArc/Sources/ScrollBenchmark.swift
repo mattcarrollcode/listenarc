@@ -68,10 +68,16 @@ enum ScrollBenchmark {
         try? context.save()
     }
 
-    static func runIfRequested(app: AppModel, pipeline: Pipeline) {
-        guard let name = UserDefaults.standard.string(forKey: "scrollBenchmark"),
-              let tab = AppTab(rawValue: name) else { return }
-        app.selectedTab = tab
+    /// `-scrollBenchmark home|queue|allEpisodes`: open that list, then scroll
+    /// it and report frame times.
+    static func runIfRequested(open: @escaping (HomeSheet?) -> Void, pipeline: Pipeline) {
+        guard let name = UserDefaults.standard.string(forKey: "scrollBenchmark") else { return }
+        switch name {
+        case "home": open(nil)
+        case "queue": open(.playlist(Playlist.queueID))
+        case "allEpisodes": open(.playlist(Playlist.allEpisodesID))
+        default: return
+        }
         Task { @MainActor in
             try? await Task.sleep(for: .seconds(4))
             quietIfRequested(pipeline)
@@ -83,22 +89,25 @@ enum ScrollBenchmark {
         }
     }
 
-    /// `-tabBenchmark 1`: switch tabs every 1.5 s and report the longest
-    /// frame after each switch, which is what a tap on the tab bar feels like.
-    static func runTabsIfRequested(app: AppModel, pipeline: Pipeline) {
-        guard UserDefaults.standard.bool(forKey: "tabBenchmark") else { return }
+    /// `-sheetBenchmark 1`: open and close the main sheets every 1.5 s and
+    /// report the longest frame after each, which is what a tap feels like.
+    static func runSheetsIfRequested(open: @escaping (HomeSheet?) -> Void, pipeline: Pipeline) {
+        guard UserDefaults.standard.bool(forKey: "sheetBenchmark") else { return }
         Task { @MainActor in
             try? await Task.sleep(for: .seconds(4))
             quietIfRequested(pipeline)
-            let order: [AppTab] = [.latest, .library, .upNext, .settings, .latest, .upNext, .library, .latest]
+            let order: [(String, HomeSheet?)] = [
+                ("allEpisodes", .playlist(Playlist.allEpisodesID)), ("home", nil),
+                ("queue", .playlist(Playlist.queueID)), ("home", nil),
+                ("settings", .settings), ("home", nil)]
             var report: [String] = []
-            for tab in order {
+            for (name, sheet) in order {
                 let meter = FrameMeter()
-                app.selectedTab = tab
+                open(sheet)
                 try? await Task.sleep(for: .seconds(1.5))
-                report.append(String(format: "%@=%.0fms", tab.rawValue, meter.stop() * 1000))
+                report.append(String(format: "%@=%.0fms", name, meter.stop() * 1000))
             }
-            let line = "tabs " + report.joined(separator: " ")
+            let line = "sheets " + report.joined(separator: " ")
             let file = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
                 .appending(path: "scroll-benchmark.txt")
             try? "\(line)\n".write(to: file, atomically: true, encoding: .utf8)

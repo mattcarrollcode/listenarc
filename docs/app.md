@@ -6,7 +6,14 @@ testing, see [testing.md](testing.md); for the visual system, see
 
 ## Browsing and preparation
 
-The tabs are Up Next, Latest, Library, and Settings. Library's search button opens podcast discovery. Open any search result to browse its episodes without following; add one episode to Up Next to prepare it under the queue preparation preference. Only followed shows appear in Library and Latest or receive automatic feed refreshes. Following a browsed show later preserves its queued episodes and their prepared artifacts.
+There is one screen, Home (`HomeView`): the pinned playlist's first few episodes, the playlists, and the followed shows. Everything else — a playlist, a show, an episode, search, settings, Now Playing — opens as a sheet over it and is dismissed by pulling down.
+
+- **Playlists** (`Playlists.swift`): the Queue is built by hand (episodes with `addedToQueueAt`, reordered by dragging); every other playlist is built by rules (shows, played state, age, length, downloaded, priority shows, order) and evaluated when shown. All Episodes is the built-in rules playlist (every unplayed episode of the last 30 days, newest first). Playlists and the pin are preferences in `PlaylistStore`; they are not yet part of backup or sync.
+- **Pinning:** one playlist at a time sits at the top of Home with Play and as many of its first episodes as fit (2–4). Pinning another replaces it.
+- **Playback continues through the list it started from** (`PlaybackSource`): the Queue live, a rules playlist in the order it had when playback started, never wrapping to the top. An episode played on its own (from a show page or search) stops when it ends. A finished episode sitting at its end is never restarted by a play from headphones, the lock screen or CarPlay; playback moves on instead.
+- **Preparing ahead:** each rules playlist can prepare its first N episodes (All Episodes: 3), alongside the Queue.
+
+Search opens from Home: your shows and episodes by title, or new shows from the directory. Open a directory result to browse its episodes without following. Only followed shows appear in playlists or receive automatic feed refreshes. Following a browsed show later preserves its queued episodes and their prepared artifacts.
 
 Preparation has four visible stages: Download, Transcribe, Ads, and Chapters. Chapter progress and retry controls live inside the same preparation card, and the queue, player, widgets, and Watch transfer eligibility use the fourth stage. If Apple Intelligence is unavailable, that stage says "Unavailable" rather than preventing listening indefinitely.
 

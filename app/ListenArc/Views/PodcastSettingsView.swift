@@ -53,15 +53,15 @@ struct PodcastSettingsView: View {
     var body: some View {
         Form {
             Section {
-                Toggle("Add new episodes to Up Next", isOn: Binding(
+                Toggle("Add new episodes to the Queue", isOn: Binding(
                     get: { podcast.queuesNewEpisodes },
                     set: { value in
                         save { podcast.autoQueueNewEpisodes = value }
                     }))
             } header: {
-                Text("Up Next")
+                Text("Queue")
             } footer: {
-                Text("New episodes from this show join Up Next when its feed refreshes, at the top or bottom as set in Settings.")
+                Text("New episodes from this show join the Queue when its feed refreshes, at the top or bottom as set in Settings.")
             }
 
             Section {

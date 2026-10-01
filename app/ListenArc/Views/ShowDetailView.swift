@@ -11,6 +11,7 @@ struct ShowDetailView: View {
     @Query private var sortedEpisodes: [Episode]
     @State private var confirmingUnsubscribe = false
     @State private var showingSettings = false
+    @State private var openEpisode: Episode?
 
     init(podcast: Podcast) {
         self.podcast = podcast
@@ -44,8 +45,12 @@ struct ShowDetailView: View {
 
             Section {
                 ForEach(sortedEpisodes) { episode in
-                    NavigationLink(value: episode) {
-                        EpisodeRow(episode: episode, showsShow: false, artworkSize: 44)
+                    HStack(spacing: 10) {
+                        Button { openEpisode = episode } label: {
+                            EpisodeRow(episode: episode, showsShow: false, artworkSize: 44)
+                        }
+                        .buttonStyle(.plain)
+                        QueueToggleButton(episode: episode)
                     }
                     .listRowBackground(Color.clear)
                     .swipeActions(edge: .leading) {
@@ -54,12 +59,12 @@ struct ShowDetailView: View {
                                                           pipeline: pipeline)
                         } label: {
                             if episode.addedToQueueAt == nil {
-                                Label("Up Next", systemImage: "text.append")
+                                Label("Queue", systemImage: "text.append")
                             } else {
                                 Label("Remove", systemImage: "minus.circle")
                             }
                         }
-                        .tint(episode.addedToQueueAt == nil ? Palette.tint : Palette.secondary)
+                        .tint(episode.addedToQueueAt == nil ? Palette.fill : Palette.secondary)
                     }
                     .contextMenu { EpisodeContextMenu(episode: episode) }
                 }
@@ -72,7 +77,7 @@ struct ShowDetailView: View {
         .background(Palette.ground)
         .navigationTitle(podcast.title)
         .navigationBarTitleDisplayMode(.inline)
-        .navigationDestination(for: Episode.self) { EpisodeDetailView(episode: $0) }
+        .appSheet(item: $openEpisode) { EpisodeSheet(episode: $0) }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 if podcast.isFollowed {
@@ -94,7 +99,7 @@ struct ShowDetailView: View {
                 }
             }
         }
-        .sheet(isPresented: $showingSettings) {
+        .appSheet(isPresented: $showingSettings) {
             NavigationStack {
                 PodcastSettingsView(podcast: podcast)
                     .toolbar {
@@ -103,9 +108,6 @@ struct ShowDetailView: View {
                         }
                     }
             }
-            .environment(app)
-            .environment(pipeline)
-            .tint(Palette.tint)
         }
         .confirmationDialog(
             "Unfollow \(podcast.title)?",
@@ -173,18 +175,17 @@ private struct ShowHeader: View {
                     .lineLimit(4)
             }
             Button(action: openSettings) {
-                Label(podcast.isFollowed ? "Show settings" : "Follow show",
-                      systemImage: podcast.isFollowed ? "slider.horizontal.3" : "plus.circle")
-                    .font(.subheadline.weight(.semibold))
+                Label(podcast.isFollowed ? "Show settings" : "Follow",
+                      systemImage: podcast.isFollowed ? "slider.horizontal.3" : "plus")
             }
-            .buttonStyle(.glass)
+            .buttonStyle(podcast.isFollowed ? PillButtonStyle(filled: false) : PillButtonStyle(filled: true))
         }
     }
 
-    /// "240 episodes · new ones join Up Next · latest 3 prepared".
+    /// "240 episodes · new ones join the Queue · latest 3 prepared".
     private var settingsSummary: String {
         var parts = ["\(episodeCount) episode\(episodeCount == 1 ? "" : "s")"]
-        if podcast.queuesNewEpisodes { parts.append("new ones join Up Next") }
+        if podcast.queuesNewEpisodes { parts.append("new ones join the Queue") }
         if podcast.preparesLatestCount > 0 {
             parts.append("latest \(podcast.preparesLatestCount) prepared")
         }

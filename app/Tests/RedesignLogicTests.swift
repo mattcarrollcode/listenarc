@@ -59,25 +59,8 @@ final class RedesignLogicTests: XCTestCase {
     func testLatestDayLabelsUseTheSuppliedDate() {
         let calendar = Calendar(identifier: .gregorian)
         let now = calendar.date(from: DateComponents(year: 2020, month: 2, day: 10))!
-        XCTAssertEqual(LatestView.title(for: now, now: now, calendar: calendar), "Today")
+        XCTAssertEqual(DayTitle.text(for: now, now: now, calendar: calendar), "Today")
         let yesterday = calendar.date(byAdding: .day, value: -1, to: now)!
-        XCTAssertEqual(LatestView.title(for: yesterday, now: now, calendar: calendar), "Yesterday")
-    }
-
-    func testTheStoredTabMigratesToTheTabThatReplacedIt() throws {
-        let cases: [(Int, AppTab)] = [(0, .library), (1, .latest), (2, .upNext),
-                                      (3, .library), (4, .settings)]
-        for (legacy, expected) in cases {
-            let suite = "RedesignLogicTests.tabs.\(UUID().uuidString)"
-            let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-            defer { defaults.removePersistentDomain(forName: suite) }
-            defaults.set(legacy, forKey: AppTabMigration.legacyKey)
-
-            AppTabMigration.migrate(defaults: defaults)
-
-            XCTAssertEqual(defaults.string(forKey: AppDefaults.selectedTabKey),
-                           expected.rawValue, "startTab \(legacy)")
-            XCTAssertNil(defaults.object(forKey: AppTabMigration.legacyKey))
-        }
+        XCTAssertEqual(DayTitle.text(for: yesterday, now: now, calendar: calendar), "Yesterday")
     }
 }

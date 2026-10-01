@@ -396,7 +396,7 @@ private struct WatchEmptyView: View {
         ContentUnavailableView {
             Label("No episodes yet", systemImage: "applewatch")
         } description: {
-            Text("On iPhone, open Up Next → Apple Watch and select episodes to send.")
+            Text("On iPhone, open the Queue, then ⋯ › Apple Watch, and select episodes to send.")
         }
     }
 }

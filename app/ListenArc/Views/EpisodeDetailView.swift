@@ -26,6 +26,7 @@ struct EpisodeDetailView: View {
                 header
                 actions
                 readinessCard
+                if !chapters.isEmpty { chapterList }
                 transcriptLink
                 WatchSendRow(episode: episode)
                 if !episode.subtitle.isEmpty { notes }
@@ -90,30 +91,71 @@ struct EpisodeDetailView: View {
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 14))
             : AnyLayout(HStackLayout(alignment: .top, spacing: 16))
         return layout {
-            Artwork(url: episode.podcast?.artworkURL, size: 92, corner: 16)
-            VStack(alignment: .leading, spacing: 6) {
-                if let show = episode.podcast?.title {
-                    Text(show).eyebrow()
-                }
+            Artwork(url: episode.podcast?.artworkURL, size: 76, corner: 14)
+            VStack(alignment: .leading, spacing: 4) {
+                Text([episode.podcast?.title, episode.pubDate.formatted(.dateTime.month(.abbreviated).day())]
+                    .compactMap { $0 }.joined(separator: " · "))
+                    .eyebrow()
                 Text(episode.title)
-                    .font(.brandTitle(23))
+                    .font(.brandTitle(22))
                     .foregroundStyle(Palette.text)
                     .fixedSize(horizontal: false, vertical: true)
-                Text(dateAndLength)
+                Text(lengthLine)
                     .font(.meta(.footnote))
                     .foregroundStyle(Palette.secondary)
             }
         }
     }
 
-    private var dateAndLength: String {
-        let date = episode.pubDate.formatted(.dateTime.year().month(.abbreviated).day())
-        let length = formatDurationShort(episode.duration)
-        return length.isEmpty ? date : "\(date) · \(length)"
+    /// "38 min · 2 ads · 34 min without".
+    private var lengthLine: String {
+        var parts = [formatDurationShort(episode.duration)].filter { !$0.isEmpty }
+        let ads = episode.activeAdSegments
+        if !ads.isEmpty {
+            parts.append("\(ads.count) ad\(ads.count == 1 ? "" : "s")")
+            let skipped = ads.reduce(0.0) { $0 + max(0, $1.end - $1.start) }
+            parts.append("\(formatDurationShort(max(0, episode.duration - skipped))) without")
+        }
+        return parts.joined(separator: " · ")
+    }
+
+    private var chapters: [Chapter] { episode.chapters.sorted { $0.start < $1.start } }
+
+    private var chapterList: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Chapters").eyebrow()
+            VStack(spacing: 0) {
+                ForEach(Array(chapters.enumerated()), id: \.offset) { index, chapter in
+                    Button {
+                        if !isCurrent, player.load(episode) { app.showingPlayer = true }
+                        player.seek(to: chapter.start)
+                    } label: {
+                        HStack(alignment: .firstTextBaseline, spacing: 12) {
+                            Text(formatTime(chapter.start))
+                                .font(.meta(.caption))
+                                .foregroundStyle(Palette.secondary)
+                                .frame(minWidth: 44, alignment: .leading)
+                            Text(chapter.title)
+                                .font(.subheadline)
+                                .foregroundStyle(Palette.text)
+                                .multilineTextAlignment(.leading)
+                            Spacer(minLength: 0)
+                        }
+                        .padding(.vertical, 10)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityHint("Plays from this chapter")
+                    if index < chapters.count - 1 { Divider().overlay(Palette.rule) }
+                }
+            }
+            .padding(.horizontal, 14)
+            .background(Palette.surface, in: RoundedRectangle(cornerRadius: Metrics.cardRadius, style: .continuous))
+        }
     }
 
     private var actions: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 8) {
             Button {
                 if isCurrent {
                     player.toggle()
@@ -124,16 +166,27 @@ struct EpisodeDetailView: View {
                 Label(playTitle, systemImage: isCurrent && player.playbackRequested
                       ? "pause.fill" : "play.fill")
             }
-            .buttonStyle(.brandFilled)
+            .buttonStyle(.pill)
 
             EpisodeQueueButton(episode: episode) { isQueued in
-                Label(isQueued ? "In Up Next" : "Up Next",
+                Label(isQueued ? "Queued" : "Queue",
                       systemImage: isQueued ? "checkmark" : "text.append")
-                    .font(.body.weight(.semibold))
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 6)
             }
-            .buttonStyle(.glass)
+            .buttonStyle(.pillSecondary)
+
+            let manual = PlaylistStore.shared.manualPlaylists
+            if !manual.isEmpty {
+                Menu {
+                    ForEach(manual) { playlist in
+                        Button(playlist.name) { PlaylistStore.shared.add(episode, to: playlist.id) }
+                            .disabled(playlist.episodeIDs.contains(episode.episodeID))
+                    }
+                } label: {
+                    Label("Playlist", systemImage: "music.note.list")
+                }
+                .buttonStyle(.pillSecondary)
+            }
+            Spacer(minLength: 0)
         }
     }
 
@@ -224,7 +277,7 @@ struct EpisodeDetailView: View {
             HStack(spacing: 14) {
                 Image("GlyphTranscript")
                     .renderingMode(.template)
-                    .foregroundStyle(Palette.tint)
+                    .foregroundStyle(Palette.text)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Transcript")

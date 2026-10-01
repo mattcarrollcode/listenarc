@@ -18,7 +18,6 @@ struct ListenArcApp: App {
     init() {
         // Before any other code reads the key.
         AppDefaults.register()
-        AppTabMigration.migrate()
         BrandAppearance.apply()
         // Battery state reads `.unknown` until monitoring is on. The
         // scheduler's power window and the window history both need it.

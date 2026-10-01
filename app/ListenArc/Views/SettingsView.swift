@@ -36,7 +36,38 @@ struct SettingsView: View {
             }
 
             Section {
-                Toggle("Prepare Up Next automatically", isOn: Binding(
+                Picker("Add to Queue puts episodes", selection: Binding(
+                    get: { app.addsToQueueTop },
+                    set: { app.addsToQueueTop = $0 })) {
+                    Text("At the top").tag(true)
+                    Text("At the bottom").tag(false)
+                }
+                Picker("Pinned to Home", selection: Binding(
+                    get: { PlaylistStore.shared.pinnedID ?? "" },
+                    set: { PlaylistStore.shared.setPinned($0.isEmpty ? nil : $0) })) {
+                    Text("Nothing").tag("")
+                    ForEach(PlaylistStore.shared.playlists) { Text($0.name).tag($0.id) }
+                }
+                Picker("Remove played episodes", selection: Binding(
+                    get: { app.playedRetention },
+                    set: { app.playedRetention = $0 })) {
+                    ForEach(PlayedRetention.allCases, id: \.self) { retention in
+                        Text(retention.label).tag(retention)
+                    }
+                }
+                NavigationLink {
+                    PodcastSettingsListView()
+                } label: {
+                    Text("Show settings")
+                }
+            } header: {
+                Text("Queue & playlists")
+            } footer: {
+                Text("Played episodes leave the Queue and playlists. After the time above, their downloaded audio is removed to free space; transcripts, chapters and ad corrections are kept.")
+            }
+
+            Section {
+                Toggle("Prepare the Queue automatically", isOn: Binding(
                     get: { app.autoPrepareQueuedEpisodes },
                     set: { value in
                         app.autoPrepareQueuedEpisodes = value
@@ -51,43 +82,42 @@ struct SettingsView: View {
                         app.prepareOnlyWhileCharging = $0
                         BackgroundWork.submitProcessingRequests()
                     }))
-                Picker("New episodes join Up Next", selection: Binding(
-                    get: { app.addsToQueueTop },
-                    set: { app.addsToQueueTop = $0 })) {
-                    Text("At the top").tag(true)
-                    Text("At the bottom").tag(false)
-                }
-                NavigationLink {
-                    PodcastSettingsListView()
-                } label: {
-                    Text("Show settings")
-                }
-            } header: {
-                Text("Preparation")
-            } footer: {
-                Text("Episodes in Up Next are downloaded, transcribed, and given chapters with their ads found — while ListenArc is open, and in the background when iOS allows, usually while charging. Nothing is shown while it works.")
-            }
-
-
-            Section {
-                Picker("Remove played episodes", selection: Binding(
-                    get: { app.playedRetention },
-                    set: { app.playedRetention = $0 })) {
-                    ForEach(PlayedRetention.allCases, id: \.self) { retention in
-                        Text(retention.label).tag(retention)
-                    }
-                }
                 LabeledContent("Episodes", value: "\(episodeCount)")
                 LabeledContent("Downloaded", value: "\(downloadedCount)")
             } header: {
-                Text("Storage")
+                Text("Getting ready")
             } footer: {
-                Text("Played episodes stay in Latest for this long. After that, their downloaded audio is removed to free space. Transcripts, chapters, and ad corrections are kept.")
+                Text("Ready means downloaded, transcribed, and with its ads found and chapters made, on this iPhone — while ListenArc is open, and in the background when iOS allows. Each playlist can also prepare its first few episodes.")
             }
 
-            Section("Your data") {
+            Section {
+                NavigationLink {
+                    WatchManagementView()
+                } label: {
+                    Label("Apple Watch", systemImage: "applewatch")
+                }
+                LabeledContent {
+                    Text("\(PlaylistStore.shared.playlists.filter(\.inCarPlay).count) playlists")
+                } label: {
+                    Label("CarPlay", systemImage: "car")
+                }
+            } header: {
+                Text("Devices")
+            } footer: {
+                Text("Choose what appears in CarPlay, and what a playlist keeps on Apple Watch, in each playlist's settings.")
+            }
+
+            Section {
                 NavigationLink("Device sync") { LibrarySyncView() }
                 NavigationLink("Transfer & backup") { LibraryTransferView() }
+                OPMLImportButton(title: "Import shows from another app")
+                Button("Export shows (OPML)") {
+                    subscriptionExport = OPMLDocument(data: OPMLExport.data(for: subscriptions))
+                    showingSubscriptionExport = true
+                }
+                .disabled(subscriptions.isEmpty)
+            } header: {
+                Text("Your data")
             }
 
             Section("Appearance") {
@@ -96,19 +126,6 @@ struct SettingsView: View {
                 } label: {
                     Text("App icon")
                 }
-            }
-
-            Section {
-                OPMLImportButton(title: "Import from another app")
-                Button("Export subscriptions (OPML)") {
-                    subscriptionExport = OPMLDocument(data: OPMLExport.data(for: subscriptions))
-                    showingSubscriptionExport = true
-                }
-                .disabled(subscriptions.isEmpty)
-            } header: {
-                Text("Subscriptions")
-            } footer: {
-                Text("Import shows from another podcast app, or export your followed shows as an OPML file to save or import elsewhere.")
             }
 
             Section("About") {
@@ -209,7 +226,7 @@ struct AdvancedSettingsView: View {
             } header: {
                 Text("Background")
             } footer: {
-                Text("Background history lists the last 20 windows iOS gave ListenArc and what each achieved. While audio plays in the background, ListenArc prepares the episode that is playing, then Up Next in order.")
+                Text("Background history lists the last 20 windows iOS gave ListenArc and what each achieved. While audio plays in the background, ListenArc prepares the episode that is playing, then the Queue in order.")
             }
 
             Section {

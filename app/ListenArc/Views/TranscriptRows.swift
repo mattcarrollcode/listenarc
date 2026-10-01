@@ -22,19 +22,23 @@ struct TranscriptLineRow: View {
                     .frame(width: timestampWidth, alignment: .leading)
                 Text(line.text)
                     .font(.reading(17))
-                    .foregroundStyle(isCurrent ? Palette.onHighlight
-                                     : (line.isAd ? Palette.secondary : Palette.text))
-                    .padding(.horizontal, isCurrent ? 4 : 0)
-                    .background {
-                        if isCurrent {
-                            RoundedRectangle(cornerRadius: 4).fill(Palette.highlighterWash)
-                        }
-                    }
+                    .foregroundStyle(line.isAd && !isCurrent ? Palette.secondary : Palette.text)
                     .multilineTextAlignment(.leading)
                 Spacer(minLength: 0)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.vertical, 3)
+            .padding(.vertical, isCurrent ? 6 : 3)
+            .padding(.horizontal, isCurrent ? 8 : 0)
+            // The line playing now: a quiet field with a thin accent edge.
+            .background {
+                if isCurrent {
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .fill(Palette.field)
+                        .overlay(alignment: .leading) {
+                            Capsule().fill(Palette.tint).frame(width: 3).padding(.vertical, 4)
+                        }
+                }
+            }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

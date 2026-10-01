@@ -45,8 +45,8 @@ struct UpNextWidget: Widget {
                 .containerBackground(Palette.ground, for: .widget)
                 .widgetURL(playNextURL)
         }
-        .configurationDisplayName("Up Next")
-        .description("The next episode, and how much of Up Next is ready.")
+        .configurationDisplayName("Queue")
+        .description("The next episode, and how much of the Queue is ready.")
         .supportedFamilies([.systemSmall, .systemMedium])
     }
 }
@@ -58,8 +58,8 @@ struct UpNextLockScreenWidget: Widget {
                 .containerBackground(.clear, for: .widget)
                 .widgetURL(playNextURL)
         }
-        .configurationDisplayName("Up Next")
-        .description("How much of Up Next is ready, and the ads it will skip.")
+        .configurationDisplayName("Queue")
+        .description("How much of the Queue is ready, and the ads it will skip.")
         .supportedFamilies([.accessoryRectangular, .accessoryCircular, .accessoryInline])
     }
 }

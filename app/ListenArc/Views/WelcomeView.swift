@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// First run: what ListenArc does, where it does it, and adding the first
-/// shows. Shown once, to someone with no shows yet, on the ink ground.
+/// shows. Shown once, to someone with no shows yet.
 struct WelcomeView: View {
     @Environment(AppModel.self) private var app
     @State private var page = 0
@@ -15,7 +15,6 @@ struct WelcomeView: View {
         .tabViewStyle(.page(indexDisplayMode: .always))
         .indexViewStyle(.page(backgroundDisplayMode: .interactive))
         .background(Palette.ground.ignoresSafeArea())
-        .environment(\.colorScheme, .dark)
     }
 
     private var promise: some View {
@@ -43,7 +42,7 @@ struct WelcomeView: View {
             Text("It all happens on your iPhone.")
                 .font(.brandDisplay(38))
                 .foregroundStyle(Palette.text)
-            Text("There is no account and no server. Nothing about what you listen to leaves this device.")
+            Text("There is no ListenArc account or server. Episodes are prepared on this iPhone, and optional sync goes through your own iCloud or straight between your devices.")
                 .font(.body)
                 .foregroundStyle(Palette.secondary)
             VStack(alignment: .leading, spacing: 18) {
@@ -93,7 +92,7 @@ struct WelcomeView: View {
                     Text("Prepare queued episodes automatically")
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(Palette.text)
-                    Text("Download, transcribe, and find ads for everything in Up Next.")
+                    Text("Download, transcribe, and find ads for everything in the Queue.")
                         .font(.footnote)
                         .foregroundStyle(Palette.secondary)
                 }
@@ -107,7 +106,7 @@ struct WelcomeView: View {
     }
 
     private func finish(openSearch: Bool) {
-        if openSearch { app.selectedTab = .library }
+        if openSearch { app.requestsSearch = true }
         app.hasSeenWelcome = true
     }
 }

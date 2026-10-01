@@ -68,7 +68,7 @@ final class WatchPlayer {
         let url = WatchLibrary.shared.fileURL(for: episode)
         guard FileManager.default.fileExists(atPath: url.path) else {
             current = episode
-            notice = "Audio is missing. Send this episode again from Up Next."
+            notice = "Audio is missing. Send this episode again from the Queue."
             return
         }
         notice = nil

@@ -19,42 +19,30 @@ struct RootView: View {
     @State private var showingBackupImport = false
     @State private var pairingCode: String?
     @State private var showingDeviceSync = false
+    @State private var homeSheet: HomeSheet?
     #if DEBUG
     @State private var debugScreen: DebugScreen?
     #endif
 
-    private var tabs: some View {
-        TabView(selection: $app.selectedTab) {
-            Tab("Up Next", image: "GlyphUpNext", value: AppTab.upNext) {
-                UpNextView()
-            }
-            Tab("Latest", systemImage: "newspaper", value: AppTab.latest) {
-                LatestView()
-            }
-            Tab("Library", systemImage: "square.grid.2x2", value: AppTab.library) {
-                LibraryView()
-            }
-            Tab("Settings", systemImage: "gearshape", value: AppTab.settings) {
-                NavigationStack { SettingsView() }
-            }
-        }
-        // The bar stays full width: minimizing on scroll collapsed it to one
-        // corner, which read as the navigation disappearing.
-        .tabBarMinimizeBehavior(.never)
-    }
-
     var body: some View {
-        // Keep the tab hierarchy (and its scroll/navigation state) alive as
-        // playback starts. The explicit visibility API is available from 26.1.
-        Group {
-            if #available(iOS 26.1, *) {
-                tabs.tabViewBottomAccessory(isEnabled: player.current != nil) {
-                    miniPlayer
+        // One screen; everything else is a sheet over it.
+        HomeView(sheet: $homeSheet)
+        .appSheet(item: $homeSheet) { sheet in
+            switch sheet {
+            case .playlist(let id): PlaylistView(playlistID: id)
+            case .editPlaylist(let id): PlaylistEditor(playlist: PlaylistStore.shared.playlist(id))
+            case .newPlaylist: PlaylistEditor()
+            case .show(let podcast): ShowSheet(podcast: podcast)
+            case .search(let scope): SearchView(scope: scope)
+            case .settings:
+                NavigationStack {
+                    SettingsView()
+                        .toolbar {
+                            ToolbarItem(placement: .confirmationAction) {
+                                Button("Done") { homeSheet = nil }
+                            }
+                        }
                 }
-            } else if player.current != nil {
-                tabs.tabViewBottomAccessory { miniPlayer }
-            } else {
-                tabs
             }
         }
         .environment(player)
@@ -69,8 +57,8 @@ struct RootView: View {
             PreparationScheduler.recordReadinessAtOpen(in: context)
             #if DEBUG
             ScrollBenchmark.seedLibraryIfRequested(in: context)
-            ScrollBenchmark.runIfRequested(app: app, pipeline: pipeline)
-            ScrollBenchmark.runTabsIfRequested(app: app, pipeline: pipeline)
+            ScrollBenchmark.runIfRequested(open: { homeSheet = $0 }, pipeline: pipeline)
+            ScrollBenchmark.runSheetsIfRequested(open: { homeSheet = $0 }, pipeline: pipeline)
             seedQueueIfRequested()
             autoPlayIfRequested()
             presentDebugScreenIfRequested()
@@ -114,6 +102,8 @@ struct RootView: View {
                 .environment(pipeline)
                 .modelContext(context)
                 .tint(Palette.tint)
+                .presentationDragIndicator(.visible)
+                .presentationBackground(Palette.ground)
         }
         .sheet(item: $sampleEpisode) { episode in
             NavigationStack { TranscriptView(episode: episode, startsMarking: true) }
@@ -135,7 +125,15 @@ struct RootView: View {
                 .tint(Palette.tint)
         }
         .onOpenURL { url in open(url) }
-        .onReceive(NotificationCenter.default.publisher(for: .librarySyncPreferencesChanged)) { _ in app.reloadAfterLibraryImport() }
+        .onChange(of: app.requestsSearch) { _, requested in
+            guard requested else { return }
+            app.requestsSearch = false
+            homeSheet = .search(.directory)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .librarySyncPreferencesChanged)) { _ in
+            app.reloadAfterLibraryImport()
+            PlaylistStore.shared.reload()
+        }
         .sheet(isPresented: $showingDeviceSync) {
             NavigationStack { LibrarySyncView(initialPairingCode: pairingCode) }
                 .environment(app).environment(player).environment(pipeline)
@@ -186,14 +184,6 @@ struct RootView: View {
         }
     }
 
-    private var miniPlayer: some View {
-        MiniPlayer()
-            .environment(player)
-            .environment(app)
-            .environment(pipeline)
-            .modelContext(context)
-    }
-
     /// Background problems arrive as a notice, never a modal alert.
     @ViewBuilder private var pipelineNotice: some View {
         if let message = pipeline.lastError {
@@ -205,7 +195,7 @@ struct RootView: View {
         }
     }
 
-    /// `listenarc://up-next` opens Up Next; `listenarc://up-next/play` also
+    /// `listenarc://up-next` opens the Queue; `listenarc://up-next/play` also
     /// resumes or starts the next episode. Anything else is an OPML file.
     private func open(_ url: URL) {
         if url.scheme == "listenarc-pair" {
@@ -221,8 +211,10 @@ struct RootView: View {
             return
         }
         guard url.host == "up-next" else { return }
-        app.selectedTab = .upNext
-        guard url.path == "/play" else { return }
+        guard url.path == "/play" else {
+            homeSheet = .playlist(Playlist.queueID)
+            return
+        }
         if player.current != nil {
             player.play()
             app.showingPlayer = true
@@ -231,7 +223,8 @@ struct RootView: View {
         let descriptor = FetchDescriptor<Episode>(
             predicate: #Predicate { $0.addedToQueueAt != nil },
             sortBy: [SortDescriptor(\Episode.addedToQueueAt)])
-        if let next = try? context.fetch(descriptor).sorted(by: Episode.queuePrecedes).first, player.load(next) {
+        if let next = try? context.fetch(descriptor).sorted(by: Episode.queuePrecedes).first,
+           player.load(next, from: .queue) {
             app.showingPlayer = true
         }
     }
@@ -330,7 +323,7 @@ enum DebugScreen: Identifiable {
 }
 
 extension RootView {
-    /// Debug hook: `-debugScreen player|transcript|episode|settings|sync|welcome`.
+    /// Debug hook: `-debugScreen player|transcript|episode|settings|sync|welcome|queue|allEpisodes|newPlaylist|search|show`.
     /// Uses an episode with a transcript when there is one; never plays audio.
     func presentDebugScreenIfRequested() {
         guard let screen = UserDefaults.standard.string(forKey: "debugScreen") else { return }
@@ -357,6 +350,16 @@ extension RootView {
             debugScreen = .deviceSync
         case "welcome":
             debugScreen = .welcome
+        case "queue":
+            homeSheet = .playlist(Playlist.queueID)
+        case "allEpisodes":
+            homeSheet = .playlist(Playlist.allEpisodesID)
+        case "newPlaylist":
+            homeSheet = .newPlaylist
+        case "search":
+            homeSheet = .search(.library)
+        case "show":
+            if let podcast = podcasts.first { homeSheet = .show(podcast) }
         default:
             break
         }

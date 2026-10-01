@@ -1,7 +1,7 @@
 import SwiftData
 import SwiftUI
 
-/// Watch copies are chosen here from Up Next, not from the subscription list.
+/// Watch copies are chosen here from the Queue, not from the subscription list.
 struct WatchManagementView: View {
     @Query(filter: #Predicate<Episode> { $0.addedToQueueAt != nil },
            sort: \Episode.addedToQueueAt) private var queued: [Episode]
@@ -17,7 +17,7 @@ struct WatchManagementView: View {
     var body: some View {
         List {
             Section {
-                Text("Choose episodes from Up Next to take with you. Each finishes all four preparation steps before sending. Removing it from Up Next also removes its Watch copy.")
+                Text("Choose episodes from the Queue to take with you. Each finishes all four preparation steps before sending. Removing it from the Queue also removes its Watch copy.")
                     .font(.footnote).foregroundStyle(Palette.secondary)
                 if !WatchSync.shared.isAvailable {
                     Label("Pair your Apple Watch and install ListenArc to send episodes.",
@@ -26,13 +26,13 @@ struct WatchManagementView: View {
             }
             if queued.isEmpty {
                 ContentUnavailableView("Nothing up next", systemImage: "text.append",
-                                       description: Text("Add an episode to Up Next first."))
+                                       description: Text("Add an episode to the Queue first."))
             } else {
                 if !selected.isEmpty {
                     Section("Selected for Apple Watch") { rows(selected) }
                 }
                 if !available.isEmpty {
-                    Section("Add from Up Next") { rows(available) }
+                    Section("Add from the Queue") { rows(available) }
                 }
             }
         }

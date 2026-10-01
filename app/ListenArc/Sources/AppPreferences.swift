@@ -39,7 +39,6 @@ enum AppDefaults {
     /// background. Off unless someone turns it on in Developer settings.
     static let prepareWhilePlayingKey = "prepareWhilePlaying"
     static let readinessAtOpenKey = "readinessAtOpen"
-    static let selectedTabKey = "selectedTab"
     static let hasSeenWelcomeKey = "hasSeenWelcome"
 
     /// Register the product defaults before any model or view reads them.
@@ -164,10 +163,8 @@ final class AppModel {
         }
     }
 
-    /// The tab on screen, restored at the next launch. Up Next is home.
-    var selectedTab: AppTab {
-        didSet { defaults.set(selectedTab.rawValue, forKey: AppDefaults.selectedTabKey) }
-    }
+    /// Set when something (first run) asks Home to open search.
+    var requestsSearch = false
 
     /// First run is shown once, to someone with no shows yet.
     var hasSeenWelcome: Bool {
@@ -184,8 +181,6 @@ final class AppModel {
         prepareOnlyWhileCharging = defaults.bool(
             forKey: AppDefaults.prepareOnlyWhileChargingKey)
         addsToQueueTop = defaults.bool(forKey: AppDefaults.addToQueueTopKey)
-        selectedTab = AppTab(rawValue: defaults.string(forKey: AppDefaults.selectedTabKey) ?? "")
-            ?? .upNext
         hasSeenWelcome = defaults.bool(forKey: AppDefaults.hasSeenWelcomeKey)
     }
 }

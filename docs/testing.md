@@ -41,10 +41,10 @@ for comparing list performance as numbers. On a simulator with an empty store:
 
 - `-seedLibrary 1` creates 25 shows × 40 episodes with artwork, transcripts,
   ads, chapters, a queue and started episodes.
-- `-scrollBenchmark latest|upNext|library` scrolls that tab's list at a steady
-  2,400 pt/s, then writes frame statistics to `Documents/scroll-benchmark.txt`.
-- `-tabBenchmark 1` switches tabs every 1.5 s and records the longest frame
-  after each switch.
+- `-scrollBenchmark home|queue|allEpisodes` opens that list and scrolls it at a
+  steady 2,400 pt/s, then writes frame statistics to `Documents/scroll-benchmark.txt`.
+- `-sheetBenchmark 1` opens and closes All Episodes, the Queue and Settings every
+  1.5 s and records the longest frame after each.
 - `-benchQuiet 1` pauses chapter generation, to separate UI cost from
   background saves.
 
