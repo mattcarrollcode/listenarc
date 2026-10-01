@@ -114,10 +114,11 @@ final class WatchSession: NSObject, WCSessionDelegate, @unchecked Sendable {
             try? await Task.sleep(for: .seconds(1.5))
             request.finish()
         }
-        session.sendMessage([PlaybackHandoff.requestKey: id], replyHandler: { reply in
+        // Called on WatchConnectivity's queue: keep the handlers nonisolated.
+        session.sendMessage([PlaybackHandoff.requestKey: id], replyHandler: { @Sendable reply in
             let updates = PlaybackHandoff.decode(reply)
             Task { @MainActor in WatchLibrary.shared.applyPlayback(updates); request.finish() }
-        }, errorHandler: { _ in Task { @MainActor in request.finish() } })
+        }, errorHandler: { @Sendable _ in Task { @MainActor in request.finish() } })
     }
 
     @MainActor

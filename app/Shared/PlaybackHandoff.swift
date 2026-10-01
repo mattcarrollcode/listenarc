@@ -103,7 +103,9 @@ final class PlaybackHandoffStore {
 
 /// A timeout and a late WCSession reply can race; playback may start only once.
 @MainActor
-final class PlaybackHandoffRequest {
+/// Finished only on the main actor; it crosses WatchConnectivity's queue
+/// unused, inside the handlers that hop back.
+final class PlaybackHandoffRequest: @unchecked Sendable {
     private var completion: (() -> Void)?
     init(_ completion: @escaping () -> Void) { self.completion = completion }
     func finish() { let action = completion; completion = nil; action?() }

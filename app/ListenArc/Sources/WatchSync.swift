@@ -463,10 +463,15 @@ final class WatchSync: NSObject {
             try? await Task.sleep(for: .seconds(1.5))
             request.finish()
         }
-        session.sendMessage([PlaybackHandoff.requestKey: id], replyHandler: { reply in
+        // WatchConnectivity calls both handlers on its own queue. They must be
+        // @Sendable (nonisolated): closures formed in this main-actor class
+        // otherwise inherit its isolation and trap when called off the main
+        // thread — the crash when a skip ended an episode and the next one
+        // asked the reachable Watch for its position.
+        session.sendMessage([PlaybackHandoff.requestKey: id], replyHandler: { @Sendable reply in
             let updates = PlaybackHandoff.decode(reply)
             Task { @MainActor in self.applyPlayback(updates); request.finish() }
-        }, errorHandler: { _ in Task { @MainActor in request.finish() } })
+        }, errorHandler: { @Sendable _ in Task { @MainActor in request.finish() } })
     }
 
     /// Versioned updates can move backwards intentionally, but delayed old

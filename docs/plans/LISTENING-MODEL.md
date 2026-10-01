@@ -43,6 +43,17 @@ Steps:
 
 ### 1.2 Crash while playing with the phone locked
 
+**Found and fixed October 1** from TestFlight crash reports (builds 103 and
+149, same signature): `EXC_BREAKPOINT` in libdispatch from closure #3 of
+`WatchSync.requestHandoff`, called on WatchConnectivity's queue. The
+`sendMessage` reply and error handlers, written inside the main-actor
+`WatchSync`, inherited its isolation and trapped when WatchConnectivity
+called them off the main thread. It fires when a new episode starts while
+the Watch is reachable — the next episode after one ends (a Siri skip past
+the end, or the end while locked), so likely the locked-playback crash too.
+The handlers are now `@Sendable` (nonisolated) and hop to the main actor.
+Confirm on device; the rest of this section is the earlier triage.
+
 No crash logs are on this Mac and the phone was not connected, so the cause
 is not known yet.
 
