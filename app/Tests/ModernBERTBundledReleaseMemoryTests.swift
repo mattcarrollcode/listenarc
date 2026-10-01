@@ -68,7 +68,6 @@ final class ModernBERTBundledReleaseMemoryTests: XCTestCase {
         let snapshot = try await store.detectionReleaseSnapshot()
         print("MEMORY after install+load \(footprintMB()) MB, \(Date().timeIntervalSince(started)) s, failure: \(snapshot.modelLoadFailure ?? "none")")
         let adapter = try XCTUnwrap(snapshot.adapter, snapshot.modelLoadFailure ?? "no adapter")
-        XCTAssertTrue(snapshot.experimental)
         // ~1 hour of speech: about 9,000 words, several 2,048-token windows.
         let vocabulary = "this episode is brought to you by acme use code listen for twenty percent off welcome back to the show today we talk about history science music and the news".split(separator: " ").map(String.init)
         var segments: [TranscriptSegment] = []

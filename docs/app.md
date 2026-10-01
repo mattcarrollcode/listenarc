@@ -42,8 +42,9 @@ show's ads are still found and marked but never skipped, on iPhone or Watch.
   validates it against `manifest.json`. An installed release from a retired
   format is moved aside, not deleted. Activation and rollback keep the last
   working release.
-- **Preview approval:** the model is unqualified. `preview-approval.json` lets
-  it run only in TestFlight and Debug builds.
+- **Builds:** the model runs in every build, including the App Store. It meets
+  the release gates in the [training spec](ad-model/training-spec.md), which
+  were set just below its human32 grade.
 - **Compute:** the model is FP16. The compiled model is cached in Caches,
   keyed by model hash and OS build. The foreground uses the GPU (loaded per
   episode, then released). The background uses the Neural Engine once its

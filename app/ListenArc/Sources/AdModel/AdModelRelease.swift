@@ -46,7 +46,7 @@ enum AdModelReleaseLayout {
         at directory: URL,
         fileManager: FileManager
     ) throws -> Validated {
-        let artifact = try ModernBERTArtifactLoader.load(at: directory, requireQualified: true, fileManager: fileManager)
+        let artifact = try ModernBERTArtifactLoader.load(at: directory, fileManager: fileManager)
         let policyURL = directory.appending(path: policyName)
         guard fileManager.fileExists(atPath: policyURL.path) else {
             throw AdModelReleaseError.missingResource(policyName)

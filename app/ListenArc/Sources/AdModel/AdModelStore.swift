@@ -3,7 +3,7 @@ import Foundation
 
 enum AdModelAvailability: Sendable {
     case absent
-    case ready(version: String, experimental: Bool)
+    case ready(version: String)
     case failed(String)
 }
 
@@ -14,7 +14,6 @@ struct AdDetectionReleaseSnapshot: Sendable {
     let adapter: (any AdModelAdapter)?
     let identity: String
     var modelLoadFailure: String? = nil
-    var experimental: Bool = false
 }
 
 actor AdModelStore {
@@ -26,11 +25,11 @@ actor AdModelStore {
     /// Set when the bundled release could not be installed; reported instead
     /// of silently falling back to lexical detection.
     private var bundledInstallFailure: String?
-    /// Manifest/approval bytes of the bundled release already installed in
-    /// this process, so repeated checks cost two small file reads.
-    private var installedBundledDescriptor: [Data?]?
+    /// Manifest bytes of the bundled release already installed in this
+    /// process, so repeated checks cost one small file read.
+    private var installedBundledDescriptor: Data?
     private let makeModernBERTAdapter: @Sendable (ModernBERTValidatedArtifact) throws -> any AdModelAdapter
-    private var cached: (fingerprint: String, adapter: any AdModelAdapter, identity: String, preview: Bool)?
+    private var cached: (fingerprint: String, adapter: any AdModelAdapter, identity: String)?
 
     init(
         modelsDirectory: URL? = nil,
@@ -49,16 +48,13 @@ actor AdModelStore {
     /// The app bundles one ModernBERT release (Resources/AdModel/ModernBERT).
     /// Install it into the active models directory when nothing selectable is
     /// installed there or a different bundled release shipped with this build.
-    /// The bundled copy must itself load as qualified or owner-approved preview.
     func installBundledReleaseIfNeeded() {
         guard ModernBERTFeatureFlag.isEnabled(), let bundled = bundledRelease else { return }
-        // Compare the small manifest and approval files, not the 600 MB model:
-        // the manifest binds every resource hash, and selectedAdapter() fully
-        // validates the installed bytes the first time it loads them.
-        func descriptor(_ directory: URL) -> [Data?] {
-            [ModernBERTPreviewApproval.fileName, "manifest.json"].map {
-                try? Data(contentsOf: directory.appending(path: $0))
-            }
+        // Compare the small manifest, not the 290 MB model: it binds every
+        // resource hash, and selectedAdapter() fully validates the installed
+        // bytes the first time it loads them.
+        func descriptor(_ directory: URL) -> Data? {
+            try? Data(contentsOf: directory.appending(path: "manifest.json"))
         }
         let bundledDescriptor = descriptor(bundled)
         if bundledDescriptor == installedBundledDescriptor { return }
@@ -91,7 +87,7 @@ actor AdModelStore {
         else { return bundledInstallFailure.map { .failed($0) } ?? .absent }
         do {
             let selected = try selectedAdapter()
-            return .ready(version: selected.adapter.version, experimental: selected.preview)
+            return .ready(version: selected.adapter.version)
         } catch {
             return .failed(error.localizedDescription)
         }
@@ -158,8 +154,7 @@ actor AdModelStore {
             let selected = try selectedAdapter()
             let policy = try AdEnginePolicy.load(from: modelsDirectory.appending(path: "engine-policy.json"))
             return AdDetectionReleaseSnapshot(policy: policy, adapter: selected.adapter,
-                                              identity: "modernbert-\(selected.identity)",
-                                              experimental: selected.preview)
+                                              identity: "modernbert-\(selected.identity)")
         } catch is CancellationError {
             throw CancellationError()
         } catch {
@@ -170,7 +165,7 @@ actor AdModelStore {
         }
     }
 
-    private func selectedAdapter() throws -> (adapter: any AdModelAdapter, identity: String, preview: Bool) {
+    private func selectedAdapter() throws -> (adapter: any AdModelAdapter, identity: String) {
         try Task.checkCancellation()
         guard FileManager.default.fileExists(atPath: modelsDirectory.appending(path: "manifest.json").path)
         else { throw AdModelStoreError.unavailable }
@@ -178,7 +173,7 @@ actor AdModelStore {
         // it. Activation and rollback clear the cache, and a crash mid-swap
         // restarts the process, so recovery runs before any fresh selection.
         if let cached, (try? AdModelReleaseLayout.metadataFingerprint(at: modelsDirectory)) == cached.fingerprint {
-            return (cached.adapter, cached.identity, cached.preview)
+            return (cached.adapter, cached.identity)
         }
         // Recovery only uses validated releases and never selects a legacy
         // package. The strict artifact loader below is the selection gate.
@@ -189,8 +184,8 @@ actor AdModelStore {
         let artifact = try ModernBERTArtifactLoader.load(at: modelsDirectory)
         let adapter = try makeModernBERTAdapter(artifact)
         guard adapter.isCalibrated else { throw AdModelStoreError.uncalibrated }
-        cached = (fingerprint, adapter, validated.identity, artifact.isPreviewApproved)
-        return (adapter, validated.identity, artifact.isPreviewApproved)
+        cached = (fingerprint, adapter, validated.identity)
+        return (adapter, validated.identity)
     }
 
     private func policyURL() throws -> URL {
@@ -208,7 +203,7 @@ private enum AdModelStoreError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .unavailable: "No qualified text ModernBERT model is installed."
+        case .unavailable: "No text ModernBERT model is installed."
         case .unsupportedRelease: "This model release is not a text ModernBERT artifact."
         case .uncalibrated: "The text ModernBERT artifact has no frozen calibration."
         }

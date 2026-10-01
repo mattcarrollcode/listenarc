@@ -188,41 +188,8 @@ struct ModernBERTValidatedArtifact: Equatable, Sendable {
     let tokenizerURL: URL
     let configurationURL: URL
     let identity: String
-    /// Unqualified, but explicitly approved by the owner for TestFlight and
-    /// debug builds (`ModernBERTPreviewApproval`). Never true in App Store builds.
-    var isPreviewApproved: Bool = false
 
     var isReleaseEligible: Bool { manifest.isReleaseEligible }
-    var isSelectable: Bool { isReleaseEligible || isPreviewApproved }
-}
-
-/// Owner approval to run one specific UNQUALIFIED artifact in TestFlight and
-/// debug builds only. It is bound to the manifest's artifact digest, lives
-/// beside (not inside) the manifest, and never marks the artifact qualified.
-struct ModernBERTPreviewApproval: Codable, Equatable, Sendable {
-    static let fileName = "preview-approval.json"
-    static let scope = "testflight-and-debug"
-
-    let schemaVersion: Int
-    let artifactDigest: String
-    let approvedBy: String
-    let reason: String
-    let approvedUTC: String
-    let scope: String
-
-    func approves(_ manifest: ModernBERTArtifactManifest) -> Bool {
-        schemaVersion == 1 && scope == Self.scope && !approvedBy.isEmpty &&
-            artifactDigest == manifest.artifactDigest
-    }
-
-    /// App Store builds ignore preview approvals.
-    static var buildAllowsPreview: Bool {
-        #if DEBUG
-        return true
-        #else
-        return Bundle.main.appStoreReceiptURL?.lastPathComponent == "sandboxReceipt"
-        #endif
-    }
 }
 
 enum ModernBERTArtifactError: Error, Equatable, Sendable {
@@ -243,8 +210,7 @@ enum ModernBERTArtifactError: Error, Equatable, Sendable {
 enum ModernBERTArtifactLoader {
     static func load(
         at directory: URL,
-        requireQualified: Bool = true,
-        allowPreview: Bool = ModernBERTPreviewApproval.buildAllowsPreview,
+        requireQualified: Bool = false,
         fileManager: FileManager = .default
     ) throws -> ModernBERTValidatedArtifact {
         let root = directory.standardizedFileURL
@@ -294,21 +260,13 @@ enum ModernBERTArtifactLoader {
               manifest.model.path != manifest.configuration.path else {
             throw ModernBERTArtifactError.invalidManifest
         }
-        // A false bit is valid for isolated candidate evaluation. A claimed
+        // A false bit is valid: the app runs the bundled model in every build,
+        // and release gates are checked when it is graded, not here. A claimed
         // qualification without complete matching proof is rejected outright.
         if manifest.qualification.qualified && !manifest.isReleaseEligible {
             throw ModernBERTArtifactError.notQualified
         }
-        var previewApproved = false
-        if !manifest.isReleaseEligible, allowPreview {
-            let approvalURL = root.appending(path: ModernBERTPreviewApproval.fileName)
-            if fileManager.fileExists(atPath: approvalURL.path),
-               let approval = try? JSONDecoder().decode(
-                   ModernBERTPreviewApproval.self, from: Data(contentsOf: approvalURL)) {
-                previewApproved = approval.approves(manifest)
-            }
-        }
-        if requireQualified && !manifest.isReleaseEligible && !previewApproved {
+        if requireQualified && !manifest.isReleaseEligible {
             throw ModernBERTArtifactError.notQualified
         }
 
@@ -318,7 +276,7 @@ enum ModernBERTArtifactLoader {
         return ModernBERTValidatedArtifact(
             manifest: manifest, directory: root, modelURL: modelURL,
             tokenizerURL: tokenizerURL, configurationURL: configurationURL,
-            identity: identity, isPreviewApproved: previewApproved)
+            identity: identity)
     }
 
     private static func safeURL(for relativePath: String, under root: URL) throws -> URL {

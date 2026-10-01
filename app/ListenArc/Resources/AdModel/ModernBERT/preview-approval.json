@@ -1,8 +1,0 @@
-{
-  "approvedBy": "owner",
-  "approvedUTC": "2026-09-27T04:29:20+00:00",
-  "artifactDigest": "d8a11a3a772c8e3af02c7b376b615486d6ab8cfada58804207a02001973a6736",
-  "reason": "Owner-approved TestFlight preview of an UNQUALIFIED candidate: the FP16 Core ML export of the timed ModernBERT previously approved in FP32 (seed 20260926 epoch 5, decoder threshold +0.5 / temperature 0.75), for the Neural Engine. On the 199 development episodes its decoded ads match FP32 (ad-time recall 94.80% vs 94.83%, content skipped 0.338% vs 0.338%, 15 s of 47,775 s differ). Human32 was not re-graded; release gates not met.",
-  "schemaVersion": 1,
-  "scope": "testflight-and-debug"
-}

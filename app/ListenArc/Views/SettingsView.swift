@@ -266,11 +266,10 @@ struct AdvancedSettingsView: View {
         switch adModelAvailability {
         case .absent:
             return "Missing from app"
-        case .ready(let version, let experimental):
+        case .ready(let version):
             // The store only selects calibrated releases.
             let policy = adEnginePolicyVersion.map { " · policy \($0)" } ?? ""
-            let suffix = experimental ? " · experimental" : ""
-            return "\(version) · calibrated\(policy)\(suffix)"
+            return "\(version) · calibrated\(policy)"
         case .failed(let reason):
             return "Failed: \(reason)"
         }

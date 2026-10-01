@@ -68,7 +68,6 @@ if its index cannot be read. Valid incoming deliveries remain available for retr
 
 ## Detection qualification is a separate gate
 
-Ad-model qualification is not part of transfer acceptance. The shipped model is
-an unqualified, owner-approved preview; its release gates and the on-device
-measurements still owed are in [docs/plans/AD-MODEL-NEXT.md](plans/AD-MODEL-NEXT.md)
+Ad-model qualification is not part of transfer acceptance. The shipped model's
+release gates and the on-device measurements still owed are in [docs/plans/AD-MODEL-NEXT.md](plans/AD-MODEL-NEXT.md)
 and the [training spec](ad-model/training-spec.md).
