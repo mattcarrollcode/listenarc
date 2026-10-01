@@ -53,18 +53,18 @@ struct HomeView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                header
-                searchField
                 if podcasts.isEmpty { followPrompt }
                 if let pinned = store.pinned { pinnedSection(pinned) }
                 playlistsSection
                 if !podcasts.isEmpty { showsSection }
             }
             .padding(.horizontal, 18)
-            .padding(.top, 8)
+            // Clear of the floating buttons until the content scrolls under them.
+            .padding(.top, 52)
             .padding(.bottom, 24)
         }
         .scrollIndicators(.hidden)
+        .overlay(alignment: .topTrailing) { floatingButtons }
         .background(Palette.ground)
         .refreshable {
             await FeedRefresh.refreshAll(podcasts, context: context, app: app, pipeline: pipeline)
@@ -89,36 +89,16 @@ struct HomeView: View {
 
     // MARK: Sections
 
-    private var header: some View {
-        HStack(alignment: .center, spacing: 10) {
-            Text("ListenArc")
-                .font(.brandTitle(31))
-                .foregroundStyle(Palette.text)
-                .accessibilityAddTraits(.isHeader)
-            Spacer()
-            CircleIconButton(systemImage: "plus", label: "Follow a show") {
-                sheet = .search(.directory)
+    /// Search and Settings float over the content at the top right.
+    private var floatingButtons: some View {
+        HStack(spacing: 10) {
+            CircleIconButton(systemImage: "magnifyingglass", label: "Search") {
+                sheet = .search(podcasts.isEmpty ? .directory : .library)
             }
             CircleIconButton(systemImage: "gearshape", label: "Settings") { sheet = .settings }
         }
-    }
-
-    private var searchField: some View {
-        Button { sheet = .search(.library) } label: {
-            HStack(spacing: 8) {
-                Image(systemName: "magnifyingglass")
-                    .foregroundStyle(Palette.secondary)
-                Text("Search shows and episodes")
-                    .foregroundStyle(Palette.secondary)
-                Spacer()
-            }
-            .font(.body)
-            .padding(.horizontal, 12)
-            .frame(height: 40)
-            .background(Palette.field, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Search")
+        .padding(.trailing, 18)
+        .padding(.top, 4)
     }
 
     private var followPrompt: some View {
@@ -459,7 +439,7 @@ private struct ShowRow: View {
     }
 }
 
-/// A round, quiet icon button for headers.
+/// A round icon button that floats over content on glass.
 struct CircleIconButton: View {
     let systemImage: String
     let label: String
@@ -470,9 +450,8 @@ struct CircleIconButton: View {
             Image(systemName: systemImage)
                 .font(.body.weight(.semibold))
                 .foregroundStyle(Palette.text)
-                .frame(width: 40, height: 40)
-                .background(Palette.surface, in: Circle())
-                .shadow(color: .black.opacity(0.08), radius: 4, y: 1)
+                .frame(width: 44, height: 44)
+                .glassEffect(.regular.interactive(), in: .circle)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)
