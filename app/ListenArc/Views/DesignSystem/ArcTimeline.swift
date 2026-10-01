@@ -50,7 +50,7 @@ struct ArcTimeline: View {
                 Text("−" + formatTime(max(0, duration - displayedTime)))
             }
             .font(.meta(.caption2))
-            .foregroundStyle(Color.white.opacity(0.72))
+            .foregroundStyle(Palette.secondary)
         }
         .onAppear { onTimeChange(player.time) }
         .onChange(of: player.time) { _, time in onTimeChange(time) }
@@ -112,7 +112,7 @@ private struct ArcTimelineTrack: View {
             var line = Path()
             line.move(to: CGPoint(x: 0, y: baseline))
             line.addLine(to: CGPoint(x: size.width, y: baseline))
-            context.stroke(line, with: .color(.white.opacity(0.28)),
+            context.stroke(line, with: .color(Palette.rule),
                            style: StrokeStyle(lineWidth: 4, lineCap: .round))
 
             var ticks = Path()
@@ -120,14 +120,14 @@ private struct ArcTimelineTrack: View {
                 ticks.move(to: CGPoint(x: x(start), y: baseline - 19))
                 ticks.addLine(to: CGPoint(x: x(start), y: baseline - 11))
             }
-            context.stroke(ticks, with: .color(.white.opacity(0.6)),
+            context.stroke(ticks, with: .color(Palette.secondary.opacity(0.7)),
                            style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
 
             for ad in ads {
                 let rect = CGRect(x: x(ad.start), y: baseline - 6,
                                   width: max(3, x(ad.end) - x(ad.start)), height: 12)
                 let shape = Path(roundedRect: rect, cornerRadius: 3)
-                context.fill(shape, with: .color(Palette.ink.opacity(0.55)))
+                context.fill(shape, with: .color(Palette.field))
                 context.drawLayer { layer in
                     layer.clip(to: shape)
                     var stripes = Path()
@@ -137,7 +137,7 @@ private struct ArcTimelineTrack: View {
                         stripes.addLine(to: CGPoint(x: stripe + rect.height, y: rect.minY))
                         stripe += 5
                     }
-                    layer.stroke(stripes, with: .color(.white.opacity(ad.skipped ? 0.6 : 0.28)),
+                    layer.stroke(stripes, with: .color(Palette.hatch.opacity(ad.skipped ? 1 : 0.5)),
                                  lineWidth: 1.8)
                 }
             }
@@ -168,7 +168,7 @@ private struct ArcTimelineOverlay: View {
                     path.move(to: CGPoint(x: 0, y: baseline))
                     path.addLine(to: CGPoint(x: x(time), y: baseline))
                 }
-                .stroke(Palette.highlighter, style: StrokeStyle(lineWidth: 4, lineCap: .round))
+                .stroke(Palette.text, style: StrokeStyle(lineWidth: 4, lineCap: .round))
 
                 if previewsSkips,
                    let next = ads.first(where: { $0.skipped && $0.start > time + 0.5 }) {
@@ -191,9 +191,8 @@ private struct ArcTimelineOverlay: View {
                 }
 
                 Circle()
-                    .fill(Color.white)
+                    .fill(Palette.text)
                     .frame(width: 14, height: 14)
-                    .shadow(color: .black.opacity(0.35), radius: 3, y: 1)
                     .position(x: x(time), y: baseline)
             }
         }

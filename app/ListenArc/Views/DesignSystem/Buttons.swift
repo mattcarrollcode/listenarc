@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// The one filled button: a capsule in the tint (Fountain on paper,
-/// Highlighter on ink) with the matching label color.
+/// The one filled button: an ink capsule (near-white in dark mode). The
+/// purple accent stays a minor note, so buttons do not use it.
 struct BrandFilledButtonStyle: ButtonStyle {
     var fullWidth = true
     var small = false
@@ -9,11 +9,11 @@ struct BrandFilledButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(small ? .footnote.weight(.semibold) : .body.weight(.semibold))
-            .foregroundStyle(Palette.onTint)
+            .foregroundStyle(Palette.onFill)
             .padding(.horizontal, small ? 14 : 22)
             .padding(.vertical, small ? 7 : 14)
             .frame(maxWidth: fullWidth ? .infinity : nil)
-            .background(Palette.tint, in: Capsule())
+            .background(Palette.fill, in: Capsule())
             .opacity(configuration.isPressed ? 0.85 : 1)
             .scaleEffect(configuration.isPressed ? 0.98 : 1)
             .animation(.easeOut(duration: 0.15), value: configuration.isPressed)
@@ -28,7 +28,7 @@ extension ButtonStyle where Self == BrandFilledButtonStyle {
     }
 }
 
-/// A round play or pause button in the tint, for cards and headers.
+/// A round play or pause button, for cards and headers.
 struct PlayCircleButton: View {
     let episode: Episode
     var size: CGFloat = 40
@@ -49,9 +49,9 @@ struct PlayCircleButton: View {
         } label: {
             Image(systemName: isPlaying ? "pause.fill" : "play.fill")
                 .font(.system(size: size * 0.38, weight: .bold))
-                .foregroundStyle(Palette.onTint)
+                .foregroundStyle(Palette.onFill)
                 .frame(width: size, height: size)
-                .background(Palette.tint, in: Circle())
+                .background(Palette.fill, in: Circle())
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)

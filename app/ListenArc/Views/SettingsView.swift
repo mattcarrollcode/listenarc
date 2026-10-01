@@ -313,7 +313,7 @@ struct AppIconPicker: View {
     private let options = [
         Option(name: nil, title: "Arc", preview: "IconPreviewDefault"),
         Option(name: "AppIconPaper", title: "Paper", preview: "IconPreviewPaper"),
-        Option(name: "AppIconHighlighter", title: "Highlighter", preview: "IconPreviewHighlighter"),
+        Option(name: "AppIconHighlighter", title: "Neon", preview: "IconPreviewHighlighter"),
         Option(name: "AppIconClassic", title: "Classic", preview: "IconPreviewClassic"),
     ]
 

@@ -4,13 +4,21 @@ import SwiftUI
 /// with light, dark, and high-contrast appearances, generated from
 /// `brand/identity/make_brand_assets.py`. Views use these roles, never literals.
 ///
-/// The one rule the palette encodes: Highlighter is a wash behind text on
-/// paper and a stroke only on ink.
+/// The rules the palette encodes: grounds and buttons are neutral, and the
+/// purple accent (Highlighter, the tint) is used sparingly — toggles, rings,
+/// the arc over skipped ads.
 enum Palette {
     /// Screen background.
     static let ground = Color("Ground")
     /// Cards and raised rows.
     static let surface = Color("Surface")
+    /// Search fields, secondary buttons and icon tiles.
+    static let field = Color("Field")
+    /// Filled buttons: ink on light grounds, near-white on dark.
+    static let fill = Color("Fill")
+    static let onFill = Color("OnFill")
+    /// The accent where it sits on ink, in either appearance.
+    static let accentOnInk = Color("AccentOnInk")
     static let text = Color("TextPrimary")
     /// Graphite: secondary text and metadata.
     static let secondary = Color("TextSecondary")
@@ -30,7 +38,7 @@ enum Palette {
     static let attention = Color("Attention")
     /// Destructive actions and real errors only.
     static let problem = Color("Problem")
-    /// Fountain on paper, Highlighter on ink.
+    /// Dark purple on light grounds, neon purple on dark.
     static let tint = Color("AccentColor")
     /// Text and glyphs on a filled tint.
     static let onTint = Color("OnAccent")

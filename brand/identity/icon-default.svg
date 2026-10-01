@@ -6,5 +6,5 @@
     <rect x="390" y="570" width="244" height="56" fill="rgba(244,245,249,0.10)"/>
     <path d="M334 626 390 570M360 626 416 570M386 626 442 570M412 626 468 570M438 626 494 570M464 626 520 570M490 626 546 570M516 626 572 570M542 626 598 570M568 626 624 570M594 626 650 570M620 626 676 570" stroke="rgba(244,245,249,0.50)" stroke-width="10" fill="none"/>
   </g>
-  <path d="M332 612A180 180 0 0 1 692 612" stroke="#F5D63D" stroke-width="60" stroke-linecap="round" fill="none"/>
+  <path d="M332 612A180 180 0 0 1 692 612" stroke="#B266FF" stroke-width="60" stroke-linecap="round" fill="none"/>
 </svg>

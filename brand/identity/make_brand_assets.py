@@ -16,24 +16,34 @@ BRAND = ROOT / "brand/identity"
 
 # name: (light, dark, light high contrast, dark high contrast), as #RRGGBB or #RRGGBBAA
 COLORS = {
-    "Ground": ("#F4F5F9", "#0F1233", "#FFFFFF", "#070920"),
-    "Surface": ("#FFFFFF", "#171A42", "#FFFFFF", "#1D2150"),
-    "TextPrimary": ("#161A3F", "#ECEDF7", "#000000", "#FFFFFF"),
-    "TextSecondary": ("#5D627E", "#A6AAC8", "#3E4262", "#C8CBE2"),
-    "Rule": ("#E1E3EC", "#262A58", "#B9BCCC", "#4A4F85"),
-    "Hatch": ("#C9CCDB", "#3A3F72", "#9EA2B8", "#5A5F96"),
-    "Highlighter": ("#F5D63D", "#F5D63D", "#F5D63D", "#F5D63D"),
-    "HighlighterWash": ("#F5D63D8C", "#F5D63D", "#F5D63DCC", "#F5D63D"),
-    "OnHighlight": ("#161A3F", "#1B1F4B", "#000000", "#000000"),
-    "Ink": ("#1B1F4B", "#1B1F4B", "#10133A", "#10133A"),
-    "RingDone": ("#1B1F4B", "#F5D63D", "#10133A", "#F5D63D"),
-    "RingActive": ("#3441B5", "#F5D63D", "#26319A", "#F5D63D"),
-    "RingGlyph": ("#F5D63D", "#1B1F4B", "#F5D63D", "#10133A"),
+    # Neutral grounds with a purple accent used sparingly: toggles, rings,
+    # the arc over skipped ads. Buttons are Fill (ink), not the accent.
+    "Ground": ("#F6F5F9", "#0D0A16", "#FFFFFF", "#000000"),
+    "Surface": ("#FFFFFF", "#18121F", "#FFFFFF", "#1E1729"),
+    "Field": ("#ECEAF2", "#1F1830", "#E2DFEA", "#2A2140"),
+    "TextPrimary": ("#1A1530", "#F2EEFB", "#000000", "#FFFFFF"),
+    "TextSecondary": ("#625C78", "#A8A0BF", "#423D57", "#CBC5DD"),
+    "Rule": ("#E5E2EE", "#2C2440", "#BDB8CC", "#4D4366"),
+    "Hatch": ("#CDC8DC", "#4A3F63", "#A29DB4", "#6A5E85"),
+    # The accent: dark purple on light grounds, neon purple on dark.
+    "Highlighter": ("#4C1D95", "#B266FF", "#3B1574", "#C58CFF"),
+    "HighlighterWash": ("#4C1D951F", "#B266FF33", "#4C1D9533", "#B266FF4D"),
+    "OnHighlight": ("#1A1530", "#F2EEFB", "#000000", "#FFFFFF"),
+    # Always dark: the skip toast and other surfaces that sit on anything.
+    "Ink": ("#1A1530", "#2A2140", "#000000", "#3A2F55"),
+    "AccentOnInk": ("#B266FF", "#B266FF", "#C58CFF", "#C58CFF"),
+    # Filled buttons: ink on light grounds, near-white on dark.
+    "Fill": ("#1A1530", "#F2EEFB", "#000000", "#FFFFFF"),
+    "OnFill": ("#FFFFFF", "#0D0A16", "#FFFFFF", "#000000"),
+    "RingDone": ("#1A1530", "#F2EEFB", "#000000", "#FFFFFF"),
+    "RingActive": ("#4C1D95", "#B266FF", "#3B1574", "#C58CFF"),
+    # The arc inside a ready disc, which is RingDone.
+    "RingGlyph": ("#B266FF", "#4C1D95", "#C58CFF", "#3B1574"),
     "Attention": ("#93590F", "#E6A547", "#6E4209", "#F2BD6B"),
     "Problem": ("#C23B30", "#F07A6E", "#9A2A21", "#F79B91"),
-    "OnAccent": ("#FFFFFF", "#1B1F4B", "#FFFFFF", "#10133A"),
+    "OnAccent": ("#FFFFFF", "#120A1F", "#FFFFFF", "#000000"),
 }
-ACCENT = ("#3441B5", "#F5D63D", "#26319A", "#F5D63D")
+ACCENT = ("#4C1D95", "#B266FF", "#3B1574", "#C58CFF")
 
 
 def component(hex_value):
@@ -99,17 +109,20 @@ def icon_svg(ground, line, block, hatch, arc, *, mark_only=False):
 """
 
 
+# The arc is the logo's accent: neon purple on the dark grounds, dark purple
+# on paper.
 ICONS = {
     "icon-default": ("#1B1F4B", "rgba(244,245,249,0.92)", "rgba(244,245,249,0.10)",
-                     "rgba(244,245,249,0.50)", "#F5D63D"),
+                     "rgba(244,245,249,0.50)", "#B266FF"),
     "icon-dark": ("#08091A", "rgba(244,245,249,0.85)", "rgba(244,245,249,0.08)",
-                  "rgba(244,245,249,0.42)", "#F5D63D"),
+                  "rgba(244,245,249,0.42)", "#B266FF"),
     "icon-tinted": ("#000000", "rgba(255,255,255,0.70)", "rgba(255,255,255,0.08)",
                     "rgba(255,255,255,0.45)", "#FFFFFF"),
     "icon-paper": ("#F4F5F9", "#5D627E", "rgba(27,31,75,0.06)", "rgba(27,31,75,0.38)",
-                   "#1B1F4B"),
-    "icon-highlighter": ("#F5D63D", "rgba(27,31,75,0.72)", "rgba(27,31,75,0.07)",
-                         "rgba(27,31,75,0.42)", "#1B1F4B"),
+                   "#4C1D95"),
+    # "Neon" in the icon picker: the accent as the ground.
+    "icon-highlighter": ("#B266FF", "rgba(27,31,75,0.72)", "rgba(27,31,75,0.08)",
+                         "rgba(27,31,75,0.45)", "#1B1F4B"),
 }
 
 
