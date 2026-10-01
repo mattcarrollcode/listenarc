@@ -43,6 +43,18 @@ final class CarPlayLibrary {
         return (try? context.fetch(descriptor)) ?? []
     }
 
+    /// Playlists set to appear in CarPlay, other than the Queue (its own tab).
+    func playlists() -> [Playlist] {
+        PlaylistStore.shared.playlists.filter { $0.kind != .queue && $0.inCarPlay }
+    }
+
+    var showsQueue: Bool { PlaylistStore.shared.playlist(Playlist.queueID)?.inCarPlay ?? true }
+
+    func episodes(in playlist: Playlist) -> [Episode] {
+        guard let context else { return [] }
+        return PlaylistContents.episodes(playlist, in: context)
+    }
+
     func shows() -> [Podcast] {
         guard let context else { return [] }
         return (try? context.fetch(FetchDescriptor<Podcast>(predicate: #Predicate { $0.isFollowed },
@@ -50,18 +62,20 @@ final class CarPlayLibrary {
     }
 
     @discardableResult
-    func play(_ episode: Episode) -> Bool {
+    func play(_ episode: Episode, from source: PlaybackSource? = nil, order: [Episode] = []) -> Bool {
         guard !episode.isDeleted, let player else { return false }
         if player.current?.episodeID == episode.episodeID { player.play(); return true }
-        return player.load(episode)
+        return player.load(episode, from: source, order: order)
     }
 }
 
 @MainActor
 final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegate {
     private weak var controller: CPInterfaceController?
-    private let queue = CPListTemplate(title: "Up Next", sections: [])
+    private let queue = CPListTemplate(title: "Queue", sections: [])
     private let downloads = CPListTemplate(title: "Downloads", sections: [])
+    private let playlists = CPListTemplate(title: "Playlists", sections: [])
+    private var playlistList: (String, CPListTemplate)?
     private let shows = CPListTemplate(title: "Shows", sections: [])
     private var refreshTimer: Timer?
     private var showList: (Podcast, CPListTemplate)?
@@ -71,8 +85,11 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         queue.tabImage = UIImage(systemName: "text.line.first.and.arrowtriangle.forward")
         downloads.tabImage = UIImage(systemName: "arrow.down.circle")
         shows.tabImage = UIImage(systemName: "square.grid.2x2")
+        playlists.tabImage = UIImage(systemName: "music.note.list")
         refresh()
-        interfaceController.setRootTemplate(CPTabBarTemplate(templates: [queue, downloads, shows]), animated: false, completion: nil)
+        // At most four tabs for an audio app.
+        let tabs = (CarPlayLibrary.shared.showsQueue ? [queue] : []) + [playlists, downloads, shows]
+        interfaceController.setRootTemplate(CPTabBarTemplate(templates: tabs), animated: false, completion: nil)
         refreshTimer?.invalidate()
         refreshTimer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.refresh() }
@@ -85,12 +102,31 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         CarPlayLibrary.shared.player?.persistPositionNow()
         controller = nil
         showList = nil
+        playlistList = nil
         // Disconnecting the screen does not interrupt an ongoing listening session.
     }
 
     private func refresh() {
         let library = CarPlayLibrary.shared
-        setEpisodes(library.episodes(in: .upNext), on: queue, empty: "Queue episodes on your iPhone")
+        setEpisodes(library.episodes(in: .upNext), on: queue, empty: "Queue episodes on your iPhone", source: .queue)
+        let lists = library.playlists().prefix(CPListTemplate.maximumItemCount).map { playlist in
+            let item = CPListItem(text: playlist.name, detailText: nil)
+            item.accessoryType = .disclosureIndicator
+            item.handler = { [weak self] _, done in
+                defer { done() }
+                guard let self else { return }
+                let list = CPListTemplate(title: playlist.name, sections: [])
+                self.playlistList = (playlist.id, list)
+                self.setPlaylist(playlist, on: list)
+                self.controller?.pushTemplate(list, animated: true, completion: nil)
+            }
+            return item
+        }
+        playlists.updateSections([CPListSection(items: lists.isEmpty ? [emptyItem("Choose playlists for CarPlay on your iPhone")] : Array(lists))])
+        addNowPlaying(to: playlists)
+        if let (id, list) = playlistList, let playlist = PlaylistStore.shared.playlist(id) {
+            setPlaylist(playlist, on: list)
+        }
         setEpisodes(library.episodes(in: .downloads), on: downloads, empty: "Download episodes on your iPhone")
         let items = library.shows().prefix(CPListTemplate.maximumItemCount).map { podcast in
             let item = CPListItem(text: podcast.title, detailText: podcast.author)
@@ -111,7 +147,13 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         }
     }
 
-    private func setEpisodes(_ episodes: [Episode], on template: CPListTemplate, empty: String) {
+    private func setPlaylist(_ playlist: Playlist, on template: CPListTemplate) {
+        setEpisodes(CarPlayLibrary.shared.episodes(in: playlist), on: template, empty: "Nothing in this playlist",
+                    source: .playlist(id: playlist.id, name: playlist.name))
+    }
+
+    private func setEpisodes(_ episodes: [Episode], on template: CPListTemplate, empty: String,
+                             source: PlaybackSource? = nil) {
         let player = CarPlayLibrary.shared.player
         let items = episodes.prefix(CPListTemplate.maximumItemCount).map { episode in
             let item = CPListItem(text: episode.title, detailText: episode.podcast?.title)
@@ -120,7 +162,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
             item.handler = { [weak self] _, done in
                 defer { done() }
                 guard let self else { return }
-                if CarPlayLibrary.shared.play(episode) { self.showNowPlaying() }
+                if CarPlayLibrary.shared.play(episode, from: source, order: episodes) { self.showNowPlaying() }
                 else {
                     let alert = CPAlertTemplate(titleVariants: ["This episode is unavailable."],
                         actions: [CPAlertAction(title: "OK", style: .default) { [weak self] _ in

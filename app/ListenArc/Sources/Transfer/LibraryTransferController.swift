@@ -186,7 +186,10 @@ import LibraryTransferCore
                 let episodes = try context.fetch(FetchDescriptor<Episode>())
                 let referenced = Set(episodes.compactMap(\.localFileName))
                 for file in installed where !referenced.contains(file.lastPathComponent) { try? FileManager.default.removeItem(at: file) }
-                if applyPreferences { app.reloadAfterLibraryImport(); player.reloadPreferencesAfterImport() }
+                if applyPreferences {
+                    app.reloadAfterLibraryImport(); player.reloadPreferencesAfterImport()
+                    PlaylistStore.shared.reload()
+                }
                 WatchSync.shared.reloadTransferPreferences()
                 let adoptedFiles = Set(mapping.values)
                 for episode in episodes where adoptedFiles.contains(episode.localFileName ?? "") {

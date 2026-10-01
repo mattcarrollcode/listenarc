@@ -237,6 +237,69 @@ final class PlaybackPolicyTests: XCTestCase {
         XCTAssertEqual(transport.playRates.count, 2)
     }
 
+    func testPlaylistContinuesThroughItsOrderEvenAfterTheFinishedEpisodeLeavesIt() throws {
+        let container = try makeContainer()
+        let context = container.mainContext
+        let items = ["a", "b", "c"].map { episode($0, duration: 93) }
+        items.forEach(context.insert)
+        try context.save()
+        let (player, transport, _) = makePlayer()
+        player.attach(modelContext: context)
+
+        player.load(items[1], from: .playlist(id: "p", name: "P"), order: items)
+        let generation = transport.loads[0].generation
+        transport.emit(.duration(generation: generation, seconds: 93))
+        transport.emit(.ended(generation: generation))
+
+        XCTAssertTrue(items[1].isPlayed)
+        XCTAssertTrue(player.current === items[2])
+        XCTAssertEqual(player.source, .playlist(id: "p", name: "P"))
+    }
+
+    func testOneEpisodeOnItsOwnStopsWhenItEnds() throws {
+        let container = try makeContainer()
+        let context = container.mainContext
+        let alone = episode("alone", duration: 93)
+        let queued = episode("queued")
+        queued.addedToQueueAt = .now
+        [alone, queued].forEach(context.insert)
+        try context.save()
+        let (player, transport, _) = makePlayer()
+        player.attach(modelContext: context)
+
+        player.load(alone)
+        XCTAssertEqual(player.source, .single)
+        transport.emit(.ended(generation: transport.loads[0].generation))
+        XCTAssertNil(player.current)
+        XCTAssertEqual(transport.loads.count, 1)
+    }
+
+    func testPlayAtTheEndOfAFinishedEpisodeMovesOnInsteadOfRestarting() throws {
+        let container = try makeContainer()
+        let context = container.mainContext
+        let first = episode("first", duration: 93)
+        let second = episode("second")
+        first.addedToQueueAt = Date(timeIntervalSince1970: 1)
+        second.addedToQueueAt = Date(timeIntervalSince1970: 2)
+        [first, second].forEach(context.insert)
+        try context.save()
+        let (player, transport, _) = makePlayer()
+        player.attach(modelContext: context)
+
+        player.load(first)
+        let generation = transport.loads[0].generation
+        transport.emit(.duration(generation: generation, seconds: 93))
+        transport.emit(.state(generation: generation, .playing))
+        transport.emit(.position(generation: generation, seconds: 92.4))
+        // The end was missed: playback stopped at the end, already marked played.
+        player.pause()
+        first.isPlayed = true
+
+        player.play()
+        XCTAssertTrue(player.current === second)
+        XCTAssertFalse(transport.seeks.contains(0), "the finished episode must not restart")
+    }
+
     func testStaleCallbacksAfterEpisodeSwitchAreIgnored() {
         let (player, transport, _) = makePlayer()
         let first = episode("first")
@@ -286,12 +349,12 @@ final class PlaybackPolicyTests: XCTestCase {
         XCTAssertEqual(transport.seeks.filter { $0 == 90 }.count, 1)
     }
 
-    func testUpNextContinuesBelowThePlayingEpisodeThenWraps() {
+    func testUpNextContinuesBelowThePlayingEpisodeWithoutWrapping() {
         let queue = ["a", "b", "c", "d"].map { episode($0) }
         queue[3].isPlayed = true
         let ids = { (id: String?) in PlaybackQueuePolicy.eligible(queue, after: id).map(\.episodeID) }
-        XCTAssertEqual(ids("b"), ["c", "a"])
-        XCTAssertEqual(ids("c"), ["a", "b"])
+        XCTAssertEqual(ids("b"), ["c"])
+        XCTAssertEqual(ids("c"), [])
         XCTAssertEqual(ids("elsewhere"), ["a", "b", "c"])
     }
 

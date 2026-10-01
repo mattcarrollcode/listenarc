@@ -46,6 +46,8 @@ final class WatchSync: NSObject {
     /// Up Next episodes removed from the watch by hand, on either device.
     /// Up Next sync leaves them off until they leave Up Next.
     @ObservationIgnored private var declined: Set<String>
+    /// Episodes on the Watch because a playlist keeps its first few there.
+    @ObservationIgnored private var playlistPicked: Set<String> = []
 
     private struct SentCopy: Codable {
         var bytes: Int
@@ -127,7 +129,7 @@ final class WatchSync: NSObject {
         return .notSent
     }
 
-    /// Watch copies are an explicitly selected subset of Up Next.
+    /// Choosing a Queue episode for the Watch.
     func request(_ episode: Episode) {
         guard isAvailable, episode.addedToQueueAt != nil else { return }
         let oldRequest = episode.watchRequestedAt
@@ -169,14 +171,28 @@ final class WatchSync: NSObject {
         persist()
     }
 
-    /// Reconcile explicit selections. Leaving Up Next cancels a transfer and
-    /// removes its Watch copy; no episode is selected automatically.
+    /// Reconcile selections: episodes chosen from the Queue, plus the first
+    /// episodes of playlists set to keep some on the Watch. Leaving the Queue
+    /// (or falling out of such a playlist's first few) cancels a transfer and
+    /// removes the Watch copy.
     func sync() {
         guard isAvailable, let context = contextProvider() else { return }
         let descriptor = FetchDescriptor<Episode>(
             predicate: #Predicate { $0.addedToQueueAt != nil },
             sortBy: [SortDescriptor(\Episode.addedToQueueAt)])
-        guard let queued = try? context.fetch(descriptor).sorted(by: Episode.queuePrecedes) else { return }
+        guard let inQueue = try? context.fetch(descriptor).sorted(by: Episode.queuePrecedes) else { return }
+        let picks = playlistPicks(in: context).filter { !declined.contains($0.episodeID) }
+        playlistPicked = Set(picks.map(\.episodeID))
+        let queuedIDs = Set(inQueue.map(\.episodeID))
+        let queued = inQueue + picks.filter { !queuedIDs.contains($0.episodeID) }
+        let unrequested = picks.filter { $0.watchRequestedAt == nil }
+        if !unrequested.isEmpty {
+            do {
+                try Persistence.transaction(context, operation: "Select playlist episodes for Apple Watch", pipeline: pipelineProvider()) {
+                    for episode in unrequested { episode.watchRequestedAt = .now }
+                }
+            } catch { return }
+        }
         let selected = Set(queued.filter { $0.watchRequestedAt != nil && !declined.contains($0.episodeID) }.map(\.episodeID))
         let candidates = selected.subtracting(onWatch).subtracting(sendingIDs).subtracting(awaitingReceipt)
         let plan = WatchSyncPlan.make(
@@ -188,7 +204,7 @@ final class WatchSync: NSObject {
             $0.watchRequestedAt != nil && $0.addedToQueueAt == nil
         })
         do {
-            let orphaned = try context.fetch(requests)
+            let orphaned = try context.fetch(requests).filter { !playlistPicked.contains($0.episodeID) }
             if !obsolete.isEmpty || !orphaned.isEmpty {
                 try Persistence.transaction(context, operation: "Reconcile Apple Watch selection", pipeline: pipelineProvider()) {
                     for id in obsolete { storedEpisode(id, in: context)?.watchRequestedAt = nil }
@@ -266,8 +282,21 @@ final class WatchSync: NSObject {
         (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize
     }
 
+    /// Playlists' first episodes, for playlists set to keep some on the Watch.
+    private func playlistPicks(in context: ModelContext) -> [Episode] {
+        var seen = Set<String>()
+        var picks: [Episode] = []
+        for playlist in PlaylistStore.shared.playlists where playlist.kind != .queue && playlist.watchCount > 0 {
+            for episode in PlaylistContents.episodes(playlist, in: context).prefix(playlist.watchCount)
+            where seen.insert(episode.episodeID).inserted {
+                picks.append(episode)
+            }
+        }
+        return picks
+    }
+
     private func canSend(_ episode: Episode) -> Bool {
-        episode.addedToQueueAt != nil && Pipeline.forecast(for: episode).isComplete && !episode.isCompleted && episode.verifiedLocalURL != nil
+        (episode.addedToQueueAt != nil || playlistPicked.contains(episode.episodeID)) && Pipeline.forecast(for: episode).isComplete && !episode.isCompleted && episode.verifiedLocalURL != nil
     }
 
     private func sendArtwork(_ episode: Episode) {

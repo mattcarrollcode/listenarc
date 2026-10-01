@@ -9,6 +9,16 @@ extension Notification.Name {
         "ListenArc.EpisodeChaptersDidChange")
 }
 
+/// Where playback continues from when an episode ends.
+enum PlaybackSource: Equatable, Sendable {
+    /// Up Next, read live so edits while listening count.
+    case queue
+    /// A rules playlist, in the order it had when playback started from it.
+    case playlist(id: String, name: String)
+    /// One episode on its own, for example from a show page.
+    case single
+}
+
 /// Coordinates playback policy. Framework transport, storage, queue lookup,
 /// skip decisions, and MediaPlayer publication live behind focused boundaries
 /// so their behavior can be tested without a network or audio device.
@@ -23,6 +33,11 @@ final class PlayerService: NSObject {
     private(set) var duration: Double = 0
     private(set) var lastSkip: SkipEvent?
     private(set) var transportState = PlaybackTransportState()
+    private(set) var source: PlaybackSource = .single
+    /// The playlist's episodes when playback started from it. A snapshot, so
+    /// an episode that is marked played (and so leaves the playlist) still
+    /// has a place to continue from.
+    private var playlistOrder: [Episode] = []
 
     var isPlaying: Bool { transportState.isPlaying }
     var playbackRequested: Bool { transportState.playbackRequested }
@@ -180,8 +195,11 @@ final class PlayerService: NSObject {
     }
     #endif
 
+    /// `source` defaults to the queue for a queued episode and to the episode
+    /// alone otherwise. `order` is the playlist's episodes, for `.playlist`.
     @discardableResult
-    func load(_ episode: Episode, autoplay: Bool = true) -> Bool {
+    func load(_ episode: Episode, autoplay: Bool = true,
+              from playbackSource: PlaybackSource? = nil, order: [Episode] = []) -> Bool {
         attachCommands()
         Diagnostics.emit("playback.load", outcome: "started", episode: episode.episodeID, fields: ["autoplay": "\(autoplay)", "saved_seconds": "\(episode.playPosition)"])
         let source = episode.verifiedLocalURL ?? URL(string: episode.enclosureURL)
@@ -199,6 +217,12 @@ final class PlayerService: NSObject {
         positionPersistence.resetInterval()
 
         current = episode
+        self.source = playbackSource ?? (episode.addedToQueueAt != nil ? .queue : .single)
+        if case .playlist = self.source {
+            if !order.isEmpty { playlistOrder = order }
+        } else {
+            playlistOrder = []
+        }
         // Not downloaded: play its download as it arrives, so the file that
         // gets analysed is exactly what is heard (see ProgressiveDownload).
         let progressive = url.isFileURL || !(transport is AVPlayerTransport) ? nil
@@ -258,6 +282,12 @@ final class PlayerService: NSObject {
     func play() {
         guard let episode = current else { return }
         if playbackRequested { return }
+        // A finished episode sitting at its end never restarts by itself: a
+        // play from headphones, the lock screen or CarPlay moves on instead.
+        // Playing it again from a list loads it at the start, so that path
+        // is unaffected.
+        if episode.isCompleted, let measured = assetDuration, time >= measured - 1,
+           !isAdvancing, advance(after: episode) { return }
         let request = UUID()
         handoffRequest = request
         let start: @MainActor () -> Void = { [weak self] in
@@ -507,10 +537,29 @@ final class PlayerService: NSObject {
             stop()
             return
         }
+        if case .single = source {
+            stop()
+            return
+        }
+        if case .playlist(let id, _) = source,
+           PlaylistStore.shared.playlist(id)?.continuesAfterEpisode == false {
+            stop()
+            return
+        }
         for next in upcoming {
-            if load(next, autoplay: true) { return }
+            if load(next, autoplay: true, from: source, order: playlistOrder) { return }
         }
         stop()
+    }
+
+    /// Loads and plays the next episode of the current source.
+    private func advance(after episode: Episode) -> Bool {
+        isAdvancing = true
+        defer { isAdvancing = false }
+        for next in nextQueuedEpisodes(after: episode.episodeID) {
+            if load(next, autoplay: true, from: source, order: playlistOrder) { return true }
+        }
+        return false
     }
 
     /// Next-track navigation does not mark the current episode completed.
@@ -521,12 +570,23 @@ final class PlayerService: NSObject {
 
         persistPosition(force: true)
         for next in nextQueuedEpisodes(after: current.episodeID) {
-            if load(next, autoplay: true) { return }
+            if load(next, autoplay: true, from: source, order: playlistOrder) { return }
         }
     }
 
+    /// What follows, by source: the rest of Up Next, the rest of the
+    /// playlist as it was when playback started, or nothing.
     private func nextQueuedEpisodes(after episodeID: String?) -> [Episode] {
-        queueStore.nextEpisodes(after: episodeID)
+        switch source {
+        case .queue:
+            return queueStore.nextEpisodes(after: episodeID)
+        case .playlist:
+            let live = playlistOrder.filter { !$0.isDeleted && $0.modelContext != nil }
+            let start = live.firstIndex { $0.episodeID == episodeID }.map { $0 + 1 } ?? live.count
+            return live[start...].filter { $0.episodeID != episodeID && !$0.isCompleted }
+        case .single:
+            return []
+        }
     }
 
     private func updateNextTrackCommand() {

@@ -127,12 +127,11 @@ enum PlaybackPositionPolicy {
 
 enum PlaybackQueuePolicy {
     /// `episodes` is Up Next in order. Playback continues below the episode
-    /// that was playing and wraps to the top; one played from outside Up Next
-    /// starts at the top.
+    /// that was playing and never wraps to the top; one no longer in Up Next
+    /// (removed while it played) continues from the top.
     static func eligible(_ episodes: [Episode], after episodeID: String?) -> [Episode] {
         let start = episodes.firstIndex { $0.episodeID == episodeID }.map { $0 + 1 } ?? 0
-        return (episodes[start...] + episodes[..<start])
-            .filter { $0.episodeID != episodeID && !$0.isCompleted }
+        return episodes[start...].filter { $0.episodeID != episodeID && !$0.isCompleted }
     }
 
     static func shouldComplete(position: Double, duration: Double) -> Bool {

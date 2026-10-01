@@ -126,6 +126,20 @@ enum PreparationScheduler {
             }
         }
 
+        // Each playlist's first few episodes, as many as it asks for.
+        // Positions, not a count of work: a ready episode keeps its place.
+        var order = 0
+        // Episodes a playlist keeps on Apple Watch must be fully prepared first.
+        for playlist in PlaylistStore.load() where playlist.kind != .queue
+            && max(playlist.prepareAhead, playlist.watchCount) > 0 {
+            for episode in PlaylistContents.episodes(playlist, in: context, now: now)
+                .prefix(max(playlist.prepareAhead, playlist.watchCount))
+            where PreparationEligibility.allows(episode, now: now) || episode.processing == .ready {
+                offer(episode, .latest, order)
+                order += 1
+            }
+        }
+
         // Per-show "Prepare latest episodes": opt-in, off by default. Only
         // episodes still needing work count toward N, as before.
         var latest: [Episode] = []
@@ -141,8 +155,8 @@ enum PreparationScheduler {
                 .filter { PreparationEligibility.allows($0, now: now) }
                 .prefix(podcast.preparesLatestCount)
         }
-        for (order, episode) in latest.sorted(by: { $0.pubDate > $1.pubDate }).enumerated() {
-            offer(episode, .latest, order)
+        for (index, episode) in latest.sorted(by: { $0.pubDate > $1.pubDate }).enumerated() {
+            offer(episode, .latest, order + index)
         }
 
         return best.values
