@@ -130,10 +130,10 @@ enum PreparationScheduler {
         // Positions, not a count of work: a ready episode keeps its place.
         var order = 0
         // Episodes a playlist keeps on Apple Watch must be fully prepared first.
-        for playlist in PlaylistStore.load() where playlist.kind != .queue
+        for playlist in PlaylistStore.shared.playlists where playlist.kind != .queue
             && max(playlist.prepareAhead, playlist.watchCount) > 0 {
-            for episode in PlaylistContents.episodes(playlist, in: context, now: now)
-                .prefix(max(playlist.prepareAhead, playlist.watchCount))
+            for episode in PlaylistContents.first(max(playlist.prepareAhead, playlist.watchCount),
+                                                  of: playlist, in: context, now: now)
             where PreparationEligibility.allows(episode, now: now) || episode.processing == .ready {
                 offer(episode, .latest, order)
                 order += 1

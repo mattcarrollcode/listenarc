@@ -68,6 +68,9 @@ private struct PlaylistEpisodes: View {
     @Environment(PlayerService.self) private var player
     @Environment(AppModel.self) private var app
     @State private var episodes: [Episode] = []
+    /// Day groups for newest-first rules playlists, built on reload rather
+    /// than in `body`, which also runs on every skip and progress change.
+    @State private var days: [Day] = []
     @State private var savedThisWeek: Double = 0
 
     private var byHand: Bool { playlist.kind != .rules }
@@ -105,7 +108,7 @@ private struct PlaylistEpisodes: View {
                 .listRowSeparator(.hidden)
                 .listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: 8, trailing: 20))
 
-            if playlist.kind == .rules, playlist.rules.order == .newestFirst {
+            if groupsByDay {
                 ForEach(days) { day in
                     Section {
                         ForEach(day.episodes) { row($0) }
@@ -196,15 +199,6 @@ private struct PlaylistEpisodes: View {
         }
     }
 
-    private var days: [Day] {
-        let calendar = Calendar.current
-        let now = Date.now
-        let grouped = Dictionary(grouping: episodes) { calendar.startOfDay(for: $0.pubDate) }
-        return grouped.keys.sorted(by: >).map { day in
-            Day(id: day, title: DayTitle.text(for: day, now: now, calendar: calendar),
-                episodes: grouped[day] ?? [])
-        }
-    }
 
     // MARK: Actions
 
@@ -248,8 +242,18 @@ private struct PlaylistEpisodes: View {
         episodes = reordered
     }
 
+    private var groupsByDay: Bool { playlist.kind == .rules && playlist.rules.order == .newestFirst }
+
     private func reload() {
         episodes = PlaylistContents.episodes(playlist, in: context)
+        guard groupsByDay else { days = []; return }
+        let calendar = Calendar.current
+        let now = Date.now
+        let grouped = Dictionary(grouping: episodes) { calendar.startOfDay(for: $0.pubDate) }
+        days = grouped.keys.sorted(by: >).map { day in
+            Day(id: day, title: DayTitle.text(for: day, now: now, calendar: calendar),
+                episodes: grouped[day] ?? [])
+        }
     }
 }
 

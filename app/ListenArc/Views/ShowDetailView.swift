@@ -8,18 +8,12 @@ struct ShowDetailView: View {
     @Environment(Pipeline.self) private var pipeline
     @Environment(PlayerService.self) private var player
     @Environment(AppModel.self) private var app
-    @Query private var sortedEpisodes: [Episode]
+    /// Fetched by hand: a @Query here refetched a show's whole back catalog
+    /// on every playback and transcription checkpoint.
+    @State private var sortedEpisodes: [Episode] = []
     @State private var confirmingUnsubscribe = false
     @State private var showingSettings = false
     @State private var openEpisode: Episode?
-
-    init(podcast: Podcast) {
-        self.podcast = podcast
-        let podcastID = podcast.persistentModelID
-        _sortedEpisodes = Query(FetchDescriptor<Episode>(
-            predicate: #Predicate { $0.podcast?.persistentModelID == podcastID },
-            sortBy: [SortDescriptor(\Episode.pubDate, order: .reverse)]))
-    }
 
     var body: some View {
         // The view can render once more between deletion and dismissal. A
@@ -28,7 +22,17 @@ struct ShowDetailView: View {
             Color.clear
         } else {
             content
+                .task(id: podcast.persistentModelID) { reload() }
+                .onLibraryChange { reload() }
         }
+    }
+
+    private func reload() {
+        guard !podcast.isDeleted, podcast.modelContext != nil else { return }
+        let podcastID = podcast.persistentModelID
+        sortedEpisodes = (try? context.fetch(FetchDescriptor<Episode>(
+            predicate: #Predicate { $0.podcast?.persistentModelID == podcastID },
+            sortBy: [SortDescriptor(\Episode.pubDate, order: .reverse)]))) ?? []
     }
 
     private var content: some View {

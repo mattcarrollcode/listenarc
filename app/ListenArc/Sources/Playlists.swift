@@ -187,7 +187,7 @@ enum PlaylistTemplate: CaseIterable, Identifiable {
 @Observable
 final class PlaylistStore {
     static let shared = PlaylistStore()
-    nonisolated static let playlistsKey = "playlists.v1"
+    static let playlistsKey = "playlists.v1"
     static let pinnedKey = "pinnedPlaylist"
 
     private let defaults: UserDefaults
@@ -203,9 +203,9 @@ final class PlaylistStore {
         pinnedID = stored == nil ? Playlist.queueID : (stored!.isEmpty ? nil : stored)
     }
 
-    /// Also read by preparation outside the main actor's UI state. Stored as
-    /// JSON text so it travels with backups and sync as a string preference.
-    nonisolated static func load(defaults: UserDefaults = .standard) -> [Playlist] {
+    /// Stored as JSON text so it travels with backups and sync as a string
+    /// preference.
+    private static func load(defaults: UserDefaults) -> [Playlist] {
         var stored = defaults.string(forKey: playlistsKey)
             .flatMap { try? JSONDecoder().decode([Playlist].self, from: Data($0.utf8)) } ?? []
         // The built-ins always exist, at the front unless moved.
@@ -315,6 +315,28 @@ enum PlaylistContents {
             descriptor.fetchLimit = fetchLimit
             return arrange((try? context.fetch(descriptor)) ?? [], rules: playlist.rules, now: now)
         }
+    }
+
+    /// The first `count` episodes, for preparing ahead and Apple Watch. These
+    /// run on every scheduler pass and Watch sync, so a playlist ordered by
+    /// date with no priority shows reads a small window first and the full
+    /// list only if that window falls short.
+    static func first(_ count: Int, of playlist: Playlist, in context: ModelContext,
+                      now: Date = .now) -> [Episode] {
+        guard count > 0 else { return [] }
+        let rules = playlist.rules
+        guard playlist.kind == .rules, rules.order != .byShow, rules.priorityShows.isEmpty else {
+            return Array(episodes(playlist, in: context, now: now).prefix(count))
+        }
+        let cutoff = rules.releasedWithinDays.map { now.addingTimeInterval(-Double($0) * 24 * 60 * 60) }
+            ?? .distantPast
+        var descriptor = FetchDescriptor<Episode>(
+            predicate: #Predicate { $0.pubDate >= cutoff && $0.podcast?.isFollowed == true },
+            sortBy: [SortDescriptor(\Episode.pubDate, order: rules.order == .oldestFirst ? .forward : .reverse)])
+        descriptor.fetchLimit = max(200, count * 20)
+        let window = arrange((try? context.fetch(descriptor)) ?? [], rules: rules, now: now)
+        if window.count >= count { return Array(window.prefix(count)) }
+        return Array(episodes(playlist, in: context, now: now).prefix(count))
     }
 
     /// Episodes by ID, in the given order; IDs no longer in the library drop out.

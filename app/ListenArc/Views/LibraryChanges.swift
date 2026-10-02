@@ -2,15 +2,37 @@ import SwiftData
 import SwiftUI
 
 /// Runs `action` (debounced) after a save that can change which episodes a
-/// list shows. Lists fetch by hand rather than with @Query because playback
-/// checkpoints save every few seconds; those saves touch only the playing
-/// episode and are ignored unless it finished or left the Queue.
+/// list shows, or their order. Lists fetch by hand rather than with @Query
+/// because saves are frequent: playback checkpoints every few seconds, and
+/// transcription checkpoints every couple of seconds while an episode is
+/// prepared. Those change no membership, so they are compared field by field
+/// and ignored.
 private struct LibraryChangeObserver: ViewModifier {
     let action: () -> Void
 
-    @Environment(PlayerService.self) private var player
+    @Environment(\.modelContext) private var context
     @State private var task: Task<Void, Never>?
-    @State private var seen: (id: PersistentIdentifier, completed: Bool, queued: Bool)?
+    /// What each episode seen in a save last looked like, as far as lists care.
+    @State private var known = Known()
+
+    final class Known {
+        var states: [PersistentIdentifier: Membership] = [:]
+    }
+
+    /// The fields playlists filter and order on.
+    struct Membership: Equatable {
+        let completed: Bool
+        let started: Bool
+        let queuedAt: Date?
+        let downloaded: Bool
+
+        init(_ episode: Episode) {
+            completed = episode.isCompleted
+            started = episode.playPosition > 30
+            queuedAt = episode.addedToQueueAt
+            downloaded = episode.localFileName != nil
+        }
+    }
 
     func body(content: Content) -> some View {
         content.onReceive(NotificationCenter.default.publisher(for: ModelContext.didSave)) { note in
@@ -27,15 +49,17 @@ private struct LibraryChangeObserver: ViewModifier {
         func ids(_ key: ModelContext.NotificationKey) -> [PersistentIdentifier] {
             note.userInfo?[key.rawValue] as? [PersistentIdentifier] ?? []
         }
-        if !ids(.insertedIdentifiers).isEmpty || !ids(.deletedIdentifiers).isEmpty { return true }
-        let updated = ids(.updatedIdentifiers)
-        guard let current = player.current else { return !updated.isEmpty }
-        if updated.contains(where: { $0 != current.persistentModelID }) { return true }
-        let state = (id: current.persistentModelID, completed: current.isCompleted,
-                     queued: current.addedToQueueAt != nil)
-        defer { seen = state }
-        guard let seen, seen.id == state.id else { return !updated.isEmpty }
-        return seen.completed != state.completed || seen.queued != state.queued
+        let added = ids(.insertedIdentifiers) + ids(.deletedIdentifiers)
+        if added.contains(where: { $0.entityName == "Episode" || $0.entityName == "Podcast" }) { return true }
+        var changed = false
+        for id in ids(.updatedIdentifiers) {
+            if id.entityName == "Podcast" { changed = true; continue }
+            guard id.entityName == "Episode",
+                  let episode: Episode = context.registeredModel(for: id) else { continue }
+            let state = Membership(episode)
+            if known.states.updateValue(state, forKey: id) != state { changed = true }
+        }
+        return changed
     }
 }
 

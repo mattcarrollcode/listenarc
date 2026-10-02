@@ -286,7 +286,7 @@ final class WatchSync: NSObject {
         var seen = Set<String>()
         var picks: [Episode] = []
         for playlist in PlaylistStore.shared.playlists where playlist.kind != .queue && playlist.watchCount > 0 {
-            for episode in PlaylistContents.episodes(playlist, in: context).prefix(playlist.watchCount)
+            for episode in PlaylistContents.first(playlist.watchCount, of: playlist, in: context)
             where seen.insert(episode.episodeID).inserted {
                 picks.append(episode)
             }

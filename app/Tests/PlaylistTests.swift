@@ -72,6 +72,27 @@ final class PlaylistTests: XCTestCase {
         XCTAssertEqual(PlaylistContents.episodes(playlist, in: context).map(\.episodeID), ["second", "first"])
     }
 
+    func testFirstEpisodesMatchTheFullListAcrossOrders() throws {
+        let container = try makeContainer()
+        let context = container.mainContext
+        let show = Podcast(feedURL: "https://show.example/feed", title: "Show")
+        context.insert(show)
+        for index in 0..<30 {
+            let item = episode("e\(index)", show: show, daysAgo: Double(index), in: context)
+            item.isPlayed = index % 3 == 0
+        }
+        try context.save()
+        let now = Date(timeIntervalSince1970: 1_000_000)
+        for order in Playlist.Order.allCases {
+            var playlist = Playlist.newRules()
+            playlist.rules.order = order
+            playlist.rules.releasedWithinDays = 20
+            let full = PlaylistContents.episodes(playlist, in: context, now: now).map(\.episodeID)
+            XCTAssertEqual(PlaylistContents.first(4, of: playlist, in: context, now: now).map(\.episodeID),
+                           Array(full.prefix(4)), "\(order)")
+        }
+    }
+
     func testPlaylistsStoredByAnOlderBuildDecodeWithDefaults() throws {
         let json = #"[{"id":"x","name":"Old","kind":"rules","rules":{"order":"oldestFirst"},"prepareAhead":2}]"#
         let decoded = try JSONDecoder().decode([Playlist].self, from: Data(json.utf8))
