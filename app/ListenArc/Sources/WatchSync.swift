@@ -43,8 +43,8 @@ final class WatchSync: NSObject {
     private(set) var onWatch: Set<String>
     private var failed: Set<String>
     @ObservationIgnored private var managed: Set<String>
-    /// Up Next episodes removed from the watch by hand, on either device.
-    /// Up Next sync leaves them off until they leave Up Next.
+    /// Queue episodes removed from the watch by hand, on either device.
+    /// Queue sync leaves them off until they leave the Queue.
     @ObservationIgnored private var declined: Set<String>
     /// Episodes on the Watch because a playlist keeps its first few there.
     @ObservationIgnored private var playlistPicked: Set<String> = []
@@ -145,8 +145,7 @@ final class WatchSync: NSObject {
         persist()
         sync()
         if !canSend(episode), let pipeline = pipelineProvider() {
-            if episode.processing == .ready { pipeline.requestChapters(episode, retry: true) }
-            else { BackgroundWork.prepareNow(episode, pipeline: pipeline) }
+            EpisodeAutomation.prepareOrRetry(episode, pipeline: pipeline)
         }
     }
 
@@ -399,8 +398,8 @@ final class WatchSync: NSObject {
         sync()
     }
 
-    /// Up Next episodes deleted on the watch stay off it until they leave
-    /// Up Next, rather than coming straight back with the next sync.
+    /// Queue episodes deleted on the watch stay off it until they leave
+    /// the Queue, rather than coming straight back with the next sync.
     @discardableResult fileprivate func deletedOnWatch(_ ids: Set<String>) -> Bool {
         guard let context = contextProvider() else { return false }
         do {

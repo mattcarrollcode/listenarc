@@ -17,3 +17,17 @@ func formatDurationShort(_ seconds: Double) -> String {
     if minutes >= 60 { return "\(minutes / 60)h \(minutes % 60)m" }
     return "\(minutes) min"
 }
+
+/// A day heading: "Today", "Yesterday", a weekday this week, then a date.
+enum DayTitle {
+    static func text(for day: Date, now: Date, calendar: Calendar) -> String {
+        if calendar.isDate(day, inSameDayAs: now) { return "Today" }
+        if let yesterday = calendar.date(byAdding: .day, value: -1, to: now),
+           calendar.isDate(day, inSameDayAs: yesterday) { return "Yesterday" }
+        if let days = calendar.dateComponents([.day], from: day, to: calendar.startOfDay(for: now)).day,
+           days < 7 {
+            return day.formatted(.dateTime.weekday(.wide))
+        }
+        return day.formatted(.dateTime.month(.wide).day())
+    }
+}

@@ -156,7 +156,7 @@ final class WatchSession: NSObject, WCSessionDelegate, @unchecked Sendable {
         }
     }
 
-    /// Episodes the person deleted here, so Up Next sync doesn't send them back.
+    /// Episodes the person deleted here, so Queue sync doesn't send them back.
     @MainActor
     func reportDeleted(_ ids: [String]) {
         for id in ids {

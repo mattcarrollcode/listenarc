@@ -27,8 +27,6 @@ COLORS = {
     "Hatch": ("#CDC8DC", "#4A3F63", "#A29DB4", "#6A5E85"),
     # The accent: dark purple on light grounds, neon purple on dark.
     "Highlighter": ("#4C1D95", "#B266FF", "#3B1574", "#C58CFF"),
-    "HighlighterWash": ("#4C1D951F", "#B266FF33", "#4C1D9533", "#B266FF4D"),
-    "OnHighlight": ("#1A1530", "#F2EEFB", "#000000", "#FFFFFF"),
     # Always dark: the skip toast and other surfaces that sit on anything.
     "Ink": ("#1A1530", "#2A2140", "#000000", "#3A2F55"),
     "AccentOnInk": ("#B266FF", "#B266FF", "#C58CFF", "#C58CFF"),

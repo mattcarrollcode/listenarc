@@ -99,7 +99,7 @@ struct PodcastSearchList: View {
                     ProgressView().controlSize(.small)
                 } else {
                     Button("Follow") { Task { await subscribe(result) } }
-                        .buttonStyle(.brandFilledSmall)
+                        .buttonStyle(.pill)
                         .accessibilityLabel("Follow \(result.title)")
                 }
             }

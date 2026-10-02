@@ -45,6 +45,23 @@ struct RootView: View {
                 }
             }
         }
+        // Every sheet is presented here, inside the environment below, so
+        // `appSheet` can pass the app's services on to it.
+        .appSheet(isPresented: $app.showingPlayer) { PlayerView() }
+        .appSheet(item: $sampleEpisode) { episode in
+            NavigationStack { TranscriptView(episode: episode, startsMarking: true) }
+        }
+        .appSheet(isPresented: $showingDeviceSync) {
+            NavigationStack { LibrarySyncView(initialPairingCode: pairingCode) }
+        }
+        .appSheet(isPresented: $showingBackupImport) {
+            NavigationStack { LibraryTransferView(sourceURL: openedBackupURL) }
+        }
+        #if DEBUG
+        .appSheet(item: $debugScreen) { screen in
+            NavigationStack { debugView(screen) }
+        }
+        #endif
         .environment(player)
         .environment(app)
         .environment(pipeline)
@@ -93,26 +110,6 @@ struct RootView: View {
             // What is playing is prepared first.
             PreparationScheduler.reconcile(context: context, pipeline: pipeline, reason: "playing")
         }
-        .sheet(isPresented: $app.showingPlayer) {
-            PlayerView()
-                // Sheets are hosted in a separate view hierarchy. Inject the
-                // observable services at the presentation boundary.
-                .environment(player)
-                .environment(app)
-                .environment(pipeline)
-                .modelContext(context)
-                .tint(Palette.tint)
-                .presentationDragIndicator(.visible)
-                .presentationBackground(Palette.ground)
-        }
-        .sheet(item: $sampleEpisode) { episode in
-            NavigationStack { TranscriptView(episode: episode, startsMarking: true) }
-                .environment(player)
-                .environment(app)
-                .environment(pipeline)
-                .modelContext(context)
-                .tint(Palette.tint)
-        }
         .fullScreenCover(isPresented: Binding(
             get: { !app.hasSeenWelcome && podcasts.isEmpty },
             set: { if !$0 { app.hasSeenWelcome = true } }
@@ -134,26 +131,6 @@ struct RootView: View {
             app.reloadAfterLibraryImport()
             PlaylistStore.shared.reload()
         }
-        .sheet(isPresented: $showingDeviceSync) {
-            NavigationStack { LibrarySyncView(initialPairingCode: pairingCode) }
-                .environment(app).environment(player).environment(pipeline)
-        }
-        .sheet(isPresented: $showingBackupImport) {
-            NavigationStack { LibraryTransferView(sourceURL: openedBackupURL) }
-                .environment(app)
-                .environment(player)
-                .environment(pipeline)
-        }
-        #if DEBUG
-        .sheet(item: $debugScreen) { screen in
-            NavigationStack { debugView(screen) }
-                .environment(player)
-                .environment(app)
-                .environment(pipeline)
-                .modelContext(context)
-                .tint(Palette.tint)
-        }
-        #endif
         .overlay {
             if let openedImportProgress {
                 // A share-sheet import fetches every feed with a timeout, so

@@ -211,6 +211,30 @@ enum EpisodeAutomation {
         }
     }
 
+    /// Prepare now, or, for an episode already prepared, retry its chapters.
+    static func prepareOrRetry(_ episode: Episode, pipeline: Pipeline) {
+        if episode.processing == .ready { pipeline.requestChapters(episode, retry: true) }
+        else { BackgroundWork.prepareNow(episode, pipeline: pipeline) }
+    }
+
+    /// Played leaves the Queue and every playlist that hides played episodes;
+    /// unplayed starts again from the beginning.
+    static func setPlayed(_ episode: Episode, played: Bool, context: ModelContext, pipeline: Pipeline?) {
+        let previous = (episode.isPlayed, episode.playedAt, episode.playPosition, episode.addedToQueueAt)
+        do {
+            try Persistence.transaction(context, operation: played ? "Mark played" : "Mark unplayed", pipeline: pipeline) {
+                episode.isPlayed = played
+                episode.playedAt = played ? .now : nil
+                episode.playPosition = played ? max(episode.playPosition, episode.duration) : 0
+                if played { episode.addedToQueueAt = nil }
+            }
+        } catch {
+            (episode.isPlayed, episode.playedAt, episode.playPosition, episode.addedToQueueAt) = previous
+            return
+        }
+        WatchSync.shared.sync()
+    }
+
     static func applyPodcastRules(to podcast: Podcast, newEpisodes: [Episode],
                                   context: ModelContext, app: AppModel?,
                                   pipeline: Pipeline?) {

@@ -53,19 +53,16 @@ struct ShowDetailView: View {
                         QueueToggleButton(episode: episode)
                     }
                     .listRowBackground(Color.clear)
+                    // The same swipes as a playlist; the row's button queues.
                     .swipeActions(edge: .leading) {
                         Button {
-                            EpisodeAutomation.toggleQueue(episode, context: context, app: app,
-                                                          pipeline: pipeline)
+                            if player.load(episode) { app.showingPlayer = true }
                         } label: {
-                            if episode.addedToQueueAt == nil {
-                                Label("Queue", systemImage: "text.append")
-                            } else {
-                                Label("Remove", systemImage: "minus.circle")
-                            }
+                            Label("Play", systemImage: "play.fill")
                         }
-                        .tint(episode.addedToQueueAt == nil ? Palette.fill : Palette.secondary)
+                        .tint(Palette.fill)
                     }
+                    .swipeActions(edge: .trailing) { MarkPlayedButton(episode: episode) }
                     .contextMenu { EpisodeContextMenu(episode: episode) }
                 }
             } header: {

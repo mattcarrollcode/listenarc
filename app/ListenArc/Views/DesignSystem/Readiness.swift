@@ -89,7 +89,7 @@ enum Readiness: Equatable, Sendable {
     }
 }
 
-/// The one-line state of a set of episodes, such as the Up Next queue.
+/// The one-line state of a set of episodes, such as the Queue.
 struct ReadinessSummary: Equatable, Sendable {
     var ready = 0
     var preparing = 0

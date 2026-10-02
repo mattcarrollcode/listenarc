@@ -55,7 +55,7 @@ struct TranscriptView: View {
                     ) {
                         if episode.processing != .ready {
                             PrepareEpisodeButton(episode: episode) { Text("Prepare") }
-                                .buttonStyle(.brandFilledCompact)
+                                .buttonStyle(.pill)
                         }
                     }
                     .padding(.top, 40)
@@ -231,7 +231,7 @@ struct TranscriptView: View {
                 .accessibilityLabel("Share quote")
             }
             Button("Mark as ad") { markSelection() }
-                .buttonStyle(.brandFilledSmall)
+                .buttonStyle(.pill)
                 .disabled(selection.isEmpty)
                 .opacity(selection.isEmpty ? 0.5 : 1)
         }
@@ -616,7 +616,7 @@ private struct TranscriptJumpButton: View {
             currentLine: currentLine, visibleLines: viewport.lines,
             episodeGUID: episodeID, playingGUID: player.current?.episodeID) {
             Button(action: jump) { Label("Now", systemImage: "location.fill") }
-                .buttonStyle(.brandFilledSmall)
+                .buttonStyle(.pill)
                 .padding(.trailing, 16).padding(.bottom, 12)
         }
     }

@@ -105,27 +105,3 @@ private struct StageRow: View {
         }
     }
 }
-
-/// One-line version for dense lists.
-struct PipelineInlineStatus: View {
-    let progress: PipelineProgress
-
-    var body: some View {
-        HStack(spacing: 6) {
-            if let failure = progress.failure {
-                Image(systemName: "exclamationmark.triangle.fill")
-                    .foregroundStyle(Palette.attention)
-                Text(failure).lineLimit(1)
-            } else if progress.queuePosition != nil {
-                Text(progress.currentLabel)
-            } else {
-                ProgressView().controlSize(.mini)
-                Text(progress.currentLabel)
-                if let total = Estimates.format(progress.totalETA) {
-                    Text("· \(total) left").foregroundStyle(.secondary)
-                }
-            }
-        }
-        .font(.caption2)
-    }
-}

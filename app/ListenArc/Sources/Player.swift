@@ -11,7 +11,7 @@ extension Notification.Name {
 
 /// Where playback continues from when an episode ends.
 enum PlaybackSource: Equatable, Sendable {
-    /// Up Next, read live so edits while listening count.
+    /// The Queue, read live so edits while listening count.
     case queue
     /// A rules playlist, in the order it had when playback started from it.
     case playlist(id: String, name: String)
@@ -514,7 +514,7 @@ final class PlayerService: NSObject {
         isAdvancing = true
         defer { isAdvancing = false }
 
-        // Read the order first: finishing removes this episode from Up Next,
+        // Read the order first: finishing removes this episode from the Queue,
         // and its place there decides what plays next.
         let upcoming = nextQueuedEpisodes(after: finished.episodeID)
         guard positionPersistence.finish(episode: finished, measuredDuration: assetDuration) else {
@@ -574,7 +574,7 @@ final class PlayerService: NSObject {
         }
     }
 
-    /// What follows, by source: the rest of Up Next, the rest of the
+    /// What follows, by source: the rest of the Queue, the rest of the
     /// playlist as it was when playback started, or nothing.
     private func nextQueuedEpisodes(after episodeID: String?) -> [Episode] {
         switch source {

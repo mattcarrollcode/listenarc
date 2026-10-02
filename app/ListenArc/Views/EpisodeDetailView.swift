@@ -124,33 +124,29 @@ struct EpisodeDetailView: View {
     private var chapterList: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Chapters").eyebrow()
-            VStack(spacing: 0) {
-                ForEach(Array(chapters.enumerated()), id: \.offset) { index, chapter in
-                    Button {
-                        if !isCurrent, player.load(episode) { app.showingPlayer = true }
-                        player.seek(to: chapter.start)
-                    } label: {
-                        HStack(alignment: .firstTextBaseline, spacing: 12) {
-                            Text(formatTime(chapter.start))
-                                .font(.meta(.caption))
-                                .foregroundStyle(Palette.secondary)
-                                .frame(minWidth: 44, alignment: .leading)
-                            Text(chapter.title)
-                                .font(.subheadline)
-                                .foregroundStyle(Palette.text)
-                                .multilineTextAlignment(.leading)
-                            Spacer(minLength: 0)
-                        }
-                        .padding(.vertical, 10)
-                        .contentShape(Rectangle())
+            DividedRows(items: chapters) { chapter in
+                Button {
+                    if !isCurrent, player.load(episode) { app.showingPlayer = true }
+                    player.seek(to: chapter.start)
+                } label: {
+                    HStack(alignment: .firstTextBaseline, spacing: 12) {
+                        Text(formatTime(chapter.start))
+                            .font(.meta(.caption))
+                            .foregroundStyle(Palette.secondary)
+                            .frame(minWidth: 44, alignment: .leading)
+                        Text(chapter.title)
+                            .font(.subheadline)
+                            .foregroundStyle(Palette.text)
+                            .multilineTextAlignment(.leading)
+                        Spacer(minLength: 0)
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityHint("Plays from this chapter")
-                    if index < chapters.count - 1 { Divider().overlay(Palette.rule) }
+                    .padding(.vertical, 10)
+                    .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
+                .accessibilityHint("Plays from this chapter")
             }
-            .padding(.horizontal, 14)
-            .background(Palette.surface, in: RoundedRectangle(cornerRadius: Metrics.cardRadius, style: .continuous))
+            .card()
         }
     }
 
@@ -174,18 +170,10 @@ struct EpisodeDetailView: View {
             }
             .buttonStyle(.pillSecondary)
 
-            let manual = PlaylistStore.shared.manualPlaylists
-            if !manual.isEmpty {
-                Menu {
-                    ForEach(manual) { playlist in
-                        Button(playlist.name) { PlaylistStore.shared.add(episode, to: playlist.id) }
-                            .disabled(playlist.episodeIDs.contains(episode.episodeID))
-                    }
-                } label: {
-                    Label("Playlist", systemImage: "music.note.list")
-                }
-                .buttonStyle(.pillSecondary)
+            AddToPlaylistMenu(episode: episode) {
+                Label("Playlist", systemImage: "music.note.list")
             }
+            .buttonStyle(.pillSecondary)
             Spacer(minLength: 0)
         }
     }
@@ -217,7 +205,7 @@ struct EpisodeDetailView: View {
                     PrepareEpisodeButton(episode: episode) {
                         Text(readiness == .needsRetry ? "Retry" : "Prepare")
                     }
-                    .buttonStyle(.brandFilledSmall)
+                    .buttonStyle(.pill)
                 }
             }
             if episode.processing == .ready,
@@ -247,11 +235,7 @@ struct EpisodeDetailView: View {
                 .tint(Palette.secondary)
             }
         }
-        .padding(16)
-        .background(Palette.surface,
-                    in: RoundedRectangle(cornerRadius: Metrics.cardRadius, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: Metrics.cardRadius, style: .continuous)
-            .strokeBorder(Palette.rule.opacity(0.7)))
+        .card(padding: EdgeInsets(top: 16, leading: 16, bottom: 16, trailing: 16))
     }
 
     private func readinessTitle(_ readiness: Readiness) -> String {
@@ -292,11 +276,7 @@ struct EpisodeDetailView: View {
                     .font(.footnote.weight(.semibold))
                     .foregroundStyle(Palette.hatch)
             }
-            .padding(16)
-            .background(Palette.surface,
-                        in: RoundedRectangle(cornerRadius: Metrics.cardRadius, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: Metrics.cardRadius, style: .continuous)
-                .strokeBorder(Palette.rule.opacity(0.7)))
+            .card(padding: EdgeInsets(top: 16, leading: 16, bottom: 16, trailing: 16))
         }
         .buttonStyle(.plain)
     }

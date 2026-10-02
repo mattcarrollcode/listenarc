@@ -376,11 +376,9 @@ private struct PlayerReadiness: View {
                 PrepareEpisodeButton(episode: episode) {
                     Text(readiness == .needsRetry ? "Retry" : "Prepare")
                 }
-                .buttonStyle(.brandFilledSmall)
+                .buttonStyle(.pill)
             }
-            .padding(14)
-            .background(Palette.surface,
-                        in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .card(padding: EdgeInsets(top: 14, leading: 14, bottom: 14, trailing: 14))
         }
     }
 }

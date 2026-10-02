@@ -321,7 +321,7 @@ enum PreparationScheduler {
     }
 
     /// On by default: while audio plays in the background, prepare the
-    /// playing episode first, then Up Next in order, one episode at a time.
+    /// playing episode first, then the Queue in order, one episode at a time.
     /// Every window is recorded with its CPU time so the cost can be judged
     /// on device.
     static func updatePlaybackWindow() {
@@ -351,7 +351,7 @@ enum PreparationScheduler {
         reconcile(context: context, pipeline: pipeline, reason: "playback")
     }
 
-    /// The playing episode while it still needs work, then the first Up Next
+    /// The playing episode while it still needs work, then the first Queue
     /// episode that does.
     static func playbackTarget(in context: ModelContext) -> String? {
         requested(in: context)

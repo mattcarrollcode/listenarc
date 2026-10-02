@@ -10,7 +10,7 @@ struct TimelineAd: Equatable, Sendable {
 
 /// The player's timeline: chapter ticks above the line, hatched ads on it, a
 /// dashed arc over the next ad before it happens, the playhead, and the hop
-/// when a skip lands. Drawn for the player's always-dark ground.
+/// when a skip lands. Colors follow the theme.
 ///
 /// This is the only player subtree that observes the 0.25 s playhead;
 /// `ArcTimelineTrack` takes no time input, so its body is not rebuilt per tick.

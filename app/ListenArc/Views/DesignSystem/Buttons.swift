@@ -1,18 +1,16 @@
 import SwiftUI
 
-/// The one filled button: an ink capsule (near-white in dark mode). The
-/// purple accent stays a minor note, so buttons do not use it.
+/// The full-width filled button, for a screen's one main action: an ink
+/// capsule (near-white in dark mode). The purple accent stays a minor note, so
+/// buttons do not use it.
 struct BrandFilledButtonStyle: ButtonStyle {
-    var fullWidth = true
-    var small = false
-
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(small ? .footnote.weight(.semibold) : .body.weight(.semibold))
+            .font(.body.weight(.semibold))
             .foregroundStyle(Palette.onFill)
-            .padding(.horizontal, small ? 14 : 22)
-            .padding(.vertical, small ? 7 : 14)
-            .frame(maxWidth: fullWidth ? .infinity : nil)
+            .padding(.horizontal, 22)
+            .padding(.vertical, 14)
+            .frame(maxWidth: .infinity)
             .background(Palette.fill, in: Capsule())
             .opacity(configuration.isPressed ? 0.85 : 1)
             .scaleEffect(configuration.isPressed ? 0.98 : 1)
@@ -20,41 +18,45 @@ struct BrandFilledButtonStyle: ButtonStyle {
     }
 }
 
-extension ButtonStyle where Self == BrandFilledButtonStyle {
-    static var brandFilled: BrandFilledButtonStyle { BrandFilledButtonStyle() }
-    static var brandFilledCompact: BrandFilledButtonStyle { BrandFilledButtonStyle(fullWidth: false) }
-    static var brandFilledSmall: BrandFilledButtonStyle {
-        BrandFilledButtonStyle(fullWidth: false, small: true)
+/// A compact capsule for inline actions: filled ("Play") or quiet ("Queue").
+struct PillButtonStyle: ButtonStyle {
+    var filled = true
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.footnote.weight(.semibold))
+            .foregroundStyle(filled ? Palette.onFill : Palette.text)
+            .padding(.horizontal, 14)
+            .frame(minHeight: 34)
+            .background(filled ? Palette.fill : Palette.field, in: Capsule())
+            .opacity(configuration.isPressed ? 0.8 : 1)
     }
 }
 
-/// A round play or pause button, for cards and headers.
-struct PlayCircleButton: View {
-    let episode: Episode
-    var size: CGFloat = 40
+extension ButtonStyle where Self == BrandFilledButtonStyle {
+    static var brandFilled: BrandFilledButtonStyle { BrandFilledButtonStyle() }
+}
 
-    @Environment(PlayerService.self) private var player
-    @Environment(AppModel.self) private var app
+extension ButtonStyle where Self == PillButtonStyle {
+    static var pill: PillButtonStyle { PillButtonStyle() }
+    static var pillSecondary: PillButtonStyle { PillButtonStyle(filled: false) }
+}
 
-    private var isCurrent: Bool { player.current?.episodeID == episode.episodeID }
-    private var isPlaying: Bool { isCurrent && player.playbackRequested }
+/// A round icon button that floats over content on glass.
+struct CircleIconButton: View {
+    let systemImage: String
+    let label: String
+    let action: () -> Void
 
     var body: some View {
-        Button {
-            if isCurrent {
-                player.toggle()
-            } else if player.load(episode) {
-                app.showingPlayer = true
-            }
-        } label: {
-            Image(systemName: isPlaying ? "pause.fill" : "play.fill")
-                .font(.system(size: size * 0.38, weight: .bold))
-                .foregroundStyle(Palette.onFill)
-                .frame(width: size, height: size)
-                .background(Palette.fill, in: Circle())
-                .contentShape(Circle())
+        Button(action: action) {
+            Image(systemName: systemImage)
+                .font(.body.weight(.semibold))
+                .foregroundStyle(Palette.text)
+                .frame(width: 44, height: 44)
+                .glassEffect(.regular.interactive(), in: .circle)
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(isPlaying ? "Pause" : "Play \(episode.title)")
+        .accessibilityLabel(label)
     }
 }

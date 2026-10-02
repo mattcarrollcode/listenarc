@@ -23,7 +23,8 @@ enum HomeSheet: Identifiable {
 }
 
 /// The one screen: the pinned playlist's first episodes, the playlists, and
-/// the shows. Everything else opens as a sheet over it.
+/// the shows, with Search and Settings floating over them. Everything else
+/// opens as a sheet over it.
 struct HomeView: View {
     @Binding var sheet: HomeSheet?
 
@@ -34,16 +35,14 @@ struct HomeView: View {
     @Query(filter: #Predicate<Podcast> { $0.isFollowed }) private var podcasts: [Podcast]
     @AppStorage("homeShowsSort") private var showsSort = ShowsSort.name
 
-    private var store: PlaylistStore { PlaylistStore.shared }
-    /// Each playlist's episodes, in order. Fetched by hand and refreshed from
-    /// saves (debounced), not with @Query: playback checkpoints save every few
-    /// seconds and must not refetch the library.
+    /// Each playlist's episodes, in order, fetched by hand (see `onLibraryChange`).
     @State private var lists: [String: [Episode]] = [:]
+    /// Unplayed, unstarted episodes from the last week, by feed.
     @State private var newCounts: [String: Int] = [:]
-    @State private var reloadTask: Task<Void, Never>?
-    @State private var seenCurrent: (id: PersistentIdentifier, completed: Bool, queued: Bool)?
     @State private var height: CGFloat = 844
     @State private var openEpisode: Episode?
+
+    private var store: PlaylistStore { PlaylistStore.shared }
 
     enum ShowsSort: String { case name, recent }
 
@@ -72,7 +71,7 @@ struct HomeView: View {
         }
         .safeAreaInset(edge: .bottom) {
             if player.current != nil {
-                HomeMiniPlayer()
+                MiniPlayer()
                     .padding(.horizontal, 12)
                     .padding(.bottom, 4)
             }
@@ -81,15 +80,12 @@ struct HomeView: View {
         .task { reload() }
         .onChange(of: store.playlists) { _, _ in reload() }
         .onChange(of: podcasts.count) { _, _ in reload() }
-        .onReceive(NotificationCenter.default.publisher(for: ModelContext.didSave)) { note in
-            if needsReload(note) { scheduleReload() }
-        }
+        .onLibraryChange { reload() }
         .appSheet(item: $openEpisode) { EpisodeSheet(episode: $0) }
     }
 
     // MARK: Sections
 
-    /// Search and Settings float over the content at the top right.
     private var floatingButtons: some View {
         HStack(spacing: 10) {
             CircleIconButton(systemImage: "magnifyingglass", label: "Search") {
@@ -116,13 +112,13 @@ struct HomeView: View {
                     .buttonStyle(.pillSecondary)
             }
         }
-        .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Palette.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .card(padding: EdgeInsets(top: 16, leading: 16, bottom: 16, trailing: 16))
     }
 
     private func pinnedSection(_ playlist: Playlist) -> some View {
         let episodes = lists[playlist.id] ?? []
+        let shown = Array(episodes.prefix(pinnedCount))
         return VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .center, spacing: 6) {
                 Image(systemName: "pin.fill")
@@ -135,31 +131,30 @@ struct HomeView: View {
                         .foregroundStyle(Palette.text)
                 }
                 .buttonStyle(.plain)
-                Text(summary(of: episodes))
-                    .font(.meta(.caption))
-                    .foregroundStyle(Palette.secondary)
+                if !episodes.isEmpty {
+                    Text("\(episodes.count) · \(formatDurationShort(episodes.remainingSeconds))")
+                        .font(.meta(.caption))
+                        .foregroundStyle(Palette.secondary)
+                }
                 Spacer()
                 if !episodes.isEmpty {
-                    Button { play(playlist) } label: {
-                        Label("Play", systemImage: "play.fill")
-                    }
-                    .buttonStyle(.pill)
+                    Button { play(playlist) } label: { Label("Play", systemImage: "play.fill") }
+                        .buttonStyle(.pill)
                 }
             }
             .padding(.horizontal, 4)
 
             VStack(spacing: 0) {
                 if episodes.isEmpty {
-                    Text(playlist.kind == .queue
-                         ? "Add episodes from a playlist or a show."
-                         : "Nothing matches this playlist right now.")
+                    Text(playlist.kind == .rules
+                         ? "Nothing matches this playlist right now."
+                         : "Add episodes from a playlist or a show.")
                         .font(.subheadline)
                         .foregroundStyle(Palette.secondary)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.vertical, 14)
                 } else {
-                    let shown = Array(episodes.prefix(pinnedCount))
-                    ForEach(Array(shown.enumerated()), id: \.element.persistentModelID) { index, episode in
+                    DividedRows(items: shown) { episode in
                         Button { openEpisode = episode } label: {
                             EpisodeRow(episode: episode, artworkSize: 40,
                                        requested: playlist.kind == .queue && app.autoPrepareQueuedEpisodes)
@@ -167,23 +162,20 @@ struct HomeView: View {
                         }
                         .buttonStyle(.plain)
                         .contextMenu { EpisodeContextMenu(episode: episode) }
-                        if index < shown.count - 1 { Divider().overlay(Palette.rule) }
                     }
                     if episodes.count > shown.count {
                         Divider().overlay(Palette.rule)
                         Button { sheet = .playlist(playlist.id) } label: {
                             Text("See all \(episodes.count)")
                                 .font(.subheadline.weight(.semibold))
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .frame(minHeight: 44)
+                                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                         }
                         .buttonStyle(.plain)
                         .foregroundStyle(Palette.tint)
                     }
                 }
             }
-            .padding(.horizontal, 14)
-            .background(Palette.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .card()
         }
     }
 
@@ -200,51 +192,23 @@ struct HomeView: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel("New playlist")
             }
-            VStack(spacing: 0) {
-                ForEach(Array(store.playlists.enumerated()), id: \.element.id) { index, playlist in
-                    Button { sheet = .playlist(playlist.id) } label: {
-                        PlaylistRow(playlist: playlist, episodes: lists[playlist.id] ?? [],
-                                    pinned: store.pinnedID == playlist.id)
-                    }
-                    .buttonStyle(.plain)
-                    .contextMenu { playlistMenu(playlist) }
-                    if index < store.playlists.count - 1 { Divider().overlay(Palette.rule) }
+            DividedRows(items: store.playlists) { playlist in
+                Button { sheet = .playlist(playlist.id) } label: {
+                    PlaylistRow(playlist: playlist, episodes: lists[playlist.id] ?? [],
+                                pinned: store.pinnedID == playlist.id)
+                }
+                .buttonStyle(.plain)
+                .contextMenu {
+                    Button { play(playlist) } label: { Label("Play from top", systemImage: "play.fill") }
+                    PlaylistActions(playlist: playlist) { sheet = .editPlaylist(playlist.id) }
                 }
             }
-            .padding(.horizontal, 14)
-            .background(Palette.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        }
-    }
-
-    @ViewBuilder
-    private func playlistMenu(_ playlist: Playlist) -> some View {
-        Button { play(playlist) } label: { Label("Play from top", systemImage: "play.fill") }
-        if store.pinnedID == playlist.id {
-            Button { store.setPinned(nil) } label: { Label("Unpin", systemImage: "pin.slash") }
-        } else {
-            Button { store.setPinned(playlist.id) } label: {
-                Label(store.pinned.map { "Pin to top — replaces \($0.name)" } ?? "Pin to top",
-                      systemImage: "pin")
-            }
-        }
-        if playlist.kind != .queue {
-            Button { sheet = .editPlaylist(playlist.id) } label: {
-                Label("Edit playlist", systemImage: "slider.horizontal.3")
-            }
-            Button { store.duplicate(playlist.id) } label: {
-                Label("Duplicate", systemImage: "plus.square.on.square")
-            }
-        }
-        if !playlist.isBuiltIn {
-            Button(role: .destructive) { store.delete(playlist.id) } label: {
-                Label("Delete", systemImage: "trash")
-            }
+            .card()
         }
     }
 
     private var showsSection: some View {
-        let shows = sortedShows
-        return VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 10) {
             SectionLabel(title: "Shows") {
                 Menu {
                     Picker("Sort", selection: $showsSort) {
@@ -255,17 +219,13 @@ struct HomeView: View {
                     Text("Sort").font(.footnote.weight(.semibold))
                 }
             }
-            LazyVStack(spacing: 0) {
-                ForEach(Array(shows.enumerated()), id: \.element.persistentModelID) { index, podcast in
-                    Button { sheet = .show(podcast) } label: {
-                        ShowRow(podcast: podcast, newCount: newCounts[podcast.feedURL] ?? 0)
-                    }
-                    .buttonStyle(.plain)
-                    if index < shows.count - 1 { Divider().overlay(Palette.rule) }
+            DividedRows(items: sortedShows) { podcast in
+                Button { sheet = .show(podcast) } label: {
+                    ShowRow(podcast: podcast, newCount: newCounts[podcast.feedURL] ?? 0)
                 }
+                .buttonStyle(.plain)
             }
-            .padding(.horizontal, 14)
-            .background(Palette.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .card()
         }
     }
 
@@ -281,45 +241,11 @@ struct HomeView: View {
     private func play(_ playlist: Playlist) {
         let episodes = lists[playlist.id] ?? PlaylistContents.episodes(playlist, in: context)
         guard let first = episodes.first else { return }
-        let source: PlaybackSource = playlist.kind == .queue
-            ? .queue : .playlist(id: playlist.id, name: playlist.name)
-        if player.load(first, from: source, order: episodes) { app.showingPlayer = true }
+        if player.load(first, from: playlist.playbackSource, order: episodes) { app.showingPlayer = true }
     }
 
-    private func summary(of episodes: [Episode]) -> String {
-        let seconds = episodes.reduce(0.0) { $0 + max(0, $1.duration - $1.playPosition) }
-        guard !episodes.isEmpty else { return "" }
-        return "\(episodes.count) · \(formatDurationShort(seconds))"
-    }
-
-    /// Saves come every few seconds while playing. Only a change to which
-    /// episodes exist, which are queued, or which are finished matters here.
-    private func needsReload(_ note: Notification) -> Bool {
-        func ids(_ key: ModelContext.NotificationKey) -> [PersistentIdentifier] {
-            note.userInfo?[key.rawValue] as? [PersistentIdentifier] ?? []
-        }
-        let inserted = ids(.insertedIdentifiers), deleted = ids(.deletedIdentifiers)
-        let updated = ids(.updatedIdentifiers)
-        if !inserted.isEmpty || !deleted.isEmpty { return true }
-        guard let current = player.current else { return !updated.isEmpty }
-        let others = updated.filter { $0 != current.persistentModelID }
-        if !others.isEmpty { return true }
-        let state = (id: current.persistentModelID, completed: current.isCompleted,
-                     queued: current.addedToQueueAt != nil)
-        defer { seenCurrent = state }
-        guard let seen = seenCurrent, seen.id == state.id else { return true }
-        return seen.completed != state.completed || seen.queued != state.queued
-    }
-
-    private func scheduleReload() {
-        reloadTask?.cancel()
-        reloadTask = Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(400))
-            guard !Task.isCancelled else { return }
-            reload()
-        }
-    }
-
+    /// One fetch of recent episodes serves every rules playlist and the
+    /// shows' new counts; the Queue and hand-built playlists fetch their own.
     private func reload() {
         let now = Date.now
         var descriptor = FetchDescriptor<Episode>(
@@ -340,6 +266,37 @@ struct HomeView: View {
     }
 }
 
+/// Pin, edit, duplicate and delete: shared by Home's long-press menu and a
+/// playlist's own menu.
+struct PlaylistActions: View {
+    let playlist: Playlist
+    let edit: () -> Void
+
+    private var store: PlaylistStore { PlaylistStore.shared }
+
+    var body: some View {
+        if store.pinnedID == playlist.id {
+            Button { store.setPinned(nil) } label: { Label("Unpin from Home", systemImage: "pin.slash") }
+        } else {
+            Button { store.setPinned(playlist.id) } label: {
+                Label(store.pinned.map { "Pin to Home — replaces \($0.name)" } ?? "Pin to Home",
+                      systemImage: "pin")
+            }
+        }
+        if playlist.kind != .queue {
+            Button(action: edit) { Label("Edit playlist", systemImage: "slider.horizontal.3") }
+            Button { store.duplicate(playlist.id) } label: {
+                Label("Duplicate", systemImage: "plus.square.on.square")
+            }
+        }
+        if !playlist.isBuiltIn {
+            Button(role: .destructive) { store.delete(playlist.id) } label: {
+                Label("Delete", systemImage: "trash")
+            }
+        }
+    }
+}
+
 /// One playlist on Home: its glyph, name, and what it holds.
 private struct PlaylistRow: View {
     let playlist: Playlist
@@ -348,9 +305,7 @@ private struct PlaylistRow: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            Image(systemName: playlist.kind == .queue ? "text.line.first.and.arrowtriangle.forward"
-                  : playlist.kind == .manual ? "music.note.list"
-                  : playlist.id == Playlist.allEpisodesID ? "list.bullet" : "line.3.horizontal.decrease")
+            Image(systemName: playlist.symbolName)
                 .font(.body)
                 .foregroundStyle(Palette.text)
                 .frame(width: 36, height: 36)
@@ -384,30 +339,13 @@ private struct PlaylistRow: View {
     }
 
     private var detail: String {
-        let count = "\(episodes.count)"
         switch playlist.kind {
-        case .queue:
-            let seconds = episodes.reduce(0.0) { $0 + max(0, $1.duration - $1.playPosition) }
-            return episodes.isEmpty ? "Empty · by hand" : "\(count) · \(formatDurationShort(seconds)) · by hand"
         case .rules:
-            return "\(count) · \(PlaylistSummary.text(playlist.rules))"
-        case .manual:
-            return episodes.isEmpty ? "Empty · by hand" : "\(count) · by hand"
+            return "\(episodes.count) · \(playlist.rules.summary)"
+        case .queue, .manual:
+            guard !episodes.isEmpty else { return "Empty · by hand" }
+            return "\(episodes.count) · \(formatDurationShort(episodes.remainingSeconds)) · by hand"
         }
-    }
-}
-
-enum PlaylistSummary {
-    /// "4 shows · last 2 days · newest first"
-    static func text(_ rules: Playlist.Rules) -> String {
-        var parts: [String] = []
-        parts.append(rules.shows.isEmpty ? "all shows" : "\(rules.shows.count) show\(rules.shows.count == 1 ? "" : "s")")
-        if rules.include != .unplayed { parts.append(rules.include.label.lowercased()) }
-        if let days = rules.releasedWithinDays { parts.append("last \(days) day\(days == 1 ? "" : "s")") }
-        if let minimum = rules.minimumMinutes { parts.append("over \(minimum) min") }
-        if let maximum = rules.maximumMinutes { parts.append("under \(maximum) min") }
-        parts.append(rules.order.label.lowercased())
-        return parts.joined(separator: " · ")
     }
 }
 
@@ -436,86 +374,5 @@ private struct ShowRow: View {
         }
         .frame(minHeight: 52)
         .contentShape(Rectangle())
-    }
-}
-
-/// A round icon button that floats over content on glass.
-struct CircleIconButton: View {
-    let systemImage: String
-    let label: String
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            Image(systemName: systemImage)
-                .font(.body.weight(.semibold))
-                .foregroundStyle(Palette.text)
-                .frame(width: 44, height: 44)
-                .glassEffect(.regular.interactive(), in: .circle)
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(label)
-    }
-}
-
-/// Home's floating mini player. Tap to open Now Playing; long-press to stop.
-struct HomeMiniPlayer: View {
-    @Environment(PlayerService.self) private var player
-    @Environment(AppModel.self) private var app
-
-    var body: some View {
-        if let episode = player.current {
-            HStack(spacing: 10) {
-                Artwork(url: episode.podcast?.artworkURL, size: 40, corner: 9)
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(episode.title)
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(Palette.text)
-                        .lineLimit(1)
-                    MiniProgressBar()
-                }
-                Button { player.toggle() } label: {
-                    Image(systemName: player.playbackRequested ? "pause.fill" : "play.fill")
-                        .font(.body.weight(.bold))
-                        .foregroundStyle(Palette.onFill)
-                        .frame(width: 40, height: 40)
-                        .background(Palette.fill, in: Circle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(player.playbackRequested ? "Pause" : "Play")
-            }
-            .padding(.horizontal, 12)
-            .frame(height: 62)
-            .background(Palette.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-            .shadow(color: .black.opacity(0.14), radius: 14, y: 6)
-            .contentShape(Rectangle())
-            .onTapGesture { app.showingPlayer = true }
-            .contextMenu {
-                Button { app.showingPlayer = true } label: { Label("Open player", systemImage: "chevron.up") }
-                Button(role: .destructive) { player.stop() } label: {
-                    Label("Stop playback", systemImage: "stop.fill")
-                }
-            }
-            .accessibilityElement(children: .contain)
-            .accessibilityAction(named: "Open player") { app.showingPlayer = true }
-        }
-    }
-}
-
-/// The only mini-player part that observes the playhead.
-private struct MiniProgressBar: View {
-    @Environment(PlayerService.self) private var player
-
-    var body: some View {
-        let total = max(player.duration, player.current?.duration ?? 0, 1)
-        GeometryReader { geometry in
-            ZStack(alignment: .leading) {
-                Capsule().fill(Palette.rule)
-                Capsule().fill(Palette.tint)
-                    .frame(width: geometry.size.width * min(1, max(0, player.time / total)))
-            }
-        }
-        .frame(height: 3)
-        .accessibilityHidden(true)
     }
 }

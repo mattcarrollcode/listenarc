@@ -28,7 +28,7 @@ struct WatchEpisode: Codable, Equatable, Identifiable, Sendable {
     var chapters: [Chapter]
     var position: Double
     var played: Bool
-    /// Managed by Up Next, and removed when it leaves the queue.
+    /// Managed by the Queue, and removed when it leaves the queue.
     var managed: Bool
     var fileName: String
     /// Small artwork thumbnail travels with the audio and remains available offline.
@@ -118,7 +118,7 @@ struct WatchAdCorrection: Codable, Equatable, Sendable {
 enum WatchMessage {
     /// Watch to iPhone, application context: every episode ID on the watch.
     static let libraryKey = "library"
-    /// Watch to iPhone, application context: the IDs Up Next sync manages.
+    /// Watch to iPhone, application context: the IDs Queue sync manages.
     static let managedKey = "managed"
     /// Watch to iPhone, application context: when it was published. An
     /// identical context isn't delivered, so without it the iPhone wouldn't
@@ -136,11 +136,11 @@ enum WatchMessage {
     /// Watch to iPhone, user info: `[episodeID: ["position": Double, "played": Bool]]`.
     static let playbackKey = "playback"
     /// Watch to iPhone, user info: episode IDs deleted on the watch by hand,
-    /// which Up Next sync then leaves off it.
+    /// which Queue sync then leaves off it.
     static let deletedKey = "deleted"
 }
 
-/// Watch copies are an explicitly selected subset of Up Next.
+/// Watch copies are chosen from the Queue, or kept by a playlist.
 struct WatchSyncPlan: Equatable, Sendable {
     var send: [String]
     var remove: [String]

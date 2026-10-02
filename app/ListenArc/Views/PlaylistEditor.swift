@@ -165,7 +165,7 @@ struct PlaylistEditor: View {
             if preview.isEmpty {
                 Text("No episodes match yet.").foregroundStyle(Palette.secondary)
             }
-            ForEach(preview) { EpisodeRow(episode: $0, artworkSize: 36) }
+            ForEach(preview, id: \.persistentModelID) { EpisodeRow(episode: $0, artworkSize: 36) }
         } header: {
             Text("Preview · \(previewCount) episode\(previewCount == 1 ? "" : "s")")
         }

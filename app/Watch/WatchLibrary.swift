@@ -214,7 +214,7 @@ final class WatchLibrary {
     }
 
     /// Tells the iPhone what is here, so it shows "On Apple Watch" and keeps
-    /// Up Next in step.
+    /// the Queue in step.
     func publish() {
         WatchSession.shared.publish(ids: episodes.map(\.id),
                                     managed: episodes.filter(\.managed).map(\.id))

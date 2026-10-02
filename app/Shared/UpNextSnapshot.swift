@@ -1,6 +1,6 @@
 import Foundation
 
-/// What the Up Next widgets show. The app writes it to the shared app group
+/// What the Queue widgets show. The app writes it to the shared app group
 /// container; the widget extension only reads it.
 struct UpNextSnapshot: Codable, Equatable, Sendable {
     struct Item: Codable, Equatable, Sendable {

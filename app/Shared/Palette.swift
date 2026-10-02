@@ -25,11 +25,8 @@ enum Palette {
     static let rule = Color("Rule")
     /// Ad blocks, dividers, and rings still waiting.
     static let hatch = Color("Hatch")
+    /// The accent as a fill or stroke: the hop over a skipped ad.
     static let highlighter = Color("Highlighter")
-    /// A highlighter behind text: translucent on paper, solid on ink.
-    static let highlighterWash = Color("HighlighterWash")
-    /// Text set on the highlighter wash.
-    static let onHighlight = Color("OnHighlight")
     static let ink = Color("Ink")
     static let ringDone = Color("RingDone")
     static let ringActive = Color("RingActive")
@@ -42,8 +39,4 @@ enum Palette {
     static let tint = Color("AccentColor")
     /// Text and glyphs on a filled tint.
     static let onTint = Color("OnAccent")
-}
-
-extension ShapeStyle where Self == Color {
-    static var brandSecondary: Color { Palette.secondary }
 }

@@ -30,7 +30,7 @@ struct WatchSendRow: View {
                     switch state {
                     case .notSent, .failed:
                         Button(state == .failed ? "Retry" : "Send") { sync.request(episode) }
-                            .buttonStyle(.brandFilledSmall)
+                            .buttonStyle(.pill)
                             .accessibilityLabel("Send to Apple Watch")
                     case .onWatch:
                         Button("Remove") { sync.remove(episode) }

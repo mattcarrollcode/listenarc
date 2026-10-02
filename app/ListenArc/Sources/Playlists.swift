@@ -47,6 +47,19 @@ struct Playlist: Codable, Identifiable, Equatable, Sendable {
         /// Shows whose episodes always sort first, in the playlist's order.
         var priorityShows: [String] = []
         var order: Order = .newestFirst
+
+        /// "4 shows · last 2 days · newest first".
+        var summary: String {
+            var parts = [shows.isEmpty ? "all shows" : "\(shows.count) show\(shows.count == 1 ? "" : "s")"]
+            if include != .unplayed { parts.append(include.label.lowercased()) }
+            if let releasedWithinDays {
+                parts.append("last \(releasedWithinDays) day\(releasedWithinDays == 1 ? "" : "s")")
+            }
+            if let minimumMinutes { parts.append("over \(minimumMinutes) min") }
+            if let maximumMinutes { parts.append("under \(maximumMinutes) min") }
+            parts.append(order.label.lowercased())
+            return parts.joined(separator: " · ")
+        }
     }
 
     static let queueID = "queue"
@@ -98,6 +111,19 @@ struct Playlist: Codable, Identifiable, Equatable, Sendable {
     }
 
     var isBuiltIn: Bool { id == Self.queueID || id == Self.allEpisodesID }
+
+    /// Where playback continues after an episode started from this playlist.
+    var playbackSource: PlaybackSource {
+        kind == .queue ? .queue : .playlist(id: id, name: name)
+    }
+
+    var symbolName: String {
+        switch kind {
+        case .queue: "text.line.first.and.arrowtriangle.forward"
+        case .manual: "music.note.list"
+        case .rules: id == Self.allEpisodesID ? "list.bullet" : "line.3.horizontal.decrease"
+        }
+    }
 
     static let queue = Playlist(id: queueID, name: "Queue", kind: .queue)
     static let allEpisodes = Playlist(
@@ -363,5 +389,12 @@ extension Playlist.Rules: Codable {
         downloadedOnly = try container.decodeIfPresent(Bool.self, forKey: .downloadedOnly) ?? false
         priorityShows = try container.decodeIfPresent([String].self, forKey: .priorityShows) ?? []
         order = try container.decodeIfPresent(Playlist.Order.self, forKey: .order) ?? .newestFirst
+    }
+}
+
+extension Collection where Element == Episode {
+    /// Listening time left across these episodes.
+    var remainingSeconds: Double {
+        reduce(0) { $0 + ($1.isCompleted ? 0 : Swift.max(0, $1.duration - $1.playPosition)) }
     }
 }
