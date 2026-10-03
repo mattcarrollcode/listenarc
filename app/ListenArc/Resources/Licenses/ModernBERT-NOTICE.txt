@@ -1,0 +1,13 @@
+ListenArc's ad model is derived from ModernBERT-base
+(https://huggingface.co/answerdotai/ModernBERT-base, revision
+8949b909ec900327062f0ebf497f51aef5e6f0c8) by Answer.AI, LightOn and
+contributors (Warner et al., "Smarter, Better, Faster, Longer: A Modern
+Bidirectional Encoder for Fast, Memory Efficient, and Long Context
+Finetuning and Inference", 2024), licensed under the Apache License,
+Version 2.0. The upstream release includes no NOTICE file.
+
+Changes made by ListenArc: the model was fine-tuned to classify the words
+of podcast transcripts as advertising or not, given a timing head, and
+converted to Core ML with 16-bit weights. The tokenizer is unchanged.
+
+The full license text follows in ModernBERT-LICENSE.txt.

@@ -366,33 +366,56 @@ struct AppIconPicker: View {
     }
 }
 
-/// Licenses for what ships inside the app.
+/// Licenses for what ships inside the app: the Literata font and the
+/// ModernBERT weights the ad model is fine-tuned from.
 struct AcknowledgementsView: View {
-    private var literataLicense: String {
-        Bundle.main.url(forResource: "Literata-OFL", withExtension: "txt")
+    private static func bundled(_ name: String, fallback: String) -> String {
+        Bundle.main.url(forResource: name, withExtension: "txt")
             .flatMap { try? String(contentsOf: $0, encoding: .utf8) }
-            ?? "SIL Open Font License, Version 1.1"
+            ?? fallback
     }
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
-                Text("Literata")
-                    .font(.brandTitle(22))
-                    .foregroundStyle(Palette.text)
-                Text("ListenArc's titles and transcripts are set in Literata, by the Literata Project Authors, used under the SIL Open Font License.")
-                    .font(.subheadline)
-                    .foregroundStyle(Palette.secondary)
-                Text(literataLicense)
-                    .font(.meta(.caption2))
-                    .foregroundStyle(Palette.secondary)
-                    .textSelection(.enabled)
+            VStack(alignment: .leading, spacing: 28) {
+                Acknowledgement(
+                    title: "Literata",
+                    summary: "ListenArc's titles and transcripts are set in Literata, by the Literata Project Authors, used under the SIL Open Font License.",
+                    texts: [Self.bundled("Literata-OFL", fallback: "SIL Open Font License, Version 1.1")])
+                Acknowledgement(
+                    title: "ModernBERT",
+                    summary: "The ad model is fine-tuned from ModernBERT-base, by Answer.AI, LightOn and contributors, used under the Apache License 2.0.",
+                    texts: [Self.bundled("ModernBERT-NOTICE", fallback: ""),
+                            Self.bundled("ModernBERT-LICENSE", fallback: "Apache License, Version 2.0")])
             }
             .padding(20)
         }
         .background(Palette.ground)
         .navigationTitle("Acknowledgements")
         .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+private struct Acknowledgement: View {
+    let title: String
+    let summary: String
+    let texts: [String]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(title)
+                .font(.brandTitle(22))
+                .foregroundStyle(Palette.text)
+            Text(summary)
+                .font(.subheadline)
+                .foregroundStyle(Palette.secondary)
+            ForEach(texts.filter { !$0.isEmpty }, id: \.self) { text in
+                Text(text)
+                    .font(.meta(.caption2))
+                    .foregroundStyle(Palette.secondary)
+                    .textSelection(.enabled)
+            }
+        }
     }
 }
 
