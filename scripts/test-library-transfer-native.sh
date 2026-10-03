@@ -23,7 +23,6 @@ for source in ['Models.swift','AppPreferences.swift','Automation.swift','Feeds/A
     shutil.copy(root/'app/ListenArc/Sources'/source, harness/'Sources/ListenArcTransferHarness'/Path(source).name)
 shutil.copy(root/'app/Tests/LibraryTransferTests.swift', harness/'Tests/ListenArcTransferHarnessTests')
 shutil.copy(root/'app/Shared/SkipPolicy.swift', harness/'Sources/ListenArcTransferHarness')
-shutil.copy(root/'app/ListenArc/Views/AppTab.swift', harness/'Sources/ListenArcTransferHarness')
 for name in ['LibraryDeletionTests.swift', 'LibraryMutationTests.swift', 'LibrarySyncTests.swift', 'NearbyLibrarySyncTests.swift']:
     shutil.copy(root/'app/Tests'/name, harness/'Tests/ListenArcTransferHarnessTests')
 shutil.copy(root/'app/Tests/Fixtures/PreTransferLibrarySchema.swift', harness/'Tests/ListenArcTransferHarnessTests')
@@ -44,8 +43,10 @@ enum DownloadStore { static func isValidCachedFile(_ url: URL) -> Bool { FileMan
     func reportPersistenceFailure(_ message: String) {}
     func withdrawQueuedPreparation(_ id: String) {}
     func isRunning(_ id: String) -> Bool { false }
+    func requestChapters(_ episode: Episode, retry: Bool) {}
     let chapterWork = ChapterWork()
 }
+@MainActor enum BackgroundWork { static func prepareNow(_ episode: Episode, pipeline: Pipeline) {} }
 @MainActor final class ChapterWork { func cancel(_ ids: Set<String>) {} }
 @MainActor enum PreparationScheduler {
     static func reconcile(context: ModelContext, pipeline: Pipeline, reason: String) {}

@@ -13,18 +13,33 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from text_ads import bundle, source
 
 
+def _fixture_repository(root: Path) -> str:
+    """A two-file checkout, so the test archives kilobytes, not the real tree."""
+    for name, text in {"ad-detection-model/text_ads/train.py": "print('train')\n",
+                       "ad-detection-model/corpus.py": "print('corpus')\n",
+                       "app/outside.txt": "not in the subtree\n"}.items():
+        (root / name).parent.mkdir(parents=True, exist_ok=True)
+        (root / name).write_text(text)
+    git = ["git", "-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false"]
+    subprocess.run(git + ["init", "-q"], cwd=root, check=True)
+    subprocess.run(git + ["add", "."], cwd=root, check=True)
+    subprocess.run(git + ["commit", "-q", "-m", "fixture"], cwd=root, check=True)
+    return subprocess.run(["git", "rev-parse", "HEAD"], cwd=root, text=True,
+                          capture_output=True, check=True).stdout.strip()
+
+
 class BundleTests(unittest.TestCase):
     def test_create_extract_verify_and_detect_tampering(self):
-        if not (bundle.REPOSITORY / ".git").exists():
-            self.skipTest("needs a git checkout (Pods receive a git archive)")
-        head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=bundle.REPOSITORY, text=True,
-                              capture_output=True, check=True).stdout.strip()
         with tempfile.TemporaryDirectory() as directory:
+            repository = Path(directory) / "repository"
+            repository.mkdir()
+            head = _fixture_repository(repository)
             out = Path(directory) / "bundle"
-            receipt = bundle.create("HEAD", out)
+            with patch.object(bundle, "REPOSITORY", repository):
+                receipt = bundle.create("HEAD", out)
             self.assertEqual(receipt["commit"], head)
-            self.assertIn("ad-detection-model/text_ads/train.py", receipt["files"])
-            self.assertFalse(any(name.startswith(".git") for name in receipt["files"]))
+            self.assertEqual(set(receipt["files"]), {"ad-detection-model/text_ads/train.py",
+                                                     "ad-detection-model/corpus.py"})
             root = Path(directory) / "listenarc"
             with tarfile.open(out / "source.tar.gz") as archive:
                 archive.extractall(root, filter="data")
@@ -32,7 +47,7 @@ class BundleTests(unittest.TestCase):
             (root / "ad-detection-model/corpus.py").write_text("changed")
             with self.assertRaisesRegex(ValueError, "missing or changed"):
                 bundle.verify(out / "SOURCE-RECEIPT.json", root)
-            with self.assertRaises(FileExistsError):
+            with self.assertRaises(FileExistsError), patch.object(bundle, "REPOSITORY", repository):
                 bundle.create("HEAD", out)
 
     def test_source_commit_prefers_bundle_receipt(self):
