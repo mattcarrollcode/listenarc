@@ -91,7 +91,7 @@ targets:
     info:
       path: ListenArc/Info.plist
       properties:
-        # Only OS-provided networking and hashing; no non-exempt encryption.
+        # Apple's encryption only (TLS, CryptoKit, CloudKit), which is exempt.
         ITSAppUsesNonExemptEncryption: false
         CFBundleDisplayName: ListenArc
         CFBundleShortVersionString: $(MARKETING_VERSION)
@@ -239,7 +239,7 @@ targets:
     info:
       path: Widgets/Info.plist
       properties:
-        # Only OS-provided networking and hashing; no non-exempt encryption.
+        # Apple's encryption only (TLS, CryptoKit, CloudKit), which is exempt.
         ITSAppUsesNonExemptEncryption: false
         CFBundleDisplayName: ListenArc
         CFBundleShortVersionString: $(MARKETING_VERSION)
@@ -282,7 +282,7 @@ targets:
     info:
       path: Watch/Info.plist
       properties:
-        # Only OS-provided networking and hashing; no non-exempt encryption.
+        # Apple's encryption only (TLS, CryptoKit, CloudKit), which is exempt.
         ITSAppUsesNonExemptEncryption: false
         CFBundleDisplayName: ListenArc
         CFBundleShortVersionString: $(MARKETING_VERSION)
@@ -325,6 +325,7 @@ targets:
         CFBundleDisplayName: ListenArc
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        # Apple's encryption only (TLS, CryptoKit, CloudKit), which is exempt.
         ITSAppUsesNonExemptEncryption: false
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
