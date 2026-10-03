@@ -50,7 +50,7 @@ scripts/release.sh               # archive, export, upload, assign to the beta g
 scripts/release.sh --no-upload   # archive and export an .ipa only
 ```
 
-Run it on `main` with the app sources committed. It reads `ASC_KEY_PATH` (the
+The full runbook (App Store Connect, screenshots, the website) is [docs/release.md](docs/release.md). Run it on `main` with the app sources committed. It reads `ASC_KEY_PATH` (the
 `.p8` key, kept in the git-ignored `.secrets/`) and `ASC_BETA_GROUP_ID` from the
 repo-root `.env`. The build number is derived from the source
 (`scripts/build-number.sh`), so the same source always gets the same number.

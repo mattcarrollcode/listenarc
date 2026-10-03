@@ -1,6 +1,6 @@
 # Public beta: a full launch rehearsal
 
-Status: active, September 30, 2026.
+Status: active, September 30, 2026. Progress on §1–§6 as of October 3 is under [Progress](#progress); what is left there needs a person, a second iPhone, or an outward step.
 
 The public TestFlight beta is run as the real launch: everything the App
 Store release needs is done before the public link opens, so the beta tests
@@ -161,6 +161,43 @@ Fill in everything the release needs now, so it is reviewed with the beta.
 Submit the last beta build with the prepared listing, release in phases
 over 7 days, switch the site to the App Store badge and Smart App Banner,
 publish the launch post, and know how to request an expedited review.
+
+## Progress
+
+October 3, 2026. Done in the repository:
+
+- **§1 code**: #1 claims fixed on the site (the welcome screen already
+  matched); #2 ModernBERT license and notice in Acknowledgements; #3 privacy
+  manifests in all four targets, checked against each binary's symbols; #5
+  the last exported IPA has `aps-environment` `production`, Production
+  CloudKit and CarPlay audio; #6 fictional-library screenshots for iPhone and
+  Watch (`brand/app-store/capture.sh`); #7 measured, about 282 MB compressed,
+  so the cellular prompt stays (docs/release.md; Background Assets not done);
+  #8 the fast tier runs again; #9 export-compliance comments; #10 About links
+  and the review prompt.
+- **§2 docs**: all items, except pruning local archives and runs.
+- **§4**: `verify.sh all` and `premerge.py --corpus` on the candidate.
+- **§5**: the listing, TestFlight text, review notes and age-rating answers in
+  `brand/app-store/metadata/`, applied by `scripts/asc_metadata.py`; App
+  Privacy reasoning in docs/release.md.
+- **§6**: privacy, support, press and 404 pages, Join the beta through
+  `/beta`, the feature sections, Open Graph image, favicon, sitemap and
+  self-hosted fonts.
+
+Still open in §0–§6:
+
+- **Decisions**: seller (individual or LLC); the copyright line in
+  `metadata/copyright.txt` follows it.
+- **Outward steps**: push `main` (deploys the site); `asc_metadata.py --apply
+  --screenshots`, then App Privacy, Accessibility Nutrition Labels, price and
+  US-only availability by hand; create the email forwarders.
+- **§1 #4 / §3.1**: save a cktool token, promote the CloudKit schema in
+  Console, confirm a TestFlight build syncs.
+- **§3** two-phone, scale and Watch qualification, and **§4** device work
+  (upgrade, on-device model measurement, overnight charging, limited phones,
+  accessibility, the device matrix in docs/device-acceptance.md).
+- **§2**: prune `ad-detection-model/runs` (21 GB) and `app/.build-release`
+  (12 GB) once nothing in them is needed.
 
 ## Order of work
 

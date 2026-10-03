@@ -1,6 +1,6 @@
 # Diagnostic logging
 
-Diagnostic capture is **off by default**. Enable it in Settings → Diagnostic logging (beside Developer). It records locally; there is no upload client, analytics service, automatic sharing, or remote enablement. App-owned console diagnostics use the same gate. iOS/framework logs are outside this feature's control.
+Diagnostic capture is **off by default**. Enable it in Settings → Advanced → Diagnostic logging. It records locally; there is no upload client, analytics service, automatic sharing, or remote enablement. App-owned console diagnostics use the same gate. iOS/framework logs are outside this feature's control.
 
 ## Capture a problem
 
