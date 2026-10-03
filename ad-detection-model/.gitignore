@@ -6,3 +6,6 @@ __pycache__/
 *.pyc
 .pytest_cache/
 .uv-cache/
+# Training checkpoints stay local; the committed ones are at the
+# archive/model-checkpoints tag. The app ships the Core ML package instead.
+results/**/*.safetensors

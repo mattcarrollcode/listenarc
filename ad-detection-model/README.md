@@ -22,7 +22,7 @@ in the [training spec](../docs/ad-model/training-spec.md).
 | `data/text-corpus-v1/` | 1,000 transcript/annotation pairs from 399 shows. |
 | `data/human32/` | 32 manually reviewed benchmark episodes. Graded once, **never** used for fitting. |
 | `corpus-backups/` | Tracked, restorable archives of both `data/` packages (which are git-ignored). |
-| `results/` | Returned campaign receipts, metrics and the final grade (weights in Git LFS). |
+| `results/` | Returned campaign receipts, metrics and the final grade. Checkpoints stay local (committed ones: tag `archive/model-checkpoints`). |
 | `runs/` | Ignored working output: campaigns, window caches, smoke runs. |
 | `scripts/` | Runpod helpers: `runpod-availability.py`, `setup-runpod.sh`, `train-runpod.sh`. |
 

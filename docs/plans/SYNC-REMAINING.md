@@ -5,7 +5,7 @@ Status: active, September 26, 2026.
 Archive transfer, CloudKit library sync and the nearby (Bonjour/TLS) transport
 are implemented; see the [live sync record](archive/LIVE-SYNC-IMPLEMENTATION.md)
 and the original [transfer and sync plan](archive/DATA-TRANSFER-AND-SYNC.md).
-Acceptance steps live in [docs/TRANSFER-ACCEPTANCE.md](../TRANSFER-ACCEPTANCE.md).
+Acceptance steps live in [docs/device-acceptance.md](../device-acceptance.md).
 
 ## Still to do
 

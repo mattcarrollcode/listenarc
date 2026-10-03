@@ -192,7 +192,7 @@ app could not access Keychain (`-34018`), and a separately ad-hoc signed copy
 failed to launch. The simulator test suite passed, but the settings UI still
 needs a smoke check in a normally signed installation.
 
-Remaining qualification follows [docs/TRANSFER-ACCEPTANCE.md](../../TRANSFER-ACCEPTANCE.md):
+Remaining qualification follows [docs/TRANSFER-ACCEPTANCE.md](../../device-acceptance.md):
 
 1. Provision/validate/promote the CloudKit schema with developer authorization.
 2. Run two signed phones through CloudKit and nearby discovery, offline edits,

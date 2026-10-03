@@ -8,7 +8,7 @@ a few minutes of playback starting.
 Problem: an episode you start preparing and then pocket often makes no
 progress. Outside the foreground the app runs only in short windows, and
 transcription and chapters are not allowed to start in most of them (see
-[docs/app.md](../app.md#background-preparation)). This plan adds runtime
+[docs/app.md](../../app.md#background-preparation)). This plan adds runtime
 without a Live Activity: no continued-processing task, no notification.
 
 ## 1. Prepare while playing, on by default

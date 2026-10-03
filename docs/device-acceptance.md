@@ -1,11 +1,36 @@
-# Transfer and Watch device acceptance
+# Device acceptance
 
-This is the device qualification procedure for the September 20 persistence and
-recovery changes. It is not a completed test report. Native tests cover storage
-transactions and transport contracts; SDK builds do not exercise delivery,
-file providers, background expiration or audio playback on hardware.
+What simulators cannot show, checked on real devices before a public build:
+the device matrix below, then the backup, sync and Watch transfer cases. This
+is a procedure, not a test report; record results with the build hash
+(Settings → About → Commit) and evidence. Native tests cover storage
+transactions and transport contracts; they do not exercise delivery, file
+providers, background expiration or audio playback on hardware.
 
-## Record the environment
+## Device matrix
+
+Run on the oldest and the newest supported iPhone, with a paired Apple Watch,
+on the candidate build. Each row passes when playback, skipping and progress
+behave as on a desk with Wi-Fi.
+
+| Area | Check |
+|---|---|
+| Upgrade | Install over the current TestFlight build: library, model, Watch copies and settings survive. A clean install reaches Home after the welcome screens. |
+| Ad model | Setup and the Neural Engine compile complete; record seconds per window, peak memory, energy and heat for one 60-minute episode. |
+| Overnight charging | Leave the phone on the charger overnight with a prepared Queue. Read Settings → Advanced → Background history and a diagnostics export: do processing tasks launch? If none do, check `BackgroundWork.submitProcessingRequests`, its network requirement, and whether iOS deprioritizes the app. |
+| Limited phones | Without Apple Intelligence, without speech assets, and with a non-English episode: each says why clearly, and nothing stays "Preparing". |
+| Accessibility | VoiceOver through Home, an episode, Now Playing and Settings; the largest Dynamic Type size; Reduce Motion; Increase Contrast. |
+| Apple Watch | Send, play offline, skip an ad, delete on the Watch, reconnect. |
+| CarPlay | In a car: browse, play, skip forward and back, a skipped ad, a phone call during playback. |
+| Audio routes | AirPlay, Bluetooth headphones, wired; route changes pause as expected. |
+| Interruptions | Incoming call, Siri, alarm; lock-screen and Control Center controls. |
+| Offline | Airplane mode: downloaded episodes play and skip; feeds fail visibly and recover. |
+| Low storage | Under 1 GB free: downloads stop with a clear message; nothing already downloaded is lost. |
+| Large library | 500 episodes: Home, search and Settings stay responsive; launch time recorded. |
+
+## Transfer, sync and Watch cases
+
+### Record the environment
 
 Use two iPhones and a paired Watch, running matching builds. Record the source
 hash from Settings, device models, OS versions, free storage, library size, and
@@ -17,7 +42,7 @@ Include partial transcripts, prepared episodes, corrected ads, generated and
 publisher chapters, played episodes, deliberate rewinds, queue reordering,
 per-show settings and statistics. Record expected values before starting.
 
-## Acceptance cases
+### Acceptance cases
 
 | Case | Action | Required result after relaunch |
 |---|---|---|
@@ -53,7 +78,7 @@ For every case record pass/fail, steps, timestamp, build hash, evidence path, an
 any manual recovery. A failed case blocks qualification; do not replace its
 evidence with a successful retry.
 
-## Capacity measurements
+### Capacity measurements
 
 For each export/import record elapsed time, peak app memory, starting/minimum
 free disk, archive bytes, temporary bytes, retained backup bytes and final free

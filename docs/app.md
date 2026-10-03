@@ -26,7 +26,7 @@ ListenArc prepares only what was asked for: the episode playing, **Prepare now**
 - **Download deliveries:** attach the file, start the next download, and begin transcribing.
 - **While playing in the background** (**Prepare while playing**, on by default): the playing episode first, then Up Next in order.
 
-Nothing shows system UI — there are no continued-processing tasks or notifications — so an episode left mid-way finishes in these windows or at the next open. Settings → Developer shows the last 20 background windows and how much was ready at the last open. Design and device acceptance: [plans/archive/SILENT-BACKGROUND-PREPARATION.md](plans/archive/SILENT-BACKGROUND-PREPARATION.md); current work: [plans/BACKGROUND-PREPARATION-NEXT.md](plans/BACKGROUND-PREPARATION-NEXT.md).
+Nothing shows system UI — there are no continued-processing tasks or notifications — so an episode left mid-way finishes in these windows or at the next open. Settings → Advanced → Background history shows the last 20 background windows, and Advanced shows how much was ready at the last open. Design and device acceptance: [plans/archive/SILENT-BACKGROUND-PREPARATION.md](plans/archive/SILENT-BACKGROUND-PREPARATION.md) and [plans/archive/BACKGROUND-PREPARATION-NEXT.md](plans/archive/BACKGROUND-PREPARATION-NEXT.md); the overnight-charging check is in the [launch plan](plans/APP-STORE-LAUNCH.md#4-testing).
 
 ## Playing an episode that is not downloaded
 
@@ -62,7 +62,7 @@ show's ads are still found and marked but never skipped, on iPhone or Watch.
 
 ## Chapters
 
-Chapters come from three sources, in precedence order: the publisher's feed (`podcast:chapters` JSON or Podlove Simple Chapters), chapters muxed into the downloaded audio, and on-device Foundation Models generation from the transcript. `ChapterWorker` runs all of it: one episode at a time, checkpointed after every chunk, in the order `PreparationScheduler` gives it, and only where chapter work is admitted — the foreground and background processing tasks. Generation asks for structured topics first (capped at six per chunk); a chunk the guardrails refuse gets one plain-text retry under permissive guardrails, accepted only if it names a few separated topic starts, and otherwise just that chunk is skipped. The model reads the transcript without skipped ads, with short lines merged into 15–30 s lines, in chunks sized by its own token count (about 2,800 tokens), and reports at most two new topics per chunk; a local pass keeps at most 12 chapters per hour. Bump `ChapterService.generatorVersion` when generation changes enough that existing generated chapters should be replaced.
+Chapters come from three sources, in precedence order: the publisher's feed (`podcast:chapters` JSON or Podlove Simple Chapters), chapters muxed into the downloaded audio, and on-device Foundation Models generation from the transcript. `ChapterWorker` runs all of it: one episode at a time, checkpointed after every chunk, in the order `PreparationScheduler` gives it, and in every window except download deliveries (in the short ones a chunk starts only with at least 12 seconds left). Generation asks for structured topics first; a chunk the guardrails refuse gets one plain-text retry under permissive guardrails, accepted only if it names a few separated topic starts, and otherwise just that chunk is skipped. The model reads the transcript without skipped ads, with short lines merged into 15–30 s lines, in chunks sized by its own token count (about 2,800 tokens), and reports at most two new topics per chunk; a local pass keeps at most 12 chapters per hour. Bump `ChapterService.generatorVersion` when generation changes enough that existing generated chapters should be replaced.
 
 ## Backup and sync
 
@@ -77,7 +77,7 @@ sync, including exact downloads and prepared results. Nearby pairing needs no
 account; iCloud uses the same Apple Account across devices. Production CloudKit
 schema deployment and two-phone qualification are still release gates; see
 [docs/plans/SYNC-REMAINING.md](plans/SYNC-REMAINING.md) and the
-[device acceptance procedure](TRANSFER-ACCEPTANCE.md).
+[device acceptance procedure](device-acceptance.md).
 
 ## Apple Watch
 

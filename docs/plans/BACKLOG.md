@@ -15,11 +15,6 @@ it ships.
   skips match the transcript (see `app/ListenArc/Sources/WatchSync.swift`); the
   feedback's "download over Wi-Fi on the Watch" request was resolved that way.
 
-## Bugs to confirm
-
-- An episode that is fully prepared once showed only "Downloaded" on its detail
-  page. Recheck on a current build; close if it no longer reproduces.
-
 ## Done since the feedback list
 
 - UI overhaul matching the website mock (brand, dark blue with orange accents).
@@ -27,3 +22,7 @@ it ships.
 - Transcription beyond the concurrency limit is queued and shown as "Queued".
 - The transcript opens at the current playback position.
 - Chapters appear as an index at the top of "Transcript & chapters".
+- A fully prepared episode showing only "Downloaded" on its detail page: the
+  page was rewritten (October 1) and now derives its title from readiness
+  ("Ready · downloaded"); there is no download-only label left. Reopen if a
+  beta tester sees it.
