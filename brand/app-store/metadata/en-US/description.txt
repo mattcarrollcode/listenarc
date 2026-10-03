@@ -1,0 +1,27 @@
+ListenArc is a podcast player that gets every episode ready before you press play, then lifts the playhead over each ad break so you only hear the show.
+
+READY BEFORE YOU PRESS PLAY
+Episodes in your Queue are downloaded, transcribed and checked for ads on your iPhone, while ListenArc is open and in the background when iOS allows. A ring on each episode shows how far along it is.
+
+THE ARC OVER EVERY AD
+When playback reaches an ad break ListenArc found, it skips it and tells you. Every skip shows on the timeline and in the transcript, and Undo is one tap away. Turn skipping off for any show you'd rather hear in full.
+
+READ ALONG
+Every prepared episode has a transcript that follows playback. Tap a line to jump there, search it, or mark an ad ListenArc missed.
+
+CHAPTERS FOR EVERY EPISODE
+ListenArc uses the publisher's chapters when there are any, and otherwise writes chapters from the transcript with Apple Intelligence.
+
+PRIVATE BY DESIGN
+There is no ListenArc account or server. Transcription, ad detection and chapters run on your iPhone; audio and transcripts are never uploaded. Optional sync goes through your own iCloud or straight between your devices.
+
+AND THE REST
+• One Home screen: your Queue, playlists and shows
+• Playlists built by hand or by rules
+• Apple Watch: take prepared episodes with you and play them offline, ads skipped
+• CarPlay, AirPlay, widgets and lock-screen controls
+• Import your shows from another app with OPML
+• Encrypted backup of your whole library
+
+REQUIREMENTS
+iOS 26 or later. Chapter writing needs an iPhone with Apple Intelligence; publisher chapters work everywhere. Ad detection and transcripts are for English-language episodes.

@@ -1,0 +1,16 @@
+ListenArc is a podcast player. No account or sign-in is needed.
+
+To try it: on first launch, tap "Search for a show" and search for any popular show (for example "Planet Money"), follow it, and add an episode to the Queue. ListenArc downloads, transcribes (Apple's on-device speech models) and analyses the episode on the device. With Settings → "Prepare the Queue automatically" on, this starts by itself. When preparation finishes, the episode shows "Ready".
+
+Ad skipping: during playback, ad breaks found in the transcript are skipped. A notice shows "Skipped … of ads" with Undo, and skipped ads appear hatched on the timeline and in the transcript ("Not an ad" restores one). Skipping can be turned off in Settings (all shows) or per show (show page → ••• → Show settings → Skip ads). Nothing is removed from the publisher's audio file; only the playhead moves.
+
+Background modes:
+• audio: podcast playback.
+• fetch and processing: refresh followed feeds and continue downloading, transcribing and analysing queued episodes (BGAppRefreshTask and BGProcessingTask; processing can be limited to charging in Settings).
+• remote-notification: CloudKit change notifications for optional iCloud library sync (Settings → Your data → Device sync), which uses the user's private database.
+
+CarPlay: ListenArc is a CarPlay audio app. Playlists chosen in each playlist's settings appear in CarPlay, with playback controls.
+
+Apple Watch: Settings → Devices → Apple Watch sends prepared episodes to the Watch app for offline playback.
+
+Local network: used only for optional encrypted sync between the user's own paired devices.

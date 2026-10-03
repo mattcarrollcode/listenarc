@@ -1,0 +1,8 @@
+ListenArc is a podcast player that prepares episodes on your iPhone and skips the ad breaks it finds. This public beta is the release candidate: please use it as your everyday player.
+
+What helps most:
+• A skip that cut into the show, or an ad that played through: open the transcript and mark it, or use Undo, then send feedback.
+• Anything stuck on "Preparing" or "Waiting to prepare".
+• Crashes and screenshots through TestFlight, or Settings → About → Send feedback.
+
+Requires iOS 26. Chapter writing needs Apple Intelligence. Ad detection is for English-language episodes.
