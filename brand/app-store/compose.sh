@@ -4,8 +4,8 @@
 #
 #   brand/app-store/compose.sh <directory of captures>
 #
-# Captures come from Debug builds launched with -selectedTab and -debugScreen
-# (see docs/design-system.md).
+# capture.sh makes the captures (fictional library, -debugScreen) and calls
+# this. Watch captures are used as they are, copied to watch/.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -37,8 +37,14 @@ HTML
 }
 
 compose 1-podcasts-minus-the-ads "$SHOTS/welcome-dark.png" "Podcasts,<br>minus the ads." "#0F1233" "#ECEDF7"
-compose 2-up-next "$SHOTS/upnext-light.png" "Ready before<br>you press play." "#F4F5F9" "#161A3F"
-compose 3-the-skip "$SHOTS/player-dark.png" "The arc over<br>every ad." "#1B1F4B" "#F5D63D"
+compose 2-ready "$SHOTS/home-light.png" "Ready before<br>you press play." "#F4F5F9" "#161A3F"
+compose 3-the-skip "$SHOTS/player-dark.png" "The arc over<br>every ad." "#1B1F4B" "#C9A7FF"
 compose 4-transcript "$SHOTS/transcript-light.png" "Read along. Fix<br>any ad in a tap." "#F4F5F9" "#161A3F"
-compose 5-library "$SHOTS/library-dark.png" "Your shows,<br>on your iPhone." "#0F1233" "#ECEDF7"
+compose 5-chapters "$SHOTS/episode-dark.png" "Chapters for<br>every episode." "#0F1233" "#ECEDF7"
+if [[ -f "$SHOTS/watch-library.png" ]]; then
+    mkdir -p "$OUT/watch"
+    for name in library player; do
+        magick "$SHOTS/watch-$name.png" -alpha off "$OUT/watch/$name.png"
+    done
+fi
 print "Composed App Store screenshots in $OUT"

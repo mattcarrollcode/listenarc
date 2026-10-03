@@ -76,6 +76,7 @@ struct RootView: View {
             PreparationScheduler.recordReadinessAtOpen(in: context)
             #if DEBUG
             ScrollBenchmark.seedLibraryIfRequested(in: context)
+            ScreenshotLibrary.seedIfRequested(in: context)
             ScrollBenchmark.runIfRequested(open: { homeSheet = $0 }, pipeline: pipeline)
             ScrollBenchmark.runSheetsIfRequested(open: { homeSheet = $0 }, pipeline: pipeline)
             seedQueueIfRequested()
@@ -305,7 +306,8 @@ enum DebugScreen: Identifiable {
 
 extension RootView {
     /// Debug hook: `-debugScreen player|transcript|episode|settings|sync|welcome|queue|allEpisodes|newPlaylist|search|show`.
-    /// Uses an episode with a transcript when there is one; never plays audio.
+    /// Uses the screenshot library's hero episode, else an episode with a
+    /// transcript when there is one; never plays audio.
     func presentDebugScreenIfRequested() {
         guard let screen = UserDefaults.standard.string(forKey: "debugScreen") else { return }
         var transcribed = FetchDescriptor<Episode>(predicate: #Predicate { $0.transcriptJSON != nil })
@@ -314,7 +316,11 @@ extension RootView {
             predicate: #Predicate { $0.addedToQueueAt != nil },
             sortBy: [SortDescriptor(\Episode.addedToQueueAt)])
         queued.fetchLimit = 1
-        let sample = (try? context.fetch(transcribed))?.first ?? (try? context.fetch(queued))?.first
+        let heroGUID = ScreenshotLibrary.heroGUID
+        var hero = FetchDescriptor<Episode>(predicate: #Predicate { $0.guid == heroGUID })
+        hero.fetchLimit = 1
+        let sample = (try? context.fetch(hero))?.first
+            ?? (try? context.fetch(transcribed))?.first ?? (try? context.fetch(queued))?.first
         switch screen {
         case "player":
             if let sample {
@@ -322,7 +328,11 @@ extension RootView {
                 app.showingPlayer = true
             }
         case "transcript":
-            if let sample { debugScreen = .transcript(sample) }
+            // Loaded in the player, so the transcript opens at the playhead.
+            if let sample {
+                player.previewForScreenshot(sample)
+                debugScreen = .transcript(sample)
+            }
         case "episode":
             if let sample { debugScreen = .episode(sample) }
         case "settings":

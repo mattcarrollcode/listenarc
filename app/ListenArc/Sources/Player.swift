@@ -186,7 +186,10 @@ final class PlayerService: NSObject {
         duration = Self.validDuration(episode.duration)
         refreshSegments()
         refreshChapters()
-        if let ad = episode.activeAdSegments.sorted(by: { $0.start < $1.start }).first {
+        let ads = episode.activeAdSegments.sorted(by: { $0.start < $1.start })
+        // The next ad from the saved position, so a part-played episode
+        // shows its mid-roll rather than its pre-roll.
+        if let ad = ads.first(where: { $0.end > episode.playPosition }) ?? ads.first {
             time = ad.end
             lastSkip = SkipEvent(from: ad.start, to: ad.end)
         } else {
