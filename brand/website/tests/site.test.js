@@ -192,3 +192,20 @@ test('reveal hiding is enabled only when the animation can run', () => {
   assert.equal(reduced.root.classList.contains('reveal-enhanced'), false);
   assert.match(css, /@media \(prefers-reduced-motion: reduce\)[\s\S]*?\.reveal-enhanced \.reveal\s*\{\s*opacity:\s*1;\s*transform:\s*none;/);
 });
+
+test('every page shares the site chrome and sends Join the beta through /beta', () => {
+  const pages = ['index.html', 'privacy.html', 'support.html', 'press.html', '404.html'];
+  for (const name of pages) {
+    const page = fs.readFileSync(path.join(websiteRoot, name), 'utf8');
+    assert.match(page, /<div class="nav-links" id="site-nav">/, name);
+    assert.match(page, /<button class="menu-toggle"/, name);
+    assert.match(page, /href="\/?styles\.css"/, name);
+    for (const link of page.match(/<a [^>]*data-beta-link[^>]*>/g) || []) {
+      assert.match(link, /href="\/beta"/, `${name}: ${link}`);
+    }
+  }
+  const vercel = JSON.parse(fs.readFileSync(path.join(websiteRoot, 'vercel.json'), 'utf8'));
+  assert.equal(vercel.cleanUrls, true);
+  assert.ok(vercel.redirects.some((redirect) => redirect.source === '/beta'));
+  assert.doesNotMatch(css, /fonts\.googleapis/);
+});

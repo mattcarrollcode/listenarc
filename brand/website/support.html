@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#08143d">
+    <meta name="description" content="Help with ListenArc: the public beta, requirements, ad skipping, preparation, chapters, Apple Watch and backups.">
+    <title>Support — ListenArc</title>
+    <link rel="canonical" href="https://listenarc.app/support">
+    <link rel="icon" href="/favicon.ico" sizes="32x32">
+    <link rel="icon" href="/assets/listenarc-mark.svg" type="image/svg+xml">
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+    <meta property="og:type" content="website">
+    <meta property="og:title" content="Support — ListenArc">
+    <meta property="og:description" content="Help with ListenArc: the public beta, requirements, ad skipping, preparation, chapters, Apple Watch and backups.">
+    <meta property="og:image" content="https://listenarc.app/assets/og-image.png">
+    <meta name="twitter:card" content="summary_large_image">
+    <link rel="stylesheet" href="/styles.css">
+    <script src="/script.js" defer></script>
+  </head>
+  <body class="page">
+    <header class="site-header" id="top">
+      <nav class="nav container" aria-label="Main navigation">
+        <a class="brand" href="/" aria-label="ListenArc home">
+          <img src="/assets/listenarc-mark.svg" alt="">
+          <span>ListenArc</span>
+        </a>
+
+        <div class="nav-links" id="site-nav">
+          <a href="/#features">Features</a>
+          <a href="/#privacy">Privacy</a>
+          <a href="/#faq">FAQ</a>
+          <a href="/support">Support</a>
+        </div>
+
+        <a class="button button-small button-light nav-button" href="/beta" data-beta-link>Join the beta <span aria-hidden="true">↗</span></a>
+        <button class="menu-toggle" type="button" aria-controls="site-nav" aria-expanded="false" aria-label="Open navigation">
+          <span></span><span></span>
+        </button>
+      </nav>
+    </header>
+
+    <main>
+      <section class="page-hero section-dark">
+        <div class="container">
+          <p class="eyebrow eyebrow-bright"><span class="eyebrow-dot"></span> Support</p>
+          <h1 class="page-title">Help and support</h1>
+          <p class="page-lede">Answers to common questions, and how to reach a person.</p>
+        </div>
+      </section>
+
+      <section class="page-body section-light">
+        <div class="container prose">
+          <h2 id="contact">Get in touch</h2>
+          <p>Email <a href="mailto:support@listenarc.app">support@listenarc.app</a>, or in the app open Settings → About → Send feedback, which fills in your app and iOS versions. We answer within a day.</p>
+
+          <h2 id="beta">The public beta</h2>
+          <p>ListenArc is in public beta through Apple's TestFlight. Install TestFlight from the App Store, then use the <a href="/beta" data-beta-link>Join the beta</a> link on an iPhone. Beta builds expire after 90 days; TestFlight offers each new build as it arrives. To report a problem from a beta, take a screenshot and choose Share Beta Feedback, or email us.</p>
+
+          <h2>Requirements</h2>
+          <ul>
+            <li>An iPhone with iOS 26 or later.</li>
+            <li>Writing chapters needs an iPhone with Apple Intelligence turned on. Publisher chapters work on every iPhone.</li>
+            <li>Ad detection and transcripts are for English-language episodes.</li>
+            <li>Apple Watch with watchOS 26 is optional.</li>
+          </ul>
+
+          <h2>Common questions</h2>
+          <h3>ListenArc skipped part of the show, or played an ad.</h3>
+          <p>Tap Undo on the "Skipped" notice to go back. To teach ListenArc, open the transcript: tap "Not an ad" on a skipped block, or select the lines of an ad it missed and mark them. You can also turn off skipping for one show in its settings (show page → ••• → Show settings).</p>
+          <h3>An episode stays on "Preparing" or "Waiting to prepare".</h3>
+          <p>Preparation runs while ListenArc is open, and in the background when iOS allows, which is mostly while the phone is charging. Opening the app lets it continue. If it still doesn't finish, send feedback from Settings → About.</p>
+          <h3>There are no chapters.</h3>
+          <p>Without Apple Intelligence, ListenArc shows chapters only when the publisher provides them. With it, chapters are written after the transcript and ads are done.</p>
+          <h3>How do I move my shows from another app?</h3>
+          <p>Export an OPML file from your old app and open it with ListenArc, or use Settings → Import shows from another app.</p>
+          <h3>How do I use ListenArc on Apple Watch?</h3>
+          <p>Open Settings → Devices → Apple Watch, or a playlist's settings, and choose what to keep on the Watch. Episodes are prepared on the iPhone first, then sent with their ads, so the Watch plays them offline with the same skips.</p>
+          <h3>How do I back up or move my library?</h3>
+          <p>Settings → Your data → Transfer &amp; backup makes an encrypted backup of everything, including downloads. Keep the recovery key it shows; it is needed to restore. Device sync keeps devices in step through your iCloud or directly over your local network.</p>
+          <h3>How do I delete my data?</h3>
+          <p>Delete the app. If you turned on iCloud sync, also remove ListenArc's data in Settings → your name → iCloud. We hold nothing else unless you emailed us; see the <a href="/privacy">privacy policy</a>.</p>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="container footer-inner">
+        <a class="brand brand-footer" href="/"><img src="/assets/listenarc-mark.svg" alt=""><span>ListenArc</span></a>
+        <p>Podcasts, minus the ads.</p>
+        <div class="footer-links"><a href="/support">Support</a><a href="/privacy">Privacy</a><a href="/press">Press</a><a href="mailto:hello@listenarc.app">Contact</a></div>
+        <small>© <span id="year"></span> ListenArc. Apple, Apple Watch, CarPlay, iPhone and TestFlight are trademarks of Apple Inc.</small>
+      </div>
+    </footer>
+  </body>
+</html>

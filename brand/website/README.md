@@ -1,18 +1,33 @@
-# ListenArc marketing site
+# ListenArc website
 
-This folder is a dependency-free static marketing site for [listenarc.app](https://listenarc.app).
+The static site at [listenarc.app](https://listenarc.app): no build step and
+no dependencies.
 
-Open `index.html` directly in a browser, or serve the folder locally:
+| File | What it is |
+| --- | --- |
+| `index.html` | Home page. |
+| `privacy.html`, `support.html`, `press.html` | Privacy policy, help, press kit. |
+| `404.html` | Not-found page (Vercel serves it automatically). |
+| `styles.css`, `script.js` | Shared by every page (navigation menu, reveal animation, year). |
+| `assets/` | The mark (the app icon, `brand/identity/icon-default.svg`, copied, and its 1024 px render), self-hosted Manrope and DM Mono (SIL OFL, licenses beside them), press screenshots, `og-image.png`. |
+| `vercel.json` | Clean URLs (`/privacy` serves `privacy.html`), headers, and the `/beta` redirect. |
+| `robots.txt`, `sitemap.xml`, `favicon.ico`, `apple-touch-icon.png` | The usual. |
+
+**Join the beta**: every "Join the beta" link points at `/beta`, which
+`vercel.json` redirects. It goes to `/support#beta` until the public TestFlight
+link exists; then set the redirect's `destination` to that link.
+
+**Deploying**: Vercel deploys this folder on every push to `main` (see
+[docs/release.md](../../docs/release.md#website)). `.vercelignore` keeps this
+README, the tests and the image script off the site.
+
+Preview locally (clean URLs need `.html` here):
 
 ```sh
-cd brand/website
-python3 -m http.server 8000
-```
-
-The page uses only `index.html`, `styles.css`, `script.js`, and the local ListenArc mark assets. The mark is the app icon (`brand/identity/icon-default.svg`, copied); `listenarc-mark.png` is its 1024 px render. The Google Fonts import is optional; the CSS includes system-font fallbacks for offline use.
-
-Run the dependency-free website checks with:
-
-```sh
+cd brand/website && python3 -m http.server 8000   # http://localhost:8000/privacy.html
 node --test brand/website/tests/site.test.js
 ```
+
+`make_og_image.sh` renders `assets/og-image.png` from the player screenshot;
+rerun it after recapturing the App Store screenshots, and copy fresh press
+images with `magick ../app-store/<name>.png -resize 660x -strip assets/press/<name>.png`.

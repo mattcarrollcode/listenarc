@@ -4,9 +4,21 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="theme-color" content="#08143d">
-    <meta name="description" content="ListenArc is a thoughtful iPhone podcast player that keeps your queue ready and skips the interruptions.">
-    <title>ListenArc — Keep the signal</title>
-    <link rel="icon" href="assets/listenarc-mark.svg" type="image/svg+xml">
+    <meta name="description" content="ListenArc is an iPhone and Apple Watch podcast player that prepares every episode on your iPhone and skips the ad breaks it finds.">
+    <title>ListenArc — Podcasts, minus the ads</title>
+    <link rel="canonical" href="https://listenarc.app/">
+    <link rel="icon" href="/favicon.ico" sizes="32x32">
+    <link rel="icon" href="/assets/listenarc-mark.svg" type="image/svg+xml">
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+    <meta property="og:type" content="website">
+    <meta property="og:url" content="https://listenarc.app/">
+    <meta property="og:title" content="ListenArc — Podcasts, minus the ads">
+    <meta property="og:description" content="Every episode prepared on your iPhone, and the ad breaks skipped. Now in public beta.">
+    <meta property="og:image" content="https://listenarc.app/assets/og-image.png">
+    <meta property="og:image:width" content="1200">
+    <meta property="og:image:height" content="630">
+    <meta property="og:image:alt" content="ListenArc: podcasts, minus the ads.">
+    <meta name="twitter:card" content="summary_large_image">
     <link rel="stylesheet" href="styles.css">
     <script src="script.js" defer></script>
   </head>
@@ -23,9 +35,10 @@
           <a href="#how-it-works">How it works</a>
           <a href="#privacy">Privacy</a>
           <a href="#faq">FAQ</a>
+          <a href="/support">Support</a>
         </div>
 
-        <a class="button button-small button-light nav-button" href="#download">Get ListenArc <span aria-hidden="true">↗</span></a>
+        <a class="button button-small button-light nav-button" href="/beta" data-beta-link>Join the beta <span aria-hidden="true">↗</span></a>
         <button class="menu-toggle" type="button" aria-controls="site-nav" aria-expanded="false" aria-label="Open navigation">
           <span></span><span></span>
         </button>
@@ -40,17 +53,17 @@
 
         <div class="container hero-content">
           <div class="hero-copy reveal">
-            <p class="eyebrow eyebrow-bright"><span class="eyebrow-dot"></span> A calmer way to hear the internet</p>
-            <h1>Your podcasts.<br><em>In their best light.</em></h1>
-            <p class="hero-lede">ListenArc is the thoughtful podcast player that keeps your queue ready, your feed focused, and the interruptions out of the way.</p>
+            <p class="eyebrow eyebrow-bright"><span class="eyebrow-dot"></span> Now in public beta</p>
+            <h1>Podcasts.<br><em>Minus the ads.</em></h1>
+            <p class="hero-lede">ListenArc gets every episode ready on your iPhone before you press play, then lifts the playhead over each ad break it finds. Undo is always one tap away.</p>
             <div class="hero-actions">
-              <a class="button button-primary" href="#download">Make room for listening <span aria-hidden="true">↗</span></a>
+              <a class="button button-primary" href="/beta" data-beta-link>Join the beta <span aria-hidden="true">↗</span></a>
               <a class="text-link text-link-light" href="#how-it-works">See how it works <span aria-hidden="true">↓</span></a>
             </div>
             <div class="hero-notes" aria-label="ListenArc principles">
-              <span><i aria-hidden="true">✦</i> No account</span>
-              <span><i aria-hidden="true">✦</i> On-device processing</span>
-              <span><i aria-hidden="true">✦</i> iPhone first</span>
+              <span><i aria-hidden="true">✦</i> No ListenArc account</span>
+              <span><i aria-hidden="true">✦</i> Prepared on your iPhone</span>
+              <span><i aria-hidden="true">✦</i> iPhone and Apple Watch</span>
             </div>
           </div>
 
@@ -65,12 +78,12 @@
               <div class="artwork-wrap">
                 <div class="artwork-backdrop" aria-hidden="true"></div>
                 <img class="player-artwork" src="assets/listenarc-mark.svg" alt="">
-                <span class="artwork-caption">LISTEN<br>DEEPER</span>
+                <span class="artwork-caption">DEEP<br>SEA</span>
               </div>
               <div class="track-details">
-                <p class="track-show">THE SUNDAY READ</p>
-                <h2>A little more signal</h2>
-                <p class="track-meta">Episode 104 <span>·</span> 42 min</p>
+                <p class="track-show">LANTERNFISH</p>
+                <h2>The fish that make their own light</h2>
+                <p class="track-meta">Episode 41 <span>·</span> 48 min</p>
               </div>
               <div class="waveform" aria-hidden="true">
                 <span style="--height: 34%"></span><span style="--height: 65%"></span><span style="--height: 48%"></span><span style="--height: 82%"></span><span style="--height: 56%"></span><span style="--height: 92%"></span><span style="--height: 44%"></span><span style="--height: 73%"></span><span style="--height: 38%"></span><span style="--height: 78%"></span><span style="--height: 57%"></span><span style="--height: 88%"></span><span style="--height: 46%"></span><span style="--height: 68%"></span><span style="--height: 36%"></span><span style="--height: 58%"></span><span style="--height: 30%"></span><span style="--height: 51%"></span><span style="--height: 27%"></span><span style="--height: 43%"></span>
@@ -81,10 +94,10 @@
                 <span class="control-play">Ⅱ</span>
                 <span class="control-small">30↷</span>
               </div>
-              <div class="skip-toast"><span>✦</span> Skipped an interruption <b>Undo</b></div>
+              <div class="skip-toast"><span>✦</span> Skipped 1:29 of ads <b>Undo</b></div>
             </div>
             <div class="floating-pill queue-pill"><span class="pill-icon">≡</span><span><b>Queue, ready.</b><small>4 episodes prepared</small></span></div>
-            <div class="floating-pill local-pill"><span class="pill-icon">◌</span><span><b>Stays on device.</b><small>Private by design</small></span></div>
+            <div class="floating-pill local-pill"><span class="pill-icon">◌</span><span><b>On your iPhone.</b><small>No ListenArc server</small></span></div>
           </div>
         </div>
         <a class="scroll-cue" href="#features"><span>Scroll to explore</span><i aria-hidden="true">↓</i></a>
@@ -95,7 +108,7 @@
           <p class="section-kicker reveal">The everyday player</p>
           <div class="intro-copy reveal reveal-delay">
             <h2>Less managing.<br><em>More listening.</em></h2>
-            <p>Podcasts are already a lot to keep up with. ListenArc makes the quiet parts automatic, so your attention can stay on the story.</p>
+            <p>Podcasts are already a lot to keep up with. ListenArc downloads, transcribes and checks each episode ahead of time, so when you press play it simply sounds like the show.</p>
           </div>
         </div>
       </section>
@@ -114,13 +127,13 @@
               <div>
                 <p class="card-number">01 / QUEUE</p>
                 <h3>A queue with a plan.</h3>
-                <p>Automatically add new episodes from your favorite shows and prepare the next thing before you need it.</p>
+                <p>Add new episodes from your favorite shows automatically, and ListenArc prepares what's next before you need it. A ring on every episode shows how ready it is.</p>
                 <a class="text-link" href="#how-it-works">Build a better queue <span aria-hidden="true">↗</span></a>
               </div>
               <div class="mini-queue" aria-hidden="true">
-                <div><span class="mini-thumb thumb-orange"></span><span><b>Today, Explained</b><small>Ready to play</small></span><i>✓</i></div>
-                <div><span class="mini-thumb thumb-blue"></span><span><b>Decoder Ring</b><small>Preparing…</small></span><i class="spinner"></i></div>
-                <div><span class="mini-thumb thumb-pink"></span><span><b>Search Engine</b><small>Up next</small></span><i>≡</i></div>
+                <div><span class="mini-thumb thumb-orange"></span><span><b>The Quarter Past</b><small>Ready to play</small></span><i>✓</i></div>
+                <div><span class="mini-thumb thumb-blue"></span><span><b>Lanternfish</b><small>Preparing…</small></span><i class="spinner"></i></div>
+                <div><span class="mini-thumb thumb-pink"></span><span><b>Low Tide Almanac</b><small>Up next</small></span><i>≡</i></div>
               </div>
             </article>
 
@@ -128,21 +141,21 @@
               <div class="feature-icon icon-spark" aria-hidden="true">✦</div>
               <p class="card-number">02 / PREPARE</p>
               <h3>Ready when you are.</h3>
-              <p>Download, transcribe, and analyze episodes in the background, so a fresh episode is more than just downloaded.</p>
+              <p>Episodes are downloaded, transcribed and checked for ads on your iPhone, while ListenArc is open and in the background when iOS allows.</p>
             </article>
 
             <article class="feature-card reveal reveal-delay-2">
               <div class="feature-icon icon-wave" aria-hidden="true"><span></span><span></span><span></span><span></span></div>
               <p class="card-number">03 / FOCUS</p>
               <h3>Skip the interruptions.</h3>
-              <p>Listen through the good stuff. ListenArc finds ad breaks on your device and gets you back to the conversation.</p>
+              <p>ListenArc finds ad breaks with an on-device model and skips them. Every skip shows on the timeline, Undo is one tap away, and any show can be heard in full.</p>
             </article>
 
             <article class="feature-card reveal">
               <div class="feature-icon icon-feed" aria-hidden="true">◒</div>
-              <p class="card-number">04 / FOLLOW</p>
-              <h3>A feed that stays fresh.</h3>
-              <p>See the last 30 days of every show you follow in one clear, chronological view. Newest on top, always.</p>
+              <p class="card-number">04 / PLAYLISTS</p>
+              <h3>Lists that fill themselves.</h3>
+              <p>Build a playlist by hand, or by rules: these shows, unplayed, under an hour, newest first. Playback carries on through the list you started.</p>
             </article>
 
             <article class="feature-card reveal reveal-delay-1">
@@ -156,7 +169,42 @@
               <div class="feature-icon icon-lock" aria-hidden="true">⌁</div>
               <p class="card-number">06 / PRIVATE</p>
               <h3>Yours means yours.</h3>
-              <p>No account, no cloud processing, and no audio sent away. Your subscriptions and listening stay close to home.</p>
+              <p>No ListenArc account and no ListenArc server. Audio and transcripts never leave your iPhone; optional sync uses your own iCloud or goes straight between your devices.</p>
+            </article>
+
+            <article class="feature-card reveal">
+              <div class="feature-icon icon-feed" aria-hidden="true">¶</div>
+              <p class="card-number">07 / TRANSCRIPTS</p>
+              <h3>Read along.</h3>
+              <p>A transcript that follows playback. Tap a line to jump there, search it, or mark an ad ListenArc missed in a tap.</p>
+            </article>
+
+            <article class="feature-card reveal reveal-delay-1">
+              <div class="feature-icon icon-spark" aria-hidden="true">≣</div>
+              <p class="card-number">08 / CHAPTERS</p>
+              <h3>Chapters for every episode.</h3>
+              <p>The publisher's chapters when there are any, otherwise chapters written from the transcript with Apple Intelligence.</p>
+            </article>
+
+            <article class="feature-card reveal reveal-delay-2">
+              <div class="feature-icon icon-import" aria-hidden="true">⌚</div>
+              <p class="card-number">09 / APPLE WATCH</p>
+              <h3>Leave the phone behind.</h3>
+              <p>Send prepared episodes to Apple Watch and play them offline, with the same ads skipped.</p>
+            </article>
+
+            <article class="feature-card reveal">
+              <div class="feature-icon icon-lock" aria-hidden="true">◐</div>
+              <p class="card-number">10 / CARPLAY</p>
+              <h3>On the road.</h3>
+              <p>Your playlists in CarPlay, plus AirPlay, widgets and lock-screen controls, with skipping wherever you listen.</p>
+            </article>
+
+            <article class="feature-card reveal reveal-delay-1">
+              <div class="feature-icon icon-feed" aria-hidden="true">⇄</div>
+              <p class="card-number">11 / SYNC AND BACKUP</p>
+              <h3>Every device, one library.</h3>
+              <p>Optional sync through your own iCloud, or encrypted and direct between devices you pair. Back up everything to one encrypted file, or export your shows as OPML.</p>
             </article>
           </div>
         </div>
@@ -172,15 +220,15 @@
           <div class="steps">
             <article class="step reveal reveal-delay">
               <span class="step-number">01</span>
-              <div><h3>Bring in your world.</h3><p>Search for something new or import the shows you already love. Your library is yours from the start.</p></div>
+              <div><h3>Bring in your shows.</h3><p>Search for something new or import the shows you already follow from another app.</p></div>
             </article>
             <article class="step reveal reveal-delay-1">
               <span class="step-number">02</span>
-              <div><h3>Let the queue do its thing.</h3><p>Choose how much to prepare for each show. ListenArc keeps the next episode ready in the background.</p></div>
+              <div><h3>Let the Queue do its thing.</h3><p>ListenArc downloads, transcribes and finds the ads in what you queue, so the next episode is ready.</p></div>
             </article>
             <article class="step reveal reveal-delay-2">
               <span class="step-number">03</span>
-              <div><h3>Stay with the story.</h3><p>Press play and settle in. The player remembers where you were and steps around the parts you came to skip.</p></div>
+              <div><h3>Stay with the story.</h3><p>Press play and settle in. The playhead hops each ad break, and Undo brings any of them back.</p></div>
             </article>
           </div>
         </div>
@@ -192,12 +240,12 @@
           <div class="privacy-copy">
             <p class="section-kicker">The ListenArc promise</p>
             <h2>Your listening is not a product.</h2>
-            <p>ListenArc is designed to be useful without needing to know everything about you. The app does its work on your iPhone, with no account and no audio uploaded to a server.</p>
-            <a class="text-link" href="#faq">Read the FAQ <span aria-hidden="true">↗</span></a>
+            <p>There is no ListenArc account and no ListenArc server. Transcription, ad detection and chapters run on your iPhone, and audio and transcripts are never uploaded. Optional sync goes through your own iCloud or straight between your devices.</p>
+            <a class="text-link" href="/privacy">Read the privacy policy <span aria-hidden="true">↗</span></a>
           </div>
           <div class="privacy-facts" aria-label="Privacy facts">
-            <div><strong>0</strong><span>accounts required</span></div>
-            <div><strong>0</strong><span>audio sent away</span></div>
+            <div><strong>0</strong><span>ListenArc accounts</span></div>
+            <div><strong>0</strong><span>audio uploaded</span></div>
             <div><strong>1</strong><span>device doing the work</span></div>
           </div>
         </div>
@@ -207,11 +255,11 @@
         <div class="download-shape download-shape-one" aria-hidden="true"></div>
         <div class="download-shape download-shape-two" aria-hidden="true"></div>
         <div class="container download-content reveal">
-          <p class="eyebrow eyebrow-bright"><span class="eyebrow-dot"></span> Made for iPhone</p>
-          <h2>Make more room<br><em>for listening.</em></h2>
-          <p>ListenArc is being shaped for people who care about what they hear—and how it feels to hear it.</p>
-          <a class="button button-primary" href="mailto:hello@listenarc.app?subject=ListenArc%20launch">Tell me when it’s ready <span aria-hidden="true">↗</span></a>
-          <p class="download-note">Coming to iPhone · <a href="https://listenarc.app">listenarc.app</a></p>
+          <p class="eyebrow eyebrow-bright"><span class="eyebrow-dot"></span> Public beta on TestFlight</p>
+          <h2>Hear the show.<br><em>Skip the rest.</em></h2>
+          <p>Join the public beta through Apple's TestFlight. It's free, and your feedback shapes the release.</p>
+          <a class="button button-primary" href="/beta" data-beta-link>Join the beta <span aria-hidden="true">↗</span></a>
+          <p class="download-note">iPhone with iOS 26 · Apple Watch optional · <a href="/support">Help and support</a></p>
         </div>
       </section>
 
@@ -224,19 +272,27 @@
           <div class="faq-list reveal reveal-delay">
             <details open>
               <summary>What is ListenArc?</summary>
-              <p>ListenArc is an iPhone podcast player focused on a calmer listening flow: a smart queue, background preparation, a focused feed, and automatic ad skipping.</p>
+              <p>ListenArc is a podcast player for iPhone and Apple Watch. It prepares episodes on your iPhone (download, transcript, ads, chapters) and skips the ad breaks it finds.</p>
             </details>
             <details>
               <summary>Does ListenArc need an account?</summary>
-              <p>No. The app is designed to work without an account, and your library stays on your device.</p>
+              <p>No. There is no ListenArc account or server. Your library lives on your iPhone; if you turn on sync, it goes through your own iCloud or straight between your devices.</p>
             </details>
             <details>
               <summary>How does ad skipping work?</summary>
-              <p>ListenArc prepares episodes on your iPhone and looks for the recognizable structure of ad breaks. You stay in control, with a way to undo a skip when you want to.</p>
+              <p>ListenArc transcribes each episode on your iPhone and an on-device model finds the ad breaks. During playback it skips them and tells you; Undo brings one back, and you can turn skipping off for any show. Detection works on English-language episodes.</p>
             </details>
             <details>
               <summary>Can I move my subscriptions over?</summary>
               <p>Yes. ListenArc supports importing an OPML export from another podcast app, so your existing subscriptions can come with you.</p>
+            </details>
+            <details>
+              <summary>What does it need?</summary>
+              <p>An iPhone with iOS 26 or later. Writing chapters needs an iPhone with Apple Intelligence; publisher chapters work on any iPhone. Apple Watch is optional.</p>
+            </details>
+            <details>
+              <summary>What does it cost?</summary>
+              <p>ListenArc is free, during the beta and at launch.</p>
             </details>
           </div>
         </div>
@@ -247,8 +303,8 @@
       <div class="container footer-inner">
         <a class="brand brand-footer" href="#top"><img src="assets/listenarc-mark.svg" alt=""><span>ListenArc</span></a>
         <p>Keep the signal.</p>
-        <div class="footer-links"><a href="#features">Features</a><a href="mailto:hello@listenarc.app">Contact</a><a href="#top">Back to top ↑</a></div>
-        <small>© <span id="year"></span> ListenArc. Made for better listening.</small>
+        <div class="footer-links"><a href="/support">Support</a><a href="/privacy">Privacy</a><a href="/press">Press</a><a href="mailto:hello@listenarc.app">Contact</a></div>
+        <small>© <span id="year"></span> ListenArc. Apple, Apple Watch, CarPlay, iPhone and TestFlight are trademarks of Apple Inc.</small>
       </div>
     </footer>
   </body>
