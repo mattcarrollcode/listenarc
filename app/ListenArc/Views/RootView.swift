@@ -1,9 +1,11 @@
+import StoreKit
 import SwiftData
 import SwiftUI
 
 struct RootView: View {
     @Environment(\.modelContext) private var context
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.requestReview) private var requestReview
     @Query(filter: #Predicate<Podcast> { $0.isFollowed }, sort: \Podcast.addedAt, order: .reverse) private var podcasts: [Podcast]
 
     @Environment(PlayerService.self) private var player
@@ -103,6 +105,8 @@ struct RootView: View {
                 }
                 pipeline.chapterWork.resume()
                 catchUpForegroundWork()
+                // On coming back, not mid-listen in the player.
+                if !app.showingPlayer, ReviewPrompt.takeIfDue() { requestReview() }
             }
         }
         .onChange(of: player.current?.episodeID) { _, playing in

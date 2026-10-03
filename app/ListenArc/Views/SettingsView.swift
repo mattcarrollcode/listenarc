@@ -133,6 +133,9 @@ struct SettingsView: View {
                 LabeledContent("Commit") {
                     Text(AppVersion.commit).font(.meta(.footnote))
                 }
+                Link("Help & support", destination: SupportLinks.support)
+                Link("Send feedback", destination: SupportLinks.feedback)
+                Link("Privacy policy", destination: SupportLinks.privacy)
                 NavigationLink {
                     AcknowledgementsView()
                 } label: {

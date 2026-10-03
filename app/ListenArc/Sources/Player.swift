@@ -366,6 +366,7 @@ final class PlayerService: NSObject {
         Diagnostics.emit("playback.undo_skip", episode: current?.episodeID)
         guard let event = lastSkip else { return }
         PlaybackStats.revert(skipped: event.to - event.from)
+        ReviewPrompt.revertSkip()
         seek(to: event.from, suppressSkippingUntil: event.to)
         lastSkip = nil
     }
@@ -495,6 +496,7 @@ final class PlayerService: NSObject {
 
         let event = SkipEvent(from: safeTime, to: target)
         PlaybackStats.record(skipped: target - safeTime)
+        ReviewPrompt.recordSkip()
         Diagnostics.emit("playback.ad_skip", episode: current?.episodeID,
                          fields: ["from_seconds": "\(safeTime)", "to_seconds": "\(target)"])
         skipSuppressedUntil = target
