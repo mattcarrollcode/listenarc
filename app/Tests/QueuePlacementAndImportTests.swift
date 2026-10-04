@@ -138,6 +138,23 @@ final class QueuePlacementAndImportTests: XCTestCase {
 
     // MARK: OPML
 
+    func testCancellationStopsImportBeforeTheNextFeedAndDoesNotReportSuccess() async throws {
+        let context = try makeContext()
+        let xml = OPMLExport.encode([
+            OPMLSubscription(title: "First", feedURL: "https://example.com/first.xml"),
+            OPMLSubscription(title: "Second", feedURL: "https://example.com/second.xml")
+        ])
+        do {
+            _ = try await OPMLImport.run(xml, context: context, app: nil, pipeline: nil, fetch: { url in
+                XCTAssertEqual(url, "https://example.com/first.xml")
+                throw CancellationError()
+            })
+            XCTFail("A cancelled import must not return a successful summary")
+        } catch is CancellationError { }
+        XCTAssertEqual(try context.fetchCount(FetchDescriptor<Podcast>()), 0)
+    }
+
+
     /// The share-sheet integration is entirely Info.plist. If an edit to
     /// project.yml drops either half, ListenArc silently stops appearing as a
     /// destination for another app's export — with no build or runtime error.

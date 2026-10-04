@@ -118,17 +118,12 @@ enum Estimates {
     /// transcription time before it starts, and as the seed for the live estimator.
     static let transcriptionRealtimeFactor: Double = 39.5
 
-    /// The ad stage loads the Core ML release, runs one encoder prediction per
-    /// 512-token window and a whole-episode head, then fuses that with the
-    /// lexical pass, so its cost tracks episode length.
-    ///
-    /// The v6 BERT-base release has no iPhone measurement yet. The seed scales
-    /// its Mac CPU figure (~1.7 s per audio hour: 7.34 s for a 5,240-row
-    /// fixture at roughly 1,200 rows an hour) by an assumed 3× for an iPhone
-    /// CPU. Every completed pass on this device then replaces the seed through
-    /// `recordAnalysis`, so the estimate converges on what this phone does.
+    /// ModernBERT scores overlapping 2,048-token windows, decodes word scores
+    /// into intervals and fuses them with the lexical pass. Every completed
+    /// pass updates this provisional seed through `recordAnalysis`; it is not
+    /// a device benchmark of the bundled model.
     static let defaultAnalysisSecondsPerAudioHour: Double = 5
-    /// Loading the ~209 MiB encoder on the first episode after launch.
+    /// Provisional fixed cost for loading the bundled model.
     static let analysisFixedSeconds: Double = 3
     static let analysisRateKey = "analysisSecondsPerAudioHour"
 
@@ -179,7 +174,7 @@ enum Estimates {
         guard let seconds, seconds.isFinite, seconds > 0 else { return nil }
         if seconds < 5 { return "<5s" }
         if seconds < 60 { return "\(Int((seconds / 5).rounded()) * 5)s" }
-        let minutes = Int((seconds / 60).rounded())
+        guard let minutes = Int(exactly: (seconds / 60).rounded()) else { return nil }
         if minutes < 60 { return "\(minutes) min" }
         return "\(minutes / 60)h \(minutes % 60)m"
     }

@@ -20,7 +20,12 @@ actor SpeechFileInput {
               sourceRate <= Double(Int32.max), sourceRate.rounded() == sourceRate else {
             throw InputError.invalidTime
         }
-        firstFrame = min(file.length, AVAudioFramePosition((offset * file.processingFormat.sampleRate).rounded(.down)))
+        // Clamp in floating point before converting: a finite resume offset
+        // can overflow the frame-position integer when multiplied by the rate.
+        let requestedFrame = (offset * sourceRate).rounded(.down)
+        if requestedFrame >= Double(file.length) { firstFrame = file.length }
+        else if let frame = AVAudioFramePosition(exactly: requestedFrame) { firstFrame = frame }
+        else { throw InputError.invalidTime }
         file.framePosition = firstFrame
         guard file.framePosition == firstFrame else { throw InputError.invalidTime }
         converter = file.processingFormat == format ? nil : AVAudioConverter(from: file.processingFormat, to: format)

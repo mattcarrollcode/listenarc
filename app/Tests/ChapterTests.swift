@@ -152,6 +152,8 @@ final class ChapterTests: XCTestCase {
                        "the two 30 s and 60 s sections merge into their predecessors")
         XCTAssertEqual(ChapterReducer.capDensity(Array(chapters.prefix(5)), duration: 3_600).count, 5,
                        "nothing is split or dropped below the cap")
+        XCTAssertEqual(ChapterReducer.capDensity(chapters, duration: .greatestFiniteMagnitude).count, chapters.count)
+        XCTAssertTrue(ChapterReducer.capDensity([], duration: 3_600).isEmpty)
     }
 
     func testLineParserAcceptsCommonShapesAndRejectsNoise() {

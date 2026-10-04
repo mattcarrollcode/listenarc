@@ -30,9 +30,17 @@ final class R4PreferencesTests: XCTestCase {
         XCTAssertEqual(formatTime(65), "1:05")
         XCTAssertEqual(formatTime(3_723.9), "1:02:03")
         XCTAssertEqual(formatTime(.nan), "0:00")
+        XCTAssertEqual(formatTime(.infinity), "0:00")
+        XCTAssertEqual(formatTime(.greatestFiniteMagnitude), "0:00")
+        XCTAssertEqual(formatTime(Double(Int.max)), "0:00")
+        XCTAssertEqual(formatTime(3_600 * 3_000_000_000), "3000000000:00:00")
         XCTAssertEqual(formatDurationShort(0), "")
         XCTAssertEqual(formatDurationShort(59), "0 min")
         XCTAssertEqual(formatDurationShort(3_900), "1h 5m")
+        XCTAssertEqual(formatDurationShort(.nan), "")
+        XCTAssertEqual(formatDurationShort(.infinity), "")
+        XCTAssertEqual(formatDurationShort(.greatestFiniteMagnitude), "")
+        XCTAssertNil(Estimates.format(.greatestFiniteMagnitude))
     }
 
     func testLanguageSelectionMapsAutomaticToNilAndKeepsBCP47Codes() {

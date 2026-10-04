@@ -79,6 +79,9 @@ final class BackgroundReliabilityTests: XCTestCase {
         let atEnd = try SpeechFileInput(url: url, offset: 2, format: speechFormat)
         let empty = try await atEnd.next()
         XCTAssertNil(empty)
+        let farPastEnd = try SpeechFileInput(url: url, offset: .greatestFiniteMagnitude, format: speechFormat)
+        let farPastEndChunk = try await farPastEnd.next()
+        XCTAssertNil(farPastEndChunk, "a huge finite resume offset clamps to EOF without trapping")
         let canceled = Task { try await input.next() }
         canceled.cancel()
         do { _ = try await canceled.value; XCTFail("Canceled input must throw") }

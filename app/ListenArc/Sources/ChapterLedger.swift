@@ -241,7 +241,11 @@ enum ChapterReducer {
     /// remain. Nothing is split to reach the lower bound.
     static func capDensity(_ chapters: [ChapterCandidate], duration: Double) -> [ChapterCandidate] {
         guard duration.isFinite, duration > 0 else { return chapters }
-        let limit = max(1, Int((duration / 3_600 * maximumPerHour).rounded(.up)))
+        // A publisher-supplied duration may exceed Int even when finite.
+        // A cap above the candidate count cannot remove any chapters.
+        let desiredLimit = (duration / 3_600 * maximumPerHour).rounded(.up)
+        guard desiredLimit < Double(chapters.count) else { return chapters }
+        let limit = max(1, Int(desiredLimit))
         var chapters = chapters
         while chapters.count > limit {
             let lengths = chapters.indices.map { index in

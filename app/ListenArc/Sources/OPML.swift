@@ -72,6 +72,8 @@ enum OPMLImportError: LocalizedError, Equatable {
 /// timeout and the "already subscribed" accounting, so neither owns it.
 @MainActor
 enum OPMLImport {
+    typealias FetchOperation = @Sendable (String) async throws -> ParsedFeed?
+
     struct Summary: Equatable, Sendable {
         var added = 0
         var refreshed = 0
@@ -138,12 +140,22 @@ enum OPMLImport {
     /// goes. Each feed is fetched with a timeout, so a large export takes
     /// minutes and the caller needs something to put on screen.
     static func run(
+        _ data: Data, context: ModelContext, app: AppModel?, pipeline: Pipeline?,
+        progress: @MainActor (Int, Int) -> Void = { _, _ in }
+    ) async throws -> Summary {
+        try await run(data, context: context, app: app, pipeline: pipeline,
+                      fetch: { try await FeedService.fetch($0) }, progress: progress)
+    }
+
+    static func run(
         _ data: Data,
         context: ModelContext,
         app: AppModel?,
         pipeline: Pipeline?,
+        fetch: FetchOperation,
         progress: @MainActor (Int, Int) -> Void = { _, _ in }
     ) async throws -> Summary {
+        try Task.checkCancellation()
         Diagnostics.emit("opml.import", outcome: "started", fields: ["bytes": "\(data.count)"])
         let subscriptions = OPMLParser.parse(data)
         guard !subscriptions.isEmpty else { throw OPMLImportError.noSubscriptions }
@@ -153,15 +165,21 @@ enum OPMLImport {
         progress(0, subscriptions.count)
 
         for subscription in subscriptions {
-            completed += 1
-            progress(completed, subscriptions.count)
+            try Task.checkCancellation()
+            defer { completed += 1; progress(completed, subscriptions.count) }
             let feedURL = subscription.feedURL
             let existing = try? context.fetch(
                 FetchDescriptor<Podcast>(predicate: #Predicate {
                     $0.feedURL == feedURL && $0.isFollowed
                 })).first
 
-            if var parsed = try? await FeedService.fetch(feedURL),
+            let fetched: ParsedFeed?
+            do { fetched = try await fetch(feedURL) }
+            catch is CancellationError { throw CancellationError() }
+            catch let error as URLError where error.code == .cancelled { throw CancellationError() }
+            catch { fetched = nil }
+            try Task.checkCancellation()
+            if var parsed = fetched,
                !parsed.items.isEmpty {
                 if parsed.title.isEmpty { parsed.title = subscription.title }
                 let podcast = try? addPodcast(

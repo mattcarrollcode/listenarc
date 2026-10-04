@@ -20,7 +20,7 @@ extension UpNextSnapshot {
                      show: episode.podcast?.title ?? "",
                      ready: readiness[index],
                      adCount: adCounts[index],
-                     minutesLeft: Int(max(0, episode.duration - episode.playPosition) / 60))
+                     minutesLeft: Int(exactly: (max(0, episode.duration - episode.playPosition) / 60).rounded(.towardZero)) ?? 0)
             },
             readyCount: readiness.filter { $0 }.count,
             total: queued.count,
