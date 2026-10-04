@@ -13,7 +13,7 @@ CHAPTERS FOR EVERY EPISODE
 ListenArc uses the publisher's chapters when there are any, and otherwise writes chapters from the transcript with Apple Intelligence.
 
 PRIVATE BY DESIGN
-There is no ListenArc account or server. Transcription, ad detection and chapters run on your iPhone; audio and transcripts are never uploaded. Optional sync goes through your own iCloud or straight between your devices.
+There is no ListenArc account or server. Transcription, ad detection and chapters run on your iPhone; audio and transcripts are never sent to a ListenArc server. Optional sync goes through your own iCloud or straight between your devices.
 
 AND THE REST
 • One Home screen: your Queue, playlists and shows

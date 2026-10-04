@@ -35,8 +35,8 @@ enum AppDefaults {
     static let prepareOnlyWhileChargingKey = "prepareOnlyWhileCharging"
     static let transcriptChapterIndexExpandedKey = "transcriptChapterIndexExpanded"
     static let addToQueueTopKey = "addToQueueTop"
-    /// Experiment: prepare the next queued episode while playing in the
-    /// background. Off unless someone turns it on in Developer settings.
+    /// Prepare the playing episode, then the Queue, during background audio.
+    /// Enabled by default; Developer settings can disable it for comparison.
     static let prepareWhilePlayingKey = "prepareWhilePlaying"
     static let readinessAtOpenKey = "readinessAtOpen"
     static let hasSeenWelcomeKey = "hasSeenWelcome"
