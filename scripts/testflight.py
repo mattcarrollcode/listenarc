@@ -69,11 +69,12 @@ def request(path, data=None, method=None):
             raise RuntimeError(f"Cannot reach App Store Connect: {error.reason}") from None
 
 
-def listing(path, **filters):
-    query = {f"filter[{key}]": value for key, value in filters.items()}
-    query["limit"] = "200"
-    page = request(path + "?" + urllib.parse.urlencode(query))
+def resource_data(path):
+    """Read a resource or all pages of a collection using the same API origin."""
+    page = request(path)
     result = page["data"]
+    if not isinstance(result, list):
+        return result
     while page.get("links", {}).get("next"):
         next_url = page["links"]["next"]
         if not next_url.startswith(BASE):
@@ -81,6 +82,12 @@ def listing(path, **filters):
         page = request(next_url[len(BASE):])
         result.extend(page["data"])
     return result
+
+
+def listing(path, **filters):
+    query = {f"filter[{key}]": value for key, value in filters.items()}
+    query["limit"] = "200"
+    return resource_data(path + "?" + urllib.parse.urlencode(query))
 
 
 def app_id():

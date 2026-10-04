@@ -60,7 +60,7 @@ class Session:
         self.changes = 0
 
     def get(self, path):
-        return testflight.request(path)["data"]
+        return testflight.resource_data(path)
 
     def patch(self, kind, identifier, current, desired, relationships=None):
         """PATCH only the attributes that differ, and say which."""
@@ -195,6 +195,10 @@ SCREENSHOT_SETS = {
 def screenshots(session, localization):
     """Replace each set with the files in brand/app-store, in name order."""
     print("Screenshots")
+    # Validate every local set before deleting anything in App Store Connect.
+    for display, files in SCREENSHOT_SETS.items():
+        if not files or any(not path.is_file() or path.stat().st_size == 0 for path in files):
+            raise ValueError(f"Missing or empty local screenshots for {display}")
     sets = {s["attributes"]["screenshotDisplayType"]: s for s in
             session.get(f"appStoreVersionLocalizations/{localization}/appScreenshotSets")}
     for display, files in SCREENSHOT_SETS.items():

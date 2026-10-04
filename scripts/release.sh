@@ -123,7 +123,8 @@ if [[ $UPLOAD -eq 1 && -z "$DISTRIBUTE_BUILD" ]]; then
   fi
 fi
 
-if [[ $UPLOAD -eq 1 && ( "$ASC_AUTH_MODE" == api-key || $DISTRIBUTE -eq 1 ) ]]; then
+AUTH_ARGS=()
+if [[ ( "$ASC_AUTH_MODE" == api-key && ( $UPLOAD -eq 1 || -n "${ASC_KEY_PATH:-}" ) ) || ( $UPLOAD -eq 1 && $DISTRIBUTE -eq 1 ) ]]; then
   : "${ASC_KEY_ID:?set ASC_KEY_ID (App Store Connect API key id)}"
   : "${ASC_ISSUER_ID:?set ASC_ISSUER_ID (App Store Connect issuer id)}"
   : "${ASC_KEY_PATH:?set ASC_KEY_PATH (path to AuthKey_<id>.p8)}"
@@ -132,6 +133,13 @@ if [[ $UPLOAD -eq 1 && ( "$ASC_AUTH_MODE" == api-key || $DISTRIBUTE -eq 1 ) ]]; 
   if [[ "$KEY_FILENAME" =~ ^AuthKey_([A-Z0-9]{10})\.p8$ ]]; then
     [[ "${BASH_REMATCH[1]}" == "$ASC_KEY_ID" ]] \
       || fail "ASC_KEY_ID does not match the downloaded AuthKey filename; use the Key ID associated with this .p8 file"
+  fi
+  if [[ "$ASC_AUTH_MODE" == api-key ]]; then
+    AUTH_ARGS=(
+      -authenticationKeyPath "$ASC_KEY_PATH"
+      -authenticationKeyID "$ASC_KEY_ID"
+      -authenticationKeyIssuerID "$ASC_ISSUER_ID"
+    )
   fi
 fi
 
@@ -171,6 +179,7 @@ xcodebuild archive \
   -destination 'generic/platform=iOS' \
   -archivePath "$ARCHIVE" \
   -allowProvisioningUpdates \
+  ${AUTH_ARGS[@]+"${AUTH_ARGS[@]}"} \
   MARKETING_VERSION="$MARKETING_VERSION" \
   CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
   LISTENARC_GIT_COMMIT="$COMMIT" \
@@ -188,10 +197,19 @@ fi
 # Confirm what actually landed in the bundle rather than trusting the flags.
 PLIST="$ARCHIVE/Products/Applications/ListenArc.app/Info.plist"
 [[ -f "$PLIST" ]] || fail "archive is missing ListenArc.app/Info.plist"
-echo "archived as $("$PLIST_BUDDY" -c 'Print CFBundleShortVersionString' "$PLIST") \
-($("$PLIST_BUDDY" -c 'Print CFBundleVersion' "$PLIST")) \
-commit $("$PLIST_BUDDY" -c 'Print ListenArcGitCommit' "$PLIST") \
-source $("$PLIST_BUDDY" -c 'Print ListenArcSourceHash' "$PLIST")"
+ARCHIVED_VERSION="$("$PLIST_BUDDY" -c 'Print CFBundleShortVersionString' "$PLIST")"
+ARCHIVED_BUILD="$("$PLIST_BUDDY" -c 'Print CFBundleVersion' "$PLIST")"
+ARCHIVED_COMMIT="$("$PLIST_BUDDY" -c 'Print ListenArcGitCommit' "$PLIST")"
+ARCHIVED_SOURCE="$("$PLIST_BUDDY" -c 'Print ListenArcSourceHash' "$PLIST")"
+[[ "$ARCHIVED_VERSION" == "$MARKETING_VERSION" && "$ARCHIVED_BUILD" == "$BUILD_NUMBER" \
+   && "$ARCHIVED_COMMIT" == "$COMMIT" && "$ARCHIVED_SOURCE" == "$SOURCE_HASH" ]] \
+  || fail "archived build identity differs from the requested source; refusing export (archive: $ARCHIVE)"
+echo "archived as $ARCHIVED_VERSION ($ARCHIVED_BUILD) commit $ARCHIVED_COMMIT source $ARCHIVED_SOURCE"
+# Project generation also writes build inputs. Refuse to publish an identity
+# calculated before a generator change or an edit made while archiving.
+eval "$("$REPO_ROOT/scripts/build-number.sh" | sed 's/^/AFTER_/')"
+[[ "$AFTER_BUILD_NUMBER" == "$BUILD_NUMBER" && "$AFTER_SOURCE_HASH" == "$SOURCE_HASH" \
+   && "$AFTER_COMMIT" == "$COMMIT" ]] || fail "source changed while archiving; rerun the release"
 
 # ------------------------------------------------------------------- export
 
@@ -220,13 +238,7 @@ EXPORT_ARGS=(
   -exportPath "$EXPORT_DIR"
   -allowProvisioningUpdates
 )
-if [[ $UPLOAD -eq 1 && "$ASC_AUTH_MODE" == api-key ]]; then
-  EXPORT_ARGS+=(
-    -authenticationKeyPath "$ASC_KEY_PATH"
-    -authenticationKeyID "$ASC_KEY_ID"
-    -authenticationKeyIssuerID "$ASC_ISSUER_ID"
-  )
-fi
+if [[ ${#AUTH_ARGS[@]} -gt 0 ]]; then EXPORT_ARGS+=("${AUTH_ARGS[@]}"); fi
 
 EXPORT_LOG="$BUILD_DIR/export.log"
 set +e

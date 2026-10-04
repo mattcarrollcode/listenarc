@@ -8,6 +8,24 @@ tf = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(tf)
 
 
+def test_collection_reads_every_page(monkeypatch):
+    pages = {"apps/a/betaGroups": {"data": [{"id": "first"}], "links": {"next": tf.BASE + "next-page"}},
+             "next-page": {"data": [{"id": "last"}]}}
+    monkeypatch.setattr(tf, "request", lambda path: pages[path])
+    assert tf.resource_data("apps/a/betaGroups") == [{"id": "first"}, {"id": "last"}]
+
+
+def test_collection_rejects_a_different_pagination_origin(monkeypatch):
+    monkeypatch.setattr(tf, "request", lambda path: {"data": [], "links": {"next": "https://example.com/next"}})
+    with pytest.raises(RuntimeError, match="pagination URL"):
+        tf.resource_data("apps")
+
+
+def test_single_resource_remains_an_object(monkeypatch):
+    monkeypatch.setattr(tf, "request", lambda path: {"data": {"id": "app"}})
+    assert tf.resource_data("apps/app") == {"id": "app"}
+
+
 def test_processing_compliance_and_assignment(monkeypatch):
     calls = []
     builds = iter([[], [{"id": "b", "attributes": {"processingState": "PROCESSING"}}],

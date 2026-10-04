@@ -40,11 +40,8 @@ def release_repo(tmp_path: Path) -> tuple[Path, dict[str, str]]:
     executable(bin_dir / "xcodegen", "#!/bin/sh\nexit 0\n")
     executable(
         bin_dir / "plistbuddy",
-        "#!/bin/sh\ncase \"$2\" in\n"
-        "*CFBundleShortVersionString*) echo 1.0;;\n"
-        "*CFBundleVersion*) echo 1.1;;\n"
-        "*ListenArcGitCommit*) echo abc123;;\n"
-        "*) echo deadbeef;;\nesac\n",
+        "#!/usr/bin/env python3\nimport plistlib, sys\n"
+        "print(plistlib.loads(open(sys.argv[3], 'rb').read())[sys.argv[2].split()[1]])\n",
     )
     executable(
         bin_dir / "xcodebuild",
@@ -52,9 +49,19 @@ def release_repo(tmp_path: Path) -> tuple[Path, dict[str, str]]:
         'if [[ -n "${STUB_ARGUMENT_LOG:-}" ]]; then printf "%s\\n" "$@" >> "$STUB_ARGUMENT_LOG"; fi\n'
         "if [[ \" $* \" == *\" archive \"* ]]; then\n"
         "  [[ ${STUB_ARCHIVE_FAIL:-0} != 1 ]] || exit 42\n"
+        "  original=(\"$@\")\n"
         "  while [[ $# -gt 0 ]]; do [[ $1 == -archivePath ]] && { shift; archive=$1; }; shift; done\n"
         "  mkdir -p \"$archive/Products/Applications/ListenArc.app\"\n"
-        "  : > \"$archive/Products/Applications/ListenArc.app/Info.plist\"\n"
+        "  python3 - \"$archive/Products/Applications/ListenArc.app/Info.plist\" \"${original[@]}\" <<'PY'\n"
+        "import os, pathlib, plistlib, sys\n"
+        "values = dict(arg.split('=', 1) for arg in sys.argv[2:] if '=' in arg)\n"
+        "fields = {'CFBundleShortVersionString': 'MARKETING_VERSION', 'CFBundleVersion': 'CURRENT_PROJECT_VERSION',\n"
+        "          'ListenArcGitCommit': 'LISTENARC_GIT_COMMIT', 'ListenArcSourceHash': 'LISTENARC_SOURCE_HASH'}\n"
+        "info = {key: values[value] for key, value in fields.items()}\n"
+        "if os.environ.get('STUB_WRONG_BUILD'): info['CFBundleVersion'] = '0.0'\n"
+        "pathlib.Path(sys.argv[1]).write_bytes(plistlib.dumps(info))\n"
+        "PY\n"
+        "  if [[ ${STUB_EDIT_SOURCE:-0} == 1 ]]; then printf '// changed\\n' >> app/ListenArc/Sources/App.swift; fi\n"
         "  exit 0\n"
         "fi\n"
         "[[ ${STUB_EXPORT_FAIL:-0} != 1 ]] || exit 43\n"
@@ -104,6 +111,37 @@ def test_success_needs_no_filtered_console_lines(release_repo: tuple[Path, dict[
     assert result.returncode == 0, result.stderr
     assert "Exported" in result.stdout
     assert "ListenArc.ipa" not in result.stderr
+
+
+def test_archive_identity_mismatch_refuses_export(release_repo):
+    repo, env = release_repo
+    env["STUB_WRONG_BUILD"] = "1"
+    result = run_release(repo, env, "--no-upload")
+    assert result.returncode != 0
+    assert "archived build identity differs" in result.stderr
+    assert "Exporting" not in result.stdout
+
+
+def test_source_changed_during_archive_refuses_export(release_repo):
+    repo, env = release_repo
+    env["STUB_EDIT_SOURCE"] = "1"
+    result = run_release(repo, env, "--no-upload")
+    assert result.returncode != 0
+    assert "source changed while archiving" in result.stderr
+    assert "Exporting" not in result.stdout
+
+
+def test_configured_api_key_signs_archive_and_offline_export(release_repo):
+    repo, env = release_repo
+    key = repo / "key.p8"
+    key.write_text("test-only placeholder\n")
+    args = repo.parent / "xcode-arguments.txt"
+    env.update(ASC_KEY_ID="TEST_KEY", ASC_ISSUER_ID="TEST_ISSUER", ASC_KEY_PATH=str(key),
+               STUB_ARGUMENT_LOG=str(args))
+    result = run_release(repo, env, "--no-upload")
+    assert result.returncode == 0, result.stderr
+    assert args.read_text().count("-authenticationKeyPath\n") == 2
+    assert "Uploaded" not in result.stdout
 
 
 @pytest.mark.parametrize("change", ["new", "modified", "deleted", "package", "transfer", "transfer_manifest", "Shared", "Widgets", "Watch"])

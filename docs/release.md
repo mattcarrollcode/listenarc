@@ -18,7 +18,11 @@ everything the release needs lives. The launch plan is
 3. **Upload**: `scripts/release.sh` from a clean `main`. It archives, exports
    with the App Store Connect API key, uploads and adds the build to
    `ASC_BETA_GROUP_ID`. The build number comes from the source
-   (`scripts/build-number.sh`).
+   (`scripts/build-number.sh`). Before export, the script checks the archive's
+   version, build, commit and source hash and confirms the source did not
+   change during archiving. API-key signing is used for both archive and
+   export when configured, including `--no-upload`; without a configured key,
+   a local `--no-upload` export uses the account in Xcode.
 4. **Check the IPA** when signing or capabilities change:
    `scripts/release.sh --no-upload`, then
    `codesign -d --entitlements - --xml Payload/ListenArc.app | plutil -p -`

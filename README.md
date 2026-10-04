@@ -36,7 +36,8 @@ xcodebuild -project app/ListenArc.xcodeproj -scheme ListenArc \
   -configuration Debug -destination 'generic/platform=iOS Simulator' \
   -derivedDataPath /private/tmp/listenarc-derived CODE_SIGNING_ALLOWED=NO build
 
-scripts/verify.sh all          # fast + corpus + simulator tiers
+PATH="$PWD/ad-detection-model/.venv/bin:$PATH" scripts/verify.sh all
+                              # fast + corpus + simulator tiers
 ```
 
 Tiers, the pre-merge receipt and Watch installs are in
