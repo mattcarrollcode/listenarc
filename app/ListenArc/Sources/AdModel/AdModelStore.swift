@@ -50,13 +50,17 @@ actor AdModelStore {
     /// installed there or a different bundled release shipped with this build.
     func installBundledReleaseIfNeeded() {
         guard ModernBERTFeatureFlag.isEnabled(), let bundled = bundledRelease else { return }
-        // Compare the small manifest, not the 290 MB model: it binds every
-        // resource hash, and selectedAdapter() fully validates the installed
-        // bytes the first time it loads them.
+        // Compare both small descriptors, not the 290 MB model. The manifest
+        // binds model resources; the engine policy can change independently.
         func descriptor(_ directory: URL) -> Data? {
-            try? Data(contentsOf: directory.appending(path: "manifest.json"))
+            guard let manifest = try? Data(contentsOf: directory.appending(path: "manifest.json")),
+                  let policy = try? Data(contentsOf: directory.appending(path: "engine-policy.json")) else { return nil }
+            return try? JSONEncoder().encode([manifest, policy])
         }
-        let bundledDescriptor = descriptor(bundled)
+        guard let bundledDescriptor = descriptor(bundled) else {
+            bundledInstallFailure = "Bundled model not installed: missing or unreadable manifest or engine policy."
+            return
+        }
         if bundledDescriptor == installedBundledDescriptor { return }
         if descriptor(modelsDirectory) == bundledDescriptor {
             installedBundledDescriptor = bundledDescriptor

@@ -71,7 +71,9 @@ def verify(receipt_path: Path, root: Path, archive: Path | None = None) -> dict:
         if relative.is_absolute() or ".." in relative.parts:
             raise ValueError(f"unsafe receipt path: {name}")
         path = root.joinpath(*relative.parts)
-        if path.is_symlink() or not path.is_file() or _sha256(path) != expected:
+        if (not path.resolve().is_relative_to(root)
+                or any(parent.is_symlink() for parent in (path, *path.parents) if parent != root and root in parent.parents)
+                or not path.is_file() or _sha256(path) != expected):
             raise ValueError(f"source file missing or changed: {name}")
     return receipt
 

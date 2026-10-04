@@ -29,6 +29,22 @@ def _fixture_repository(root: Path) -> str:
 
 
 class BundleTests(unittest.TestCase):
+    def test_verify_rejects_a_symlinked_source_directory(self):
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory)
+            root = base / "listenarc"
+            root.mkdir()
+            outside = base / "outside"
+            outside.mkdir()
+            source_file = outside / "train.py"
+            source_file.write_text("print('train')\n")
+            (root / "ad-detection-model").symlink_to(outside, target_is_directory=True)
+            receipt = base / "SOURCE-RECEIPT.json"
+            receipt.write_text(json.dumps({"kind": "listenarc-source-bundle-v1", "commit": "a" * 40,
+                "files": {"ad-detection-model/train.py": bundle._sha256(source_file)}}))
+            with self.assertRaisesRegex(ValueError, "missing or changed"):
+                bundle.verify(receipt, root)
+
     def test_create_extract_verify_and_detect_tampering(self):
         with tempfile.TemporaryDirectory() as directory:
             repository = Path(directory) / "repository"

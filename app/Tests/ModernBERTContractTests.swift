@@ -124,6 +124,39 @@ final class ModernBERTContractTests: XCTestCase {
         XCTAssertEqual(aside.count, 1, "the old release is kept, not deleted")
     }
 
+    func testMissingBundledDescriptorsReportInstallationFailure() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "missing-model-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = AdModelStore(modelsDirectory: root.appending(path: "active"),
+                                 bundledRelease: root.appending(path: "bundled"))
+        let snapshot = try await store.detectionReleaseSnapshot()
+        XCTAssertNil(snapshot.adapter)
+        XCTAssertNotNil(snapshot.modelLoadFailure)
+        guard case .failed = await store.availability() else { return XCTFail("Missing bundled descriptors must not appear absent") }
+    }
+
+    func testBundledPolicyChangeIsInstalledWithoutChangingTheModelManifest() async throws {
+        let bundled = try makeArtifact(qualified: false)
+        defer { try? FileManager.default.removeItem(at: bundled) }
+        let policy = try XCTUnwrap(Bundle.main.url(forResource: "engine-policy", withExtension: "json", subdirectory: "AdModel")
+            ?? Bundle.main.url(forResource: "engine-policy", withExtension: "json"))
+        let policyURL = bundled.appending(path: "engine-policy.json")
+        try FileManager.default.copyItem(at: policy, to: policyURL)
+        let root = FileManager.default.temporaryDirectory.appending(path: "policy-update-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let models = root.appending(path: "models")
+        let store = AdModelStore(modelsDirectory: models, bundledRelease: bundled,
+            makeModernBERTAdapter: { TestModernBERTAdapter(version: $0.identity) })
+        let first = try await store.detectionReleaseSnapshot()
+        // JSON whitespace changes the release identity without retuning any rule.
+        var changed = try Data(contentsOf: policyURL)
+        changed.append(Data("\n".utf8))
+        try changed.write(to: policyURL, options: .atomic)
+        let updated = try await store.detectionReleaseSnapshot()
+        XCTAssertNotEqual(first.identity, updated.identity)
+        XCTAssertEqual(try Data(contentsOf: models.appending(path: "engine-policy.json")), changed)
+    }
+
     private func makeArtifact(qualified: Bool, artifactID: String = "modernbert-test") throws -> URL {
         try ModernBERTTestArtifacts.make(qualified: qualified, artifactID: artifactID)
     }
