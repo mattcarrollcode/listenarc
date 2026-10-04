@@ -192,6 +192,28 @@ final class BackgroundRecoveryTests: XCTestCase {
         XCTAssertFalse(BackgroundDownloader.inFlightGUIDs.contains(episode.guid))
     }
 
+    func testReconciliationUsesTheExactProgressiveFileInsteadOfAnOlderCachedResponse() throws {
+        let context = try makeContext()
+        let episode = makeEpisode("progressive-recovery")
+        context.insert(episode)
+        try context.save()
+        let url = try XCTUnwrap(URL(string: episode.enclosureURL))
+        let oldName = BackgroundDownloader.fileName(for: episode.episodeID, url: url)
+        let name = "progressive-recovery-\(UUID().uuidString).mp3"
+        let directory = BackgroundDownloader.audioDirectory
+        for file in [oldName, name] {
+            try Data("ID3audio".utf8).write(to: directory.appending(path: file))
+        }
+        defer {
+            for file in [oldName, name] { try? FileManager.default.removeItem(at: directory.appending(path: file)) }
+            BackgroundDownloader.clearInFlight(episode.episodeID)
+        }
+        BackgroundDownloader.markInFlight(episode.episodeID, episodeID: episode.episodeID, fileName: name)
+        XCTAssertTrue(BackgroundWork.reconcileDownloads(in: context))
+        XCTAssertEqual(episode.localFileName, name)
+        XCTAssertNil(BackgroundDownloader.inFlightFileNames[episode.episodeID])
+    }
+
     func testLegacyTransferMappingPreventsCrossFeedGUIDAmbiguity() throws {
         let context = try makeContext()
         let first = makeEpisode("shared-guid")

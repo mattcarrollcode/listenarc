@@ -95,13 +95,21 @@ final class BackgroundDownloader: NSObject, URLSessionDownloadDelegate, @uncheck
     private static let inFlightKey = "backgroundDownloadsInFlight"
     private static let mappingKey = "backgroundDownloadEpisodeMappings"
     private static let resolvedMappingKey = "backgroundDownloadResolvedEpisodeMappings"
+    private static let fileNameMappingKey = "backgroundDownloadFileNames"
+
+    static var inFlightFileNames: [String: String] {
+        UserDefaults.standard.dictionary(forKey: fileNameMappingKey) as? [String: String] ?? [:]
+    }
 
     static var inFlightGUIDs: [String] {
         UserDefaults.standard.stringArray(forKey: inFlightKey) ?? []
     }
 
     static func markInFlight(_ guid: String, legacyGUID: String? = nil,
-                             episodeID: String? = nil) {
+                             episodeID: String? = nil, fileName: String? = nil) {
+        var fileNames = inFlightFileNames
+        fileNames[guid] = fileName
+        UserDefaults.standard.set(fileNames, forKey: fileNameMappingKey)
         var guids = Set(inFlightGUIDs)
         _ = guids.insert(guid)
         UserDefaults.standard.set(guids.sorted(), forKey: inFlightKey)
@@ -126,6 +134,9 @@ final class BackgroundDownloader: NSObject, URLSessionDownloadDelegate, @uncheck
         var resolved = resolvedEpisodeMappings
         resolved.removeValue(forKey: guid)
         UserDefaults.standard.set(resolved, forKey: resolvedMappingKey)
+        var fileNames = inFlightFileNames
+        fileNames.removeValue(forKey: guid)
+        UserDefaults.standard.set(fileNames, forKey: fileNameMappingKey)
     }
 
     static var inFlightMappings: [String: String] {
@@ -169,6 +180,9 @@ final class BackgroundDownloader: NSObject, URLSessionDownloadDelegate, @uncheck
     @MainActor
     func cancelTransfers(for identifiers: Set<String>) {
         guard !identifiers.isEmpty else { return }
+        if let id = ProgressiveDownloads.shared.episodeID, identifiers.contains(id) {
+            ProgressiveDownloads.shared.cancel()
+        }
         let tracked = Set(Self.inFlightGUIDs).intersection(identifiers)
         for identifier in tracked { Self.clearInFlight(identifier) }
         Task { [weak self] in
@@ -185,6 +199,7 @@ final class BackgroundDownloader: NSObject, URLSessionDownloadDelegate, @uncheck
     /// from these task IDs before restored artifacts become visible.
     @MainActor
     func cancelForLibraryTransfer() async {
+        ProgressiveDownloads.shared.cancel()
         let tasks = await session.allTasks
         let identifiers = Set(tasks.compactMap(\.taskDescription)).union(Self.inFlightGUIDs)
         let waiters = cancelTransferState(tasks: tasks, identifiers: identifiers)
@@ -218,7 +233,18 @@ final class BackgroundDownloader: NSObject, URLSessionDownloadDelegate, @uncheck
 
     /// Wake the session so downloads that finished while we were dead are
     /// delivered, and re-attach any files already on disk.
-    func activate() { _ = session }
+    func activate() {
+        _ = session
+        Task { @MainActor in
+            // Unlike background URL sessions, an unfinished progressive
+            // transfer cannot survive process termination.
+            for (id, name) in Self.inFlightFileNames
+            where !ProgressiveDownloads.shared.isActive(for: id)
+                && !DownloadStore.isValidCachedFile(Self.audioDirectory.appending(path: name)) {
+                Self.clearInFlight(id)
+            }
+        }
+    }
 
     @MainActor
     func download(guid: String, legacyGUID: String? = nil, from urlString: String,

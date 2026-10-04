@@ -234,6 +234,17 @@ enum BackgroundWork {
         BackgroundRuntime.endSystemTask(grant)
     }
 
+    /// Streaming downloads also become durable audio even when no preparation
+    /// job was waiting for them. Failed saves keep the transfer mapping for retry.
+    static func resumeAfterProgressiveDownload() {
+        guard let context = contextProvider?() else { return }
+        let pipeline = pipelineProvider?()
+        if reconcileDownloads(in: context, pipeline: pipeline), let pipeline {
+            PreparationScheduler.reconcile(context: context, pipeline: pipeline,
+                                           reason: "progressive_download")
+        }
+    }
+
     /// The false reconciliation result is only "nothing was attached here."
     /// In the suspended-but-alive path it is positive evidence of work: the
     /// waiting continuation already took delivery and is walking into the next
@@ -454,6 +465,7 @@ enum BackgroundWork {
 
         let mappings = BackgroundDownloader.inFlightMappings
         let resolvedMappings = BackgroundDownloader.resolvedEpisodeMappings
+        let fileNames = BackgroundDownloader.inFlightFileNames
         var changed = false
         var reconciledTransfers: [String] = []
         var staged: [EpisodeAudioAttachment] = []
@@ -479,7 +491,8 @@ enum BackgroundWork {
             guard let url = URL(string: episode.enclosureURL) else { continue }
             let currentName = BackgroundDownloader.fileName(for: transferID, url: url)
             let legacyName = BackgroundDownloader.fileName(for: episode.guid, url: url)
-            guard let name = [currentName, legacyName].first(where: present.contains),
+            let candidates = fileNames[transferID].map { [$0] } ?? [currentName, legacyName]
+            guard let name = candidates.first(where: present.contains),
                   DownloadStore.isValidCachedFile(
                     BackgroundDownloader.audioDirectory.appending(path: name)) else {
                 continue

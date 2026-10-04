@@ -115,7 +115,7 @@ enum DownloadStore {
                   values.isRegularFile == true else { return false }
             let age = now.timeIntervalSince(values.contentModificationDate ?? now)
             let name = url.lastPathComponent
-            if name.hasPrefix(".staging-") || name.hasPrefix(".invalid-") {
+            if name.hasPrefix(".staging-") || name.hasPrefix(".invalid-") || name.hasPrefix(".progressive-") {
                 return age > 86_400
             }
             guard !name.hasPrefix("."), age > grace,
@@ -133,6 +133,7 @@ enum DownloadStore {
             predicate: #Predicate { $0.localFileName != nil })
         guard let episodes = try? context.fetch(downloaded) else { return }
         let referenced = Set(episodes.compactMap(\.localFileName))
+            .union(BackgroundDownloader.inFlightFileNames.values)
         let protected = Set(BackgroundDownloader.inFlightGUIDs.map(BackgroundDownloader.fileStem))
         let directory = BackgroundDownloader.audioDirectory
         Task.detached(priority: .utility) {

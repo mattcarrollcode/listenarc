@@ -83,7 +83,8 @@ final class UnsubscribeTests: XCTestCase {
         let transferStem = BackgroundDownloader.fileStem(for: "transfer")
         for (name, modified) in [
             ("kept.mp3", old), ("orphan.mp3", old), ("\(transferStem).m4a", old),
-            ("recent.mp3", Date.now), (".staging-old", old), (".staging-new", Date.now)
+            ("recent.mp3", Date.now), (".staging-old", old), (".staging-new", Date.now),
+            (".progressive-old", old), (".progressive-new", Date.now)
         ] {
             let url = directory.appending(path: name)
             try Data([1]).write(to: url)
@@ -94,6 +95,6 @@ final class UnsubscribeTests: XCTestCase {
         let found = DownloadStore.orphanedFiles(
             in: directory, referenced: ["kept.mp3"], protectedStems: [transferStem])
 
-        XCTAssertEqual(Set(found.map(\.lastPathComponent)), ["orphan.mp3", ".staging-old"])
+        XCTAssertEqual(Set(found.map(\.lastPathComponent)), ["orphan.mp3", ".staging-old", ".progressive-old"])
     }
 }

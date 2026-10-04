@@ -45,7 +45,8 @@ final class ProgressiveAudioLoader: NSObject, AVAssetResourceLoaderDelegate, URL
     init(episodeID: String, remoteURL: URL) {
         self.episodeID = episodeID
         self.remoteURL = remoteURL
-        fileName = BackgroundDownloader.fileName(for: episodeID, url: remoteURL)
+        let base = BackgroundDownloader.fileName(for: episodeID, url: remoteURL) as NSString
+        fileName = "\(base.deletingPathExtension)-\(UUID().uuidString).\(base.pathExtension)"
         destinationURL = BackgroundDownloader.audioDirectory.appending(path: fileName)
         partialURL = BackgroundDownloader.audioDirectory.appending(path: ".progressive-\(UUID().uuidString)")
         var components = URLComponents()
@@ -243,64 +244,103 @@ final class ProgressiveAudioLoader: NSObject, AVAssetResourceLoaderDelegate, URL
 @MainActor
 @Observable
 final class ProgressiveDownloads {
-    static let shared = ProgressiveDownloads()
+    static let shared = ProgressiveDownloads(
+        startLoader: { loader in
+            BackgroundDownloader.markInFlight(loader.episodeID, episodeID: loader.episodeID,
+                                              fileName: loader.fileName)
+            loader.start()
+        },
+        stopTracking: { BackgroundDownloader.clearInFlight($0) },
+        completed: { BackgroundWork.resumeAfterProgressiveDownload() })
 
     private(set) var episodeID: String?
     /// 0...1 while downloading; nil otherwise.
     private(set) var fraction: Double?
     @ObservationIgnored private var loader: ProgressiveAudioLoader?
-    @ObservationIgnored private var waiters: [CheckedContinuation<String, Error>] = []
+    @ObservationIgnored private var transferID: UUID?
+    @ObservationIgnored private var waiters: [UUID: CheckedContinuation<String, Error>] = [:]
+    @ObservationIgnored private let startLoader: (ProgressiveAudioLoader) -> Void
+    @ObservationIgnored private let inFlight: () -> [String]
+    @ObservationIgnored private let stopTracking: (String) -> Void
+    @ObservationIgnored private let completed: () -> Void
     /// Episodes whose progressive download became their file.
     @ObservationIgnored private(set) var completedFiles: [String: String] = [:]
     /// Told when a download ends, so playback can fall back to streaming.
     @ObservationIgnored var onFailure: ((String) -> Void)?
+
+    init(startLoader: @escaping (ProgressiveAudioLoader) -> Void = { $0.start() },
+         inFlight: @escaping () -> [String] = { BackgroundDownloader.inFlightGUIDs },
+         stopTracking: @escaping (String) -> Void = { _ in },
+         completed: @escaping () -> Void = {}) {
+        self.startLoader = startLoader
+        self.inFlight = inFlight
+        self.stopTracking = stopTracking
+        self.completed = completed
+    }
 
     func isActive(for episodeID: String) -> Bool { self.episodeID == episodeID && loader != nil }
 
     /// A loader for `episode`, or nil when it should stream as before: it has
     /// a file already, or a background transfer for it is in flight.
     func begin(episodeID id: String, legacyGUID: String, remoteURL: URL) -> ProgressiveAudioLoader? {
-        let inFlight = Set(BackgroundDownloader.inFlightGUIDs)
+        if isActive(for: id), let loader, loader.remoteURL == remoteURL { return loader }
+        let inFlight = Set(inFlight()).subtracting(episodeID.map { [$0] } ?? [])
         guard !inFlight.contains(id), !inFlight.contains(legacyGUID) else { return nil }
-        if isActive(for: id), let loader { return loader }
         cancel()
+        let transferID = UUID()
         let loader = ProgressiveAudioLoader(episodeID: id, remoteURL: remoteURL)
-        loader.onProgress = { received, total in
-            Task { @MainActor in
-                guard ProgressiveDownloads.shared.episodeID == id, total > 0 else { return }
-                ProgressiveDownloads.shared.fraction = min(1, Double(received) / Double(total))
+        loader.onProgress = { [weak self] received, total in
+            Task { @MainActor [weak self] in
+                guard let self, self.transferID == transferID, total > 0 else { return }
+                self.fraction = min(1, Double(received) / Double(total))
             }
         }
-        loader.onFinish = { result in
-            Task { @MainActor in ProgressiveDownloads.shared.finish(id, result) }
+        loader.onFinish = { [weak self] result in
+            Task { @MainActor [weak self] in self?.finish(id, transferID: transferID, result) }
         }
         self.loader = loader
+        self.transferID = transferID
+        completedFiles[id] = nil
         episodeID = id
         fraction = 0
-        loader.start()
+        startLoader(loader)
         return loader
     }
 
     /// For the background downloader: the file name once this episode's
     /// progressive download completes, or nil when none is running.
     func awaitCompletion(of id: String) async throws -> String? {
+        try Task.checkCancellation()
         guard isActive(for: id) else { return nil }
-        return try await withCheckedThrowingContinuation { waiters.append($0) }
+        let waiterID = UUID()
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                if Task.isCancelled { continuation.resume(throwing: CancellationError()) }
+                else { waiters[waiterID] = continuation }
+            }
+        } onCancel: {
+            Task { @MainActor [weak self] in
+                self?.waiters.removeValue(forKey: waiterID)?.resume(throwing: CancellationError())
+            }
+        }
     }
 
     func cancel() {
         loader?.cancel()
+        if let episodeID { stopTracking(episodeID) }
         loader = nil
+        transferID = nil
         let waiting = waiters
         waiters.removeAll()
-        for waiter in waiting { waiter.resume(throwing: CancellationError()) }
+        for waiter in waiting.values { waiter.resume(throwing: CancellationError()) }
         episodeID = nil
         fraction = nil
     }
 
-    private func finish(_ id: String, _ result: Result<String, Error>) {
-        guard episodeID == id else { return }
+    private func finish(_ id: String, transferID: UUID, _ result: Result<String, Error>) {
+        guard self.transferID == transferID else { return }
         loader = nil
+        self.transferID = nil
         episodeID = nil
         fraction = nil
         let waiting = waiters
@@ -308,10 +348,12 @@ final class ProgressiveDownloads {
         switch result {
         case .success(let name):
             completedFiles[id] = name
-            for waiter in waiting { waiter.resume(returning: name) }
+            completed()
+            for waiter in waiting.values { waiter.resume(returning: name) }
             NotificationCenter.default.post(name: .listenArcProgressiveDownloadFinished, object: id)
         case .failure(let error):
-            for waiter in waiting { waiter.resume(throwing: error) }
+            stopTracking(id)
+            for waiter in waiting.values { waiter.resume(throwing: error) }
             onFailure?(id)
         }
     }

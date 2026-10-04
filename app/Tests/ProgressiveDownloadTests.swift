@@ -8,6 +8,97 @@ import XCTest
 /// Content-Length), for example from a local test server.
 @MainActor
 final class ProgressiveDownloadTests: XCTestCase {
+    func testRestartIgnoresOldProgressAndCompletionForTheSameEpisode() async throws {
+        let downloads = ProgressiveDownloads(startLoader: { _ in }, inFlight: { [] })
+        let url = try XCTUnwrap(URL(string: "https://example.com/episode.mp3"))
+        let old = try XCTUnwrap(downloads.begin(episodeID: "episode", legacyGUID: "guid", remoteURL: url))
+        downloads.cancel()
+        let replacement = try XCTUnwrap(downloads.begin(episodeID: "episode", legacyGUID: "guid", remoteURL: url))
+        XCTAssertNotEqual(old.fileName, replacement.fileName,
+                          "restarting must not reuse bytes from an earlier dynamic-ad response")
+        old.onProgress?(90, 100)
+        old.onFinish?(.success("old.mp3"))
+        await drainCallbacks()
+        XCTAssertTrue(downloads.isActive(for: "episode"))
+        XCTAssertEqual(downloads.fraction, 0)
+        XCTAssertNil(downloads.completedFiles["episode"])
+        replacement.onProgress?(20, 100)
+        await drainCallbacks()
+        XCTAssertEqual(downloads.fraction, 0.2)
+        replacement.onFinish?(.success("new.mp3"))
+        await drainCallbacks()
+        XCTAssertFalse(downloads.isActive(for: "episode"))
+        XCTAssertEqual(downloads.completedFiles["episode"], "new.mp3")
+    }
+
+    func testChangedEnclosureStartsANewTransfer() throws {
+        let downloads = ProgressiveDownloads(startLoader: { _ in }, inFlight: { [] })
+        defer { downloads.cancel() }
+        let firstURL = try XCTUnwrap(URL(string: "https://example.com/first.mp3"))
+        let secondURL = try XCTUnwrap(URL(string: "https://example.com/second.mp3"))
+        let first = try XCTUnwrap(downloads.begin(episodeID: "episode", legacyGUID: "guid", remoteURL: firstURL))
+        XCTAssertTrue(downloads.begin(episodeID: "episode", legacyGUID: "guid", remoteURL: firstURL) === first)
+        let second = try XCTUnwrap(downloads.begin(episodeID: "episode", legacyGUID: "guid", remoteURL: secondURL))
+        XCTAssertFalse(first === second)
+        XCTAssertEqual(second.remoteURL, secondURL)
+    }
+
+    func testActiveTransferIsReusedAndCompletionKeepsRecoveryTracking() async throws {
+        var tracked: [String] = []
+        var completed = false
+        let downloads = ProgressiveDownloads(startLoader: { tracked.append($0.episodeID) },
+            inFlight: { tracked }, stopTracking: { id in tracked.removeAll { $0 == id } },
+            completed: { completed = true })
+        let url = try XCTUnwrap(URL(string: "https://example.com/episode.mp3"))
+        let loader = try XCTUnwrap(downloads.begin(episodeID: "episode", legacyGUID: "guid", remoteURL: url))
+        XCTAssertTrue(downloads.begin(episodeID: "episode", legacyGUID: "guid", remoteURL: url) === loader)
+        loader.onFinish?(.success(loader.fileName))
+        await drainCallbacks()
+        XCTAssertTrue(completed)
+        XCTAssertEqual(tracked, ["episode"], "save/recovery owns clearing a completed transfer")
+    }
+
+    func testCancellationClearsRecoveryTracking() throws {
+        var tracked: [String] = []
+        let downloads = ProgressiveDownloads(startLoader: { tracked.append($0.episodeID) },
+            inFlight: { tracked }, stopTracking: { id in tracked.removeAll { $0 == id } })
+        let url = try XCTUnwrap(URL(string: "https://example.com/episode.mp3"))
+        _ = downloads.begin(episodeID: "episode", legacyGUID: "guid", remoteURL: url)
+        downloads.cancel()
+        XCTAssertTrue(tracked.isEmpty)
+    }
+
+    func testCancellingPreparationWaitDoesNotCancelThePlaybackDownload() async throws {
+        let downloads = ProgressiveDownloads(startLoader: { _ in }, inFlight: { [] })
+        defer { downloads.cancel() }
+        let url = try XCTUnwrap(URL(string: "https://example.com/episode.mp3"))
+        let loader = try XCTUnwrap(downloads.begin(episodeID: "episode", legacyGUID: "guid", remoteURL: url))
+        let waiting = expectation(description: "preparation waiting")
+        let cancelled = expectation(description: "preparation cancelled")
+        let task = Task { @MainActor in
+            waiting.fulfill()
+            do {
+                _ = try await downloads.awaitCompletion(of: "episode")
+                XCTFail("Cancelled preparation should throw")
+            } catch is CancellationError { cancelled.fulfill() }
+            catch { XCTFail("Unexpected error: \(error)") }
+        }
+        await fulfillment(of: [waiting], timeout: 2)
+        task.cancel()
+        await fulfillment(of: [cancelled], timeout: 2)
+        XCTAssertTrue(downloads.isActive(for: "episode"))
+        loader.onFinish?(.success("episode.mp3"))
+        await drainCallbacks()
+        XCTAssertEqual(downloads.completedFiles["episode"], "episode.mp3")
+    }
+
+    private func drainCallbacks() async {
+        // Delegate callbacks hop onto the main actor before updating state.
+        let drained = expectation(description: "delegate callbacks drained")
+        Task { @MainActor in drained.fulfill() }
+        await fulfillment(of: [drained], timeout: 2)
+    }
+
     func testPlaybackStartsBeforeTheDownloadEndsAndTheFileBecomesTheDownload() async throws {
         guard let raw = ProcessInfo.processInfo.environment["LISTENARC_PROGRESSIVE_URL"],
               let url = URL(string: raw) else {
