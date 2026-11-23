@@ -53,6 +53,7 @@ extension PortableEpisode {
         self.audioSHA256 = model.audioSHA256
         self.playedAt = model.playedAt
         self.addedToQueueAt = model.addedToQueueAt
+        self.skipsAds = model.skipsAds
         self.lastFailedAt = model.lastFailedAt
         self.preparationFailureCount = model.preparationFailureCount
         self.transcriptCompleteThrough = model.transcriptCompleteThrough
@@ -111,6 +112,7 @@ extension PortableEpisode {
         model.isPlayed = isPlayed
         model.playedAt = playedAt
         model.addedToQueueAt = addedToQueueAt
+        model.skipsAds = skipsAds
         model.processingRaw = processingRaw
         model.lastFailedAt = lastFailedAt
         model.preparationFailureCount = preparationFailureCount

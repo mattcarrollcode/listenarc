@@ -127,6 +127,9 @@ enum UserOverride: Int, Codable, Sendable { case none = 0, notAnAd, adjusted }
     var isPlayed: Bool
     var playedAt: Date?
     var addedToQueueAt: Date?
+    /// Per-episode ad skipping, apart from the show's. Nil (every existing
+    /// episode) follows the show; false never skips in this episode.
+    var skipsAds: Bool?
     var processingRaw: Int
     // Optional so failure bookkeeping stays a lightweight migration. A library
     // created before these existed reads as "never failed", which is the right
@@ -337,6 +340,9 @@ enum UserOverride: Int, Codable, Sendable { case none = 0, notAnAd, adjusted }
     /// A durable played flag wins once it has been set. The position fallback
     /// keeps feed ordering correct even before the next checkpoint backfills
     /// older listening history.
+    /// Ads are skipped only where both the show and the episode allow it.
+    var skipsAdsEnabled: Bool { (skipsAds ?? true) && (podcast?.skipsAdsEnabled ?? true) }
+
     var isCompleted: Bool {
         isPlayed || (duration > 0 && playPosition >= Self.completionFraction * duration)
     }

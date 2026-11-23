@@ -172,7 +172,7 @@ struct EpisodeScreen: View {
             HStack(alignment: .firstTextBaseline) {
                 Text("Playing from \(sourceName)").eyebrow().lineLimit(1)
                 Spacer(minLength: 8)
-                SkippedBadge(ads: ads)
+                if player.skipAdsEnabled, episode.skipsAdsEnabled { SkippedBadge(ads: ads) }
             }
 
             ArcTimeline(duration: max(player.duration, episode.duration),
@@ -534,20 +534,23 @@ struct EpisodeScreen: View {
                     Button { openShow = podcast } label: {
                         Label("Go to show", systemImage: "square.stack")
                     }
-                    Toggle(isOn: Binding(
-                        get: { podcast.skipsAdsEnabled },
-                        set: { value in
-                            let previous = podcast.skipsAds
-                            podcast.skipsAds = value ? nil : false
-                            if Persistence.save(context, operation: "Skip ads for show", pipeline: pipeline) {
-                                WatchSync.shared.sync()
-                            } else {
-                                podcast.skipsAds = previous
-                            }
-                        })) {
-                        Label("Skip ads for this show", systemImage: "forward")
-                    }
                 }
+                // Separate from the show's setting in its settings. With the
+                // show's off, this shows checked and cannot be changed.
+                Toggle(isOn: Binding(
+                    get: { !episode.skipsAdsEnabled },
+                    set: { dontSkip in
+                        let previous = episode.skipsAds
+                        episode.skipsAds = dontSkip ? false : nil
+                        if Persistence.save(context, operation: "Skip ads for episode", pipeline: pipeline) {
+                            WatchSync.shared.sync()
+                        } else {
+                            episode.skipsAds = previous
+                        }
+                    })) {
+                    Label("Don't skip ads for this episode", systemImage: "forward")
+                }
+                .disabled(!(episode.podcast?.skipsAdsEnabled ?? true))
                 Divider()
                 Group {
                     Button {

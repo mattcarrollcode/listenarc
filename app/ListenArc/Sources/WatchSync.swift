@@ -269,9 +269,9 @@ final class WatchSync: NSObject {
     }
 
     private func watchAds(_ episode: Episode) -> [WatchEpisode.Ad] {
-        // A show with ad skipping off sends none; turning it off later
-        // reaches copies already on the watch as an ad correction.
-        guard episode.podcast?.skipsAdsEnabled ?? true else { return [] }
+        // A show or episode with ad skipping off sends none; turning it off
+        // later reaches copies already on the watch as an ad correction.
+        guard episode.skipsAdsEnabled else { return [] }
         return episode.activeAdSegments
             .map { WatchEpisode.Ad(start: $0.start, end: $0.end) }
             .sorted { $0.start < $1.start }

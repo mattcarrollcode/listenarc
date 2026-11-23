@@ -36,7 +36,7 @@ struct ArcTimeline: View {
             ZStack {
                 ArcTimelineTrack(duration: duration, chapterStarts: chapterStarts, ads: ads)
                 ArcTimelineOverlay(time: displayedTime, duration: duration, ads: ads,
-                                   previewsSkips: player.skipAdsEnabled && (player.current?.podcast?.skipsAdsEnabled ?? true), hop: hop,
+                                   previewsSkips: player.skipAdsEnabled && (player.current?.skipsAdsEnabled ?? true), hop: hop,
                                    hopProgress: hopProgress, hopOpacity: hopOpacity)
             }
             .frame(height: 44)

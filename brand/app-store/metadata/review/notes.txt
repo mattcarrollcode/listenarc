@@ -2,7 +2,7 @@ ListenArc is a podcast player. No account or sign-in is needed.
 
 To try it: on first launch, tap "Search for a show" and search for any popular show (for example "Planet Money"), follow it, and add an episode to the Queue. ListenArc downloads, transcribes (Apple's on-device speech models) and analyses the episode on the device. With Settings → "Prepare the Queue automatically" on, this starts by itself. When preparation finishes, the episode shows "Ready".
 
-Ad skipping: during playback, ad breaks found in the transcript are skipped. A notice shows "Skipped … of ads" with Undo, and skipped ads appear hatched on the timeline and in the transcript ("Not an ad" restores one). Skipping can be turned off in Settings (all shows) or per show (show page → ••• → Show settings → Skip ads). Nothing is removed from the publisher's audio file; only the playhead moves.
+Ad skipping: during playback, ad breaks found in the transcript are skipped. A notice shows "Skipped … of ads" with Undo, and skipped ads appear hatched on the timeline and in the transcript ("Not an ad" restores one). Skipping can be turned off in Settings (all shows), per show (show page → ••• → Show settings → Skip ads), or per episode (episode page → ••• → Don't skip ads for this episode). Nothing is removed from the publisher's audio file; only the playhead moves.
 
 Background modes:
 • audio: podcast playback.

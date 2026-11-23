@@ -48,6 +48,7 @@ public struct PortableEpisode: Codable, Equatable, Sendable {
     public var isPlayed: Bool
     public var playedAt: Date? = nil
     public var addedToQueueAt: Date? = nil
+    public var skipsAds: Bool? = nil
     public var processingRaw: Int
     public var lastFailedAt: Date? = nil
     public var preparationFailureCount: Int? = nil

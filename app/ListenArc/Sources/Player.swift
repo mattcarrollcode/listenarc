@@ -496,7 +496,7 @@ final class PlayerService: NSObject {
             publishNowPlaying()
         }
 
-        guard skipAdsEnabled, current?.podcast?.skipsAdsEnabled ?? true, current != nil,
+        guard skipAdsEnabled, current?.skipsAdsEnabled ?? true, current != nil,
               let target = PlaybackSkipPolicy.target(
                 at: safeTime,
                 segments: playbackSegments,

@@ -180,7 +180,7 @@ struct TranscriptView: View {
                         lineRow(line).id(TranscriptScrollID.line(line.id))
                     case .band(let band):
                         AdBandRow(band: band, expanded: expandedBands.contains(band.id),
-                                  skipping: player.skipAdsEnabled && (episode.podcast?.skipsAdsEnabled ?? true)) {
+                                  skipping: player.skipAdsEnabled && episode.skipsAdsEnabled) {
                             if expandedBands.contains(band.id) {
                                 expandedBands.remove(band.id)
                             } else {

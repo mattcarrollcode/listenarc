@@ -350,6 +350,23 @@ final class PlaybackPolicyTests: XCTestCase {
         XCTAssertEqual(player.duration, 140)
     }
 
+    func testAnEpisodeSetNotToSkipAdsPlaysThroughThem() {
+        let (player, transport, _) = makePlayer()
+        let item = episode("no-skip", duration: 100, position: 20)
+        let segment = AdSegment(start: 25, end: 40)
+        segment.episode = item
+        item.adSegments.append(segment)
+        item.skipsAds = false
+        player.load(item)
+        let generation = transport.loads[0].generation
+        transport.emit(.duration(generation: generation, seconds: 100))
+        transport.emit(.state(generation: generation, .playing))
+        transport.emit(.position(generation: generation, seconds: 30))
+
+        XCTAssertFalse(transport.seeks.contains(40))
+        XCTAssertNil(player.lastSkip)
+    }
+
     func testSkippingRemainsUndoablePastFeedDuration() {
         let (player, transport, _) = makePlayer()
         let item = episode("skip", duration: 60, position: 80)
