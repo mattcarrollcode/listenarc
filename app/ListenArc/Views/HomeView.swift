@@ -31,6 +31,7 @@ struct HomeView: View {
     @Environment(\.modelContext) private var context
     @Environment(PlayerService.self) private var player
     @Environment(AppModel.self) private var app
+    @Environment(\.openNowPlaying) private var openNowPlaying
     @Environment(Pipeline.self) private var pipeline
     @Query(filter: #Predicate<Podcast> { $0.isFollowed }) private var podcasts: [Podcast]
     @AppStorage("homeShowsSort") private var showsSort = ShowsSort.name
@@ -69,13 +70,7 @@ struct HomeView: View {
             await FeedRefresh.refreshAll(podcasts, context: context, app: app, pipeline: pipeline)
             reload()
         }
-        .safeAreaInset(edge: .bottom) {
-            if player.current != nil {
-                MiniPlayer()
-                    .padding(.horizontal, 12)
-                    .padding(.bottom, 4)
-            }
-        }
+        .miniPlayerInset()
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
         .task { reload() }
         .onChange(of: store.playlists) { _, _ in reload() }
@@ -241,7 +236,7 @@ struct HomeView: View {
     private func play(_ playlist: Playlist) {
         let episodes = lists[playlist.id] ?? PlaylistContents.episodes(playlist, in: context)
         guard let first = episodes.first else { return }
-        if player.load(first, from: playlist.playbackSource, order: episodes) { app.showingPlayer = true }
+        if player.load(first, from: playlist.playbackSource, order: episodes) { openNowPlaying() }
     }
 
     /// One fetch of recent episodes serves every rules playlist and the

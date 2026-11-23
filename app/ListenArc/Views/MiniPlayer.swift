@@ -1,9 +1,9 @@
 import SwiftUI
 
-/// The floating mini player at the bottom of Home. Tap to open Now Playing; long-press to stop.
+/// The floating mini player at the bottom of every screen but the playing episode's. Tap to open Now Playing; long-press to stop.
 struct MiniPlayer: View {
     @Environment(PlayerService.self) private var player
-    @Environment(AppModel.self) private var app
+    @Environment(\.openNowPlaying) private var openNowPlaying
 
     var body: some View {
         if let episode = player.current {
@@ -31,15 +31,15 @@ struct MiniPlayer: View {
             .background(Palette.surface, in: RoundedRectangle(cornerRadius: Metrics.cardRadius, style: .continuous))
             .shadow(color: .black.opacity(0.14), radius: 14, y: 6)
             .contentShape(Rectangle())
-            .onTapGesture { app.showingPlayer = true }
+            .onTapGesture { openNowPlaying() }
             .contextMenu {
-                Button { app.showingPlayer = true } label: { Label("Open player", systemImage: "chevron.up") }
+                Button { openNowPlaying() } label: { Label("Open player", systemImage: "chevron.up") }
                 Button(role: .destructive) { player.stop() } label: {
                     Label("Stop playback", systemImage: "stop.fill")
                 }
             }
             .accessibilityElement(children: .contain)
-            .accessibilityAction(named: "Open player") { app.showingPlayer = true }
+            .accessibilityAction(named: "Open player") { openNowPlaying() }
         }
     }
 }

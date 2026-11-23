@@ -6,6 +6,7 @@ things work today) is in the rest of [docs/](../README.md).
 
 | Plan | Purpose |
 | --- | --- |
+| [One episode screen](EPISODE-SCREEN.md) | Merge Now Playing and the episode page into one screen; the mini player on every screen except the playing episode's. |
 | [Listening model and playback fixes](LISTENING-MODEL.md) | The Up Next replay and locked-playback crash, then a ground-up redesign: everything playable is a list (hand-built or rule-built), two default lists (Up Next, New), three tabs (Listen, Shows, Search). |
 | [Public beta: a full launch rehearsal](APP-STORE-LAUNCH.md) | Everything the App Store release needs, done before the TestFlight public link opens; then submission. |
 | [Ad model: what's next](AD-MODEL-NEXT.md) | On-device measurement, FP16/Neural Engine timings, remaining Phase 4 checks for the shipped timed ModernBERT model. |

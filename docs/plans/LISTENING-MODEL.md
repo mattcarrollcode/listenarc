@@ -94,4 +94,5 @@ hand-built playlists ("Add to Playlist"), per-playlist CarPlay and Apple
 Watch choices, Mark Played, Settings regrouped, AppTab retired.
 
 Still to do: a device check of the pinned section's episode count on an SE
-and a Pro Max, and of Now Playing fitting above its bar on small screens.
+and a Pro Max, and of Now Playing fitting above its bar on small screens
+(see [the episode screen plan](EPISODE-SCREEN.md)).

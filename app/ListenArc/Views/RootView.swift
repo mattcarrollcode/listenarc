@@ -49,7 +49,7 @@ struct RootView: View {
         }
         // Every sheet is presented here, inside the environment below, so
         // `appSheet` can pass the app's services on to it.
-        .appSheet(isPresented: $app.showingPlayer) { PlayerView() }
+        .nowPlayingHost(isPresented: $app.showingPlayer)
         .appSheet(item: $sampleEpisode) { episode in
             NavigationStack { TranscriptView(episode: episode, startsMarking: true) }
         }
@@ -360,7 +360,7 @@ extension RootView {
     func debugView(_ screen: DebugScreen) -> some View {
         switch screen {
         case .transcript(let episode): TranscriptView(episode: episode)
-        case .episode(let episode): EpisodeDetailView(episode: episode)
+        case .episode(let episode): EpisodeScreen(.episode(episode))
         case .settings: SettingsView()
         case .deviceSync: LibrarySyncView()
         case .welcome: WelcomeView()

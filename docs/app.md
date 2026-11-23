@@ -8,6 +8,10 @@ testing, see [testing.md](testing.md); for the visual system, see
 
 There is one screen, Home (`HomeView`): the pinned playlist's first few episodes, the playlists, and the followed shows. Everything else — a playlist, a show, an episode, search, settings, Now Playing — opens as a sheet over it and is dismissed by pulling down.
 
+An episode has one screen (`EpisodeScreen`). While it is the episode loaded in the player, its top is Now Playing: artwork, the timeline with its ads, the controls, and a fixed bar of speed, sleep, transcript and AirPlay. Otherwise its top is the episode with Play, Queue and Playlist. Below the top both show the same page: readiness, chapters, transcript, Apple Watch and show notes. Play turns the screen into Now Playing in place.
+
+While something is loaded, the mini player sits at the bottom of Home, of every sheet and of every screen pushed inside one, except a screen showing the playing episode. Tapping it opens Now Playing over whatever is showing: Root and every sheet each present their own (`openNowPlaying` in `Views/Sheets.swift`), since a sheet cannot be presented from a level that is already presenting one.
+
 - **Playlists** (`Playlists.swift`): the Queue is built by hand (episodes with `addedToQueueAt`, reordered by dragging); every other playlist is built by rules (shows, played state, age, length, downloaded, priority shows, order) and evaluated when shown. All Episodes is the built-in rules playlist (every unplayed episode of the last 30 days, newest first). Playlists and the pin are preferences in `PlaylistStore` and travel with backup and sync.
 - **Pinning:** one playlist at a time sits at the top of Home with Play and as many of its first episodes as fit (2–4). Pinning another replaces it.
 - **Playback continues through the list it started from** (`PlaybackSource`): the Queue live, a rules playlist in the order it had when playback started, never wrapping to the top. An episode played on its own (from a show page or search) stops when it ends. A finished episode sitting at its end is never restarted by a play from headphones, the lock screen or CarPlay; playback moves on instead.

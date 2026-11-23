@@ -88,7 +88,7 @@ private struct LibrarySearchResults: View {
             if !episodes.isEmpty {
                 Section {
                     ForEach(episodes) { episode in
-                        NavigationLink { EpisodeDetailView(episode: episode) } label: {
+                        NavigationLink { EpisodeScreen(.episode(episode)) } label: {
                             EpisodeRow(episode: episode, artworkSize: 40)
                         }
                         .listRowBackground(Color.clear)

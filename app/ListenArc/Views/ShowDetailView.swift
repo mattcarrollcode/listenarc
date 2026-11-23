@@ -7,7 +7,7 @@ struct ShowDetailView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(Pipeline.self) private var pipeline
     @Environment(PlayerService.self) private var player
-    @Environment(AppModel.self) private var app
+    @Environment(\.openNowPlaying) private var openNowPlaying
     /// Fetched by hand: a @Query here refetched a show's whole back catalog
     /// on every playback and transcription checkpoint.
     @State private var sortedEpisodes: [Episode] = []
@@ -60,7 +60,7 @@ struct ShowDetailView: View {
                     // The same swipes as a playlist; the row's button queues.
                     .swipeActions(edge: .leading) {
                         Button {
-                            if player.load(episode) { app.showingPlayer = true }
+                            if player.load(episode) { openNowPlaying() }
                         } label: {
                             Label("Play", systemImage: "play.fill")
                         }

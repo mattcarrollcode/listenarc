@@ -67,6 +67,7 @@ private struct PlaylistEpisodes: View {
     @Environment(Pipeline.self) private var pipeline
     @Environment(PlayerService.self) private var player
     @Environment(AppModel.self) private var app
+    @Environment(\.openNowPlaying) private var openNowPlaying
     @State private var episodes: [Episode] = []
     /// Day groups for newest-first rules playlists, built on reload rather
     /// than in `body`, which also runs on every skip and progress change.
@@ -203,7 +204,7 @@ private struct PlaylistEpisodes: View {
     // MARK: Actions
 
     private func play(_ episode: Episode) {
-        if player.load(episode, from: playlist.playbackSource, order: episodes) { app.showingPlayer = true }
+        if player.load(episode, from: playlist.playbackSource, order: episodes) { openNowPlaying() }
     }
 
     private func remove(at offsets: IndexSet) {

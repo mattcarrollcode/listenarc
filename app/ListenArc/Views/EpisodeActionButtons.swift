@@ -121,11 +121,11 @@ struct EpisodeContextMenu: View {
     @Environment(\.modelContext) private var context
     @Environment(Pipeline.self) private var pipeline
     @Environment(PlayerService.self) private var player
-    @Environment(AppModel.self) private var app
+    @Environment(\.openNowPlaying) private var openNowPlaying
 
     var body: some View {
         Button {
-            if player.load(episode) { app.showingPlayer = true }
+            if player.load(episode) { openNowPlaying() }
         } label: {
             Label("Play", systemImage: "play.fill")
         }
