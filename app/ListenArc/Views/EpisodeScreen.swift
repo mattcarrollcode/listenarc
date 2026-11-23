@@ -57,7 +57,9 @@ struct EpisodeScreen: View {
                 if let episode {
                     VStack(alignment: .leading, spacing: 24) {
                         header(episode)
-                        actions(episode)
+                        // While playing, the big play/pause replaces this row and
+                        // Queue and Playlist move into ⋯.
+                        if !isCurrent { actions(episode) }
                         if isCurrent {
                             playerBlock(episode, proxy: proxy)
                                 .transition(.opacity.combined(with: .move(edge: .top)))
@@ -88,6 +90,13 @@ struct EpisodeScreen: View {
         .navigationTitle(episode?.podcast?.title ?? "Episode")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
+            if isCurrent {
+                ToolbarItem(placement: .topBarTrailing) {
+                    RoutePicker()
+                        .frame(width: 28, height: 28)
+                        .accessibilityLabel("AirPlay")
+                }
+            }
             ToolbarItem(placement: .topBarTrailing) { moreMenu }
         }
         .navigationDestination(isPresented: $markingAds) {
@@ -191,31 +200,45 @@ struct EpisodeScreen: View {
 
             controls
             notices(episode)
-            barRow
         }
         .frame(maxWidth: .infinity)
     }
 
+    /// Speed and sleep flank the transport, so they cost no height.
     private var controls: some View {
-        HStack(spacing: 36) {
+        HStack(spacing: 0) {
+            Button { showingSpeed = true } label: {
+                Text(SpeedSheet.label(player.rate))
+                    .font(.footnote.weight(.semibold).monospacedDigit())
+                    .frame(minWidth: 34, minHeight: 34)
+                    .padding(.horizontal, 2)
+                    .overlay(Capsule().stroke(Palette.rule))
+                    .contentShape(Capsule())
+            }
+            .accessibilityLabel("Playback speed, \(SpeedSheet.label(player.rate))")
+            Spacer(minLength: 8)
             Button { player.skip(-15) } label: {
-                Image(systemName: "gobackward.15").font(.system(size: 30, weight: .medium))
-                    .frame(width: 56, height: 56)
+                Image(systemName: "gobackward.15").font(.system(size: 26, weight: .medium))
+                    .frame(width: 48, height: 48)
             }
             .accessibilityLabel("Back 15 seconds")
+            Spacer(minLength: 8)
             Button { player.toggle() } label: {
                 Image(systemName: player.playbackRequested ? "pause.fill" : "play.fill")
-                    .font(.system(size: 30, weight: .bold))
+                    .font(.system(size: 28, weight: .bold))
                     .foregroundStyle(Palette.onFill)
-                    .frame(width: 80, height: 80)
+                    .frame(width: 72, height: 72)
                     .background(Palette.fill, in: Circle())
             }
             .accessibilityLabel(player.playbackRequested ? "Pause" : "Play")
+            Spacer(minLength: 8)
             Button { player.skip(30) } label: {
-                Image(systemName: "goforward.30").font(.system(size: 30, weight: .medium))
-                    .frame(width: 56, height: 56)
+                Image(systemName: "goforward.30").font(.system(size: 26, weight: .medium))
+                    .frame(width: 48, height: 48)
             }
             .accessibilityLabel("Forward 30 seconds")
+            Spacer(minLength: 8)
+            SleepTimerMenu()
         }
         .buttonStyle(.plain)
         .foregroundStyle(Palette.text)
@@ -286,13 +309,10 @@ struct EpisodeScreen: View {
 
     private func actions(_ episode: Episode) -> some View {
         HStack(spacing: 8) {
-            // While playing, the big play/pause below replaces this.
-            if !isCurrent {
-                Button { player.load(episode) } label: {
-                    Label(playTitle(episode), systemImage: "play.fill")
-                }
-                .buttonStyle(.pill)
+            Button { player.load(episode) } label: {
+                Label(playTitle(episode), systemImage: "play.fill")
             }
+            .buttonStyle(.pill)
 
             EpisodeQueueButton(episode: episode) { isQueued in
                 Label(isQueued ? "Queued" : "Queue",
@@ -349,6 +369,21 @@ struct EpisodeScreen: View {
                     }
                     .buttonStyle(.pill)
                 }
+                if readiness != .notPrepared {
+                    Image(systemName: "chevron.down")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(Palette.secondary)
+                        .rotationEffect(.degrees(showingSteps ? 180 : 0))
+                        .accessibilityHidden(true)
+                }
+            }
+            .contentShape(Rectangle())
+            .onTapGesture {
+                guard readiness != .notPrepared else { return }
+                withAnimation(.snappy) { showingSteps.toggle() }
+            }
+            .accessibilityAction(named: showingSteps ? "Hide steps" : "Show steps") {
+                showingSteps.toggle()
             }
             if episode.processing == .ready,
                episode.analysisDegradation != nil || episode.analysisModelVersion == "model-none" {
@@ -365,16 +400,11 @@ struct EpisodeScreen: View {
                     .font(.footnote)
                     .foregroundStyle(Palette.attention)
             }
-            if readiness != .notPrepared {
-                DisclosureGroup("Steps", isExpanded: $showingSteps) {
-                    PipelineStepsView(progress: progress)
-                        .padding(.top, 8)
-                    if progress.chapters.phase == .failed || progress.chapters.phase == .skipped {
-                        ChapterStatusRow(episode: episode)
-                    }
+            if showingSteps, readiness != .notPrepared {
+                PipelineStepsView(progress: progress)
+                if progress.chapters.phase == .failed || progress.chapters.phase == .skipped {
+                    ChapterStatusRow(episode: episode)
                 }
-                .font(.footnote.weight(.semibold))
-                .tint(Palette.secondary)
             }
         }
         .card(padding: EdgeInsets(top: 16, leading: 16, bottom: 16, trailing: 16))
@@ -469,7 +499,7 @@ struct EpisodeScreen: View {
         }
     }
 
-    // MARK: Menu and bar
+    // MARK: Menu
 
     private var isReprocessing: Bool {
         episode.map { pipeline.isRunning($0.episodeID) } ?? false
@@ -487,6 +517,16 @@ struct EpisodeScreen: View {
     private var moreMenu: some View {
         Menu {
             if let episode {
+                if isCurrent {
+                    EpisodeQueueButton(episode: episode) { queued in
+                        Label(queued ? "Remove from Queue" : "Add to Queue",
+                              systemImage: queued ? "minus.circle" : "text.append")
+                    }
+                    AddToPlaylistMenu(episode: episode) {
+                        Label("Add to Playlist", systemImage: "music.note.list")
+                    }
+                    Divider()
+                }
                 Button { markingAds = true } label: {
                     Label("Mark a missed ad", image: "GlyphArcSkip")
                 }
@@ -539,36 +579,6 @@ struct EpisodeScreen: View {
         .accessibilityLabel("Episode actions")
     }
 
-    /// Speed, sleep timer, transcript and output, under the controls.
-    private var barRow: some View {
-        HStack(spacing: 0) {
-            Button { showingSpeed = true } label: {
-                BarItem(title: SpeedSheet.label(player.rate)) {
-                    Image(systemName: "gauge.with.dots.needle.33percent")
-                }
-            }
-            .accessibilityLabel("Playback speed, \(SpeedSheet.label(player.rate))")
-            SleepTimerMenu()
-            NavigationLink {
-                if let episode { TranscriptView(episode: episode) }
-            } label: {
-                BarItem(title: "Transcript") {
-                    Image("GlyphTranscript").renderingMode(.template)
-                }
-            }
-            .accessibilityLabel("Transcript")
-            VStack(spacing: 3) {
-                RoutePicker().frame(width: 28, height: 24)
-                Text("AirPlay").font(.caption2.weight(.semibold)).foregroundStyle(Palette.secondary)
-            }
-            .frame(maxWidth: .infinity, minHeight: 52)
-        }
-        .buttonStyle(.plain)
-        .foregroundStyle(Palette.text)
-        .padding(.top, 10)
-        .overlay(alignment: .top) { Divider().overlay(Palette.rule) }
-    }
-
     // MARK: Actions and data
 
     private func startReprocess(_ stage: ReprocessStage) {
@@ -605,21 +615,6 @@ struct EpisodeScreen: View {
             }
         }
         return sortedChapters[max(0, lower - 1)]
-    }
-}
-
-/// One item of the fixed bar: a glyph over a short label.
-private struct BarItem<Icon: View>: View {
-    let title: String
-    @ViewBuilder var icon: Icon
-
-    var body: some View {
-        VStack(spacing: 3) {
-            icon.font(.title3).frame(height: 24)
-            Text(title).font(.caption2.weight(.semibold)).foregroundStyle(Palette.secondary)
-        }
-        .frame(maxWidth: .infinity, minHeight: 52)
-        .contentShape(Rectangle())
     }
 }
 
@@ -708,22 +703,20 @@ private struct SleepTimerMenu: View {
             }
             Button("End of episode") { player.sleepTimer = .endOfEpisode }
         } label: {
-            VStack(spacing: 3) {
-                Image(systemName: player.sleepTimer == .off ? "moon" : "moon.fill")
-                    .font(.title3).frame(height: 24)
-                Group {
-                    switch player.sleepTimer {
-                    case .off: Text("Sleep")
-                    case .endOfEpisode: Text("End")
-                    case .at(let date):
-                        Text(timerInterval: Date.now...max(date, .now), countsDown: true).monospacedDigit()
-                    }
+            Group {
+                switch player.sleepTimer {
+                case .off: Image(systemName: "moon")
+                case .endOfEpisode: Text("End")
+                case .at(let date):
+                    Text(timerInterval: Date.now...max(date, .now), countsDown: true)
                 }
-                .font(.caption2.weight(.semibold))
-                .foregroundStyle(Palette.secondary)
             }
-            .frame(maxWidth: .infinity, minHeight: 52)
-            .contentShape(Rectangle())
+            .font(.footnote.weight(.semibold).monospacedDigit())
+            .foregroundStyle(player.sleepTimer == .off ? Palette.text : Palette.tint)
+            .frame(minWidth: 34, minHeight: 34)
+            .padding(.horizontal, player.sleepTimer == .off ? 0 : 6)
+            .overlay(Capsule().stroke(Palette.rule))
+            .contentShape(Capsule())
         }
         .accessibilityLabel("Sleep timer")
     }

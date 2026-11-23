@@ -1,7 +1,8 @@
 # One episode screen, and a mini player everywhere
 
 Status: first version shipped November 23, 2026 (build 171); the second pass,
-[one layout](#second-pass-one-layout), is implemented.
+[one layout](#second-pass-one-layout), shipped in build 173; the third pass,
+[vertical space](#third-pass-vertical-space), is implemented with option A.
 
 ## Why
 
@@ -239,3 +240,50 @@ largest Dynamic Type:
 - Playback moves to the next episode: Now Playing follows; a list-opened
   episode drops its block and shows Resume again.
 - Hosted test suite; no new tests (layout only).
+
+## Third pass: vertical space
+
+Feedback on build 173: the layout is right, but it spends height on things
+that repeat or look out of place.
+
+1. **Action row while playing.** The Queued and Playlist pills under the
+   header look out of place once the player is there. While this episode is
+   loaded the row goes away; "Add to Queue / Remove from Queue" and "Add to
+   Playlist" move into ⋯ (the same items `EpisodeContextMenu` already has).
+   "Playing from Queue" above the timeline still says where it plays from.
+   Not playing: Play, Queue, Playlist as now.
+2. **Duplicate Transcript.** The bar's Transcript item goes; the Transcript
+   card on the page stays.
+3. **Speed, sleep, AirPlay** (choose one; A recommended):
+   - **A. Flank the transport.** `1×` (opens the speed sheet) left of back
+     15 and a sleep moon (the sleep menu; a countdown replaces the moon while
+     it runs) right of forward 30, as 34 pt round buttons. AirPlay moves to
+     the toolbar beside ⋯. Play shrinks to 72 pt and the skips to 48 pt so
+     the five fit 335 pt (SE width less padding). No added height.
+   - **B. One chip row** under the controls: `1×`, Sleep, AirPlay as
+     single-line capsules, about 32 pt tall (the bar row is about 62).
+4. **Readiness card.** No "Steps" row. A chevron at the trailing edge,
+   centered on the title and meta lines; tapping the card toggles the steps
+   inline and turns the chevron. Prepare/Retry, when shown, sits before the
+   chevron. Not prepared: no chevron (there are no steps yet).
+
+### Changes
+
+- `EpisodeScreen.swift`: `actions` returns nothing while `isCurrent`;
+  `moreMenu` gains the queue and playlist items while `isCurrent`
+  (reuse `EpisodeQueueButton` and `AddToPlaylistMenu`); `barRow` and
+  `BarItem` go; `controls` takes speed and sleep (A) or a chip row follows
+  it (B); AirPlay `RoutePicker` moves into a `ToolbarItem` (A);
+  `readinessCard` drops the `DisclosureGroup` for a tappable header and an
+  `if showingSteps` block.
+- `SleepTimerMenu` gets a compact label (icon, or countdown text).
+- Screenshots 3 and 5: recapture.
+
+### Checking it
+
+iPhone 17 and the smallest simulator that renders, light and dark, largest
+Dynamic Type (the transport row may need to wrap speed and sleep below it):
+the five transport items fit without truncation; speed sheet, sleep menu and
+countdown, AirPlay picker from the toolbar; queue and playlist from ⋯ while
+playing; readiness card expands and collapses; Prepare still works on an
+unprepared episode; VoiceOver labels on the new buttons.
