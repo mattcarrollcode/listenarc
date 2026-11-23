@@ -67,7 +67,8 @@ shoot() {
     xcrun simctl ui "$PHONE" appearance "$appearance"
     xcrun simctl terminate "$PHONE" app.listenarc 2>/dev/null || true
     xcrun simctl launch "$PHONE" app.listenarc "${ARGS[@]}" "$@" >/dev/null
-    sleep 6
+    # An appearance change re-renders from scratch; 6 s sometimes caught it blank.
+    sleep 10
     xcrun simctl io "$PHONE" screenshot "$SHOTS/$name.png" >/dev/null 2>&1
     print "    $name"
 }
