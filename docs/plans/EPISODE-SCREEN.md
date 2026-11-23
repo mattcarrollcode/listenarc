@@ -1,6 +1,7 @@
 # One episode screen, and a mini player everywhere
 
-Status: implemented November 23, 2026; what is left is under [Progress](#progress).
+Status: first version shipped November 23, 2026 (build 171); the second pass,
+[one layout](#second-pass-one-layout), is implemented.
 
 ## Why
 
@@ -169,3 +170,72 @@ Still open:
 - At the largest Dynamic Type sizes the Now Playing top (title row, badge,
   fixed bar) is cramped, as it was before this change.
 - VoiceOver pass over the merged screen.
+
+## Second pass: one layout
+
+Feedback on build 171: Play still changes the page too much. The top
+swaps to a full-screen player, the page drops below the fold, and a fixed bar
+appears. Playing should keep the episode page exactly as it is and add the
+controls into it.
+
+### Layout
+
+The same page in both states, top to bottom:
+
+1. Toolbar: the show's title and ⋯ (no "Playing from" title).
+2. Header: artwork (76 pt), show and date, title, "21 min · 2 ads · 19 min
+   without".
+3. Action row: Resume/Play, Queue, Playlist. While playing, Resume/Play
+   leaves the row; the big play/pause button below replaces it.
+4. **Player block, only while this episode is loaded**:
+   - "Playing from Queue" eyebrow, with the "2 ads to skip / skipped" badge.
+   - `ArcTimeline` (scrubber with ads), times, current chapter name.
+   - Back 15, play/pause, forward 30, at today's sizes.
+   - Buffering, progressive download and playback error notices.
+   - Speed, Sleep, Transcript, AirPlay as an in-page row, not a fixed bar.
+5. Readiness card ("Ready · downloaded"), then chapters, transcript, Apple
+   Watch and show notes, unchanged. The playing chapter is marked.
+
+Play inserts the player block below the action row, animated, without moving
+the header or scroll position. Pause keeps it; it leaves only when another
+episode loads or playback stops.
+
+### Changes in `EpisodeScreen.swift`
+
+- Remove `playerTop`, `episodeTop`, the frame-size tracking (`size`,
+  `onGeometryChange`, `minHeight`), `detailsHint` and the `Anchor.page`
+  scroll target.
+- Always render `header` and `actions`; `actions` drops its Play button when
+  `isCurrent`.
+- New `playerBlock(episode)` built from today's `titleRow` badge,
+  `ArcTimeline`, chapter label, `controls`, `notices` and the bar's four
+  items; shown when `isCurrent`, with an opacity-and-move transition.
+- Bottom bar: drop the `.safeAreaInset` bar; `BarItem`, `SleepTimerMenu`
+  and `RoutePicker` move into the block as a row.
+- Toolbar: drop the `.principal` "Playing from" item and keep
+  `navigationTitle` as the show's title in both states.
+- Keep: skip toast and haptic, `showsCurrentEpisode` (mini player stays
+  hidden on this screen), chapter tap to play, ⋯ menu, Now Playing following
+  the player.
+
+### Other files
+
+- `docs/app.md`: describe the single layout.
+- App Store screenshots: shot 3 ("The arc over every ad") used the large
+  artwork Now Playing. With the 76 pt header it becomes the episode page with
+  the player block; recapture with `brand/app-store/capture.sh`, and decide
+  whether the caption still fits.
+
+### Checking it
+
+Simulator, iPhone 17 and an SE-sized device if one renders, light and dark,
+largest Dynamic Type:
+
+- Not playing → Play: header and pills stay put; the block appears under
+  them; readiness and chapters move down; no fixed bar.
+- Mini player → Now Playing: the same layout, scrolled to the top.
+- Pause, seek on the scrubber, skip ±, chapter tap, speed, sleep, transcript,
+  AirPlay, ad skip toast and Undo, Stop playback.
+- Playback moves to the next episode: Now Playing follows; a list-opened
+  episode drops its block and shows Resume again.
+- Hosted test suite; no new tests (layout only).

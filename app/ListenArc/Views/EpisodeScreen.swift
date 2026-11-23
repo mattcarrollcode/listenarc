@@ -2,11 +2,10 @@ import AVKit
 import SwiftData
 import SwiftUI
 
-/// One screen per episode. While the episode is the one loaded in the player
-/// its top is Now Playing (artwork, timeline, controls and the fixed bar);
-/// otherwise its top is the episode with Play. Below the top both are the
-/// same page: readiness, chapters, transcript, Watch and show notes. Play
-/// turns the screen into Now Playing in place rather than opening another.
+/// One screen per episode, with one layout. While the episode is the one
+/// loaded in the player, the player (timeline, controls, speed, sleep,
+/// transcript, AirPlay) sits under the header and action row; nothing else
+/// moves. Play adds it in place rather than opening another screen.
 struct EpisodeScreen: View {
     enum Subject {
         /// Follows the player from episode to episode, as the mini player opens it.
@@ -15,7 +14,7 @@ struct EpisodeScreen: View {
         case episode(Episode)
     }
 
-    private enum Anchor: Hashable { case page, chapters }
+    private enum Anchor: Hashable { case chapters }
 
     let subject: Subject
 
@@ -35,8 +34,6 @@ struct EpisodeScreen: View {
     @State private var openShow: Podcast?
     @State private var confirmingTranscription = false
     @State private var confirmingDownload = false
-    /// The scroll view's frame: what is visible above the fixed bar.
-    @State private var size = CGSize(width: 390, height: 780)
 
     private var episode: Episode? {
         switch subject {
@@ -59,29 +56,23 @@ struct EpisodeScreen: View {
             ScrollView {
                 if let episode {
                     VStack(alignment: .leading, spacing: 24) {
+                        header(episode)
+                        actions(episode)
                         if isCurrent {
-                            playerTop(episode, proxy: proxy)
-                                .transition(.opacity)
-                        } else {
-                            episodeTop(episode)
-                                .transition(.opacity)
+                            playerBlock(episode, proxy: proxy)
+                                .transition(.opacity.combined(with: .move(edge: .top)))
                         }
-                        page(episode, proxy: proxy)
+                        page(episode)
                     }
                     .padding(.horizontal, 20)
-                    .padding(.top, isCurrent ? 0 : 16)
-                    .padding(.bottom, 24)
+                    .padding(.vertical, 16)
                     .animation(.spring(duration: 0.4), value: isCurrent)
                 }
             }
             .scrollBounceBehavior(.basedOnSize)
         }
         .background(Palette.ground)
-        .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            if isCurrent { bottomBar }
-        }
-        // At the top, where it covers artwork rather than the controls
+        // At the top, where it covers the header rather than the controls
         // someone may reach for right after a skip.
         .overlay(alignment: .top) {
             ZStack {
@@ -94,21 +85,9 @@ struct EpisodeScreen: View {
             .animation(.spring(duration: 0.35), value: player.lastSkip)
         }
         .showsCurrentEpisode(isCurrent)
-        .navigationTitle(isCurrent ? "" : (episode?.podcast?.title ?? "Episode"))
+        .navigationTitle(episode?.podcast?.title ?? "Episode")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            if isCurrent {
-                ToolbarItem(placement: .principal) {
-                    VStack(spacing: 0) {
-                        Text("Playing from").eyebrow()
-                        Text(sourceName)
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(Palette.text)
-                            .lineLimit(1)
-                    }
-                    .accessibilityElement(children: .combine)
-                }
-            }
             ToolbarItem(placement: .topBarTrailing) { moreMenu }
         }
         .navigationDestination(isPresented: $markingAds) {
@@ -177,19 +156,15 @@ struct EpisodeScreen: View {
         }
     }
 
-    // MARK: Top, while playing
+    // MARK: Player, while this episode is loaded
 
-    /// Fills the first screen above the fixed bar; the page starts below it.
-    private func playerTop(_ episode: Episode, proxy: ScrollViewProxy) -> some View {
-        VStack(spacing: 18) {
-            // Everything below the artwork must fit above the fixed bar
-            // without scrolling, so the artwork gives way on short screens.
-            Artwork(url: episode.podcast?.artworkURL,
-                    size: max(140, min(320, size.width - 64, size.height - 460)), corner: 22)
-                .shadow(color: .black.opacity(0.22), radius: 22, y: 12)
-                .padding(.top, 4)
-
-            titleRow(episode)
+    private func playerBlock(_ episode: Episode, proxy: ScrollViewProxy) -> some View {
+        VStack(spacing: 14) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("Playing from \(sourceName)").eyebrow().lineLimit(1)
+                Spacer(minLength: 8)
+                SkippedBadge(ads: ads)
+            }
 
             ArcTimeline(duration: max(player.duration, episode.duration),
                         chapterStarts: sortedChapters.map(\.start),
@@ -211,33 +186,14 @@ struct EpisodeScreen: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityHint("Shows all chapters")
-                .padding(.top, -8)
+                .padding(.top, -6)
             }
 
             controls
             notices(episode)
-            Spacer(minLength: 0)
-            detailsHint(episode, proxy: proxy)
+            barRow
         }
         .frame(maxWidth: .infinity)
-        .frame(minHeight: size.height, alignment: .top)
-    }
-
-    private func titleRow(_ episode: Episode) -> some View {
-        HStack(alignment: .lastTextBaseline, spacing: 12) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(episode.title)
-                    .font(.brandTitle(22))
-                    .foregroundStyle(Palette.text)
-                    .lineLimit(2)
-                Text(episode.podcast?.title ?? "")
-                    .font(.subheadline)
-                    .foregroundStyle(Palette.secondary)
-                    .lineLimit(1)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            SkippedBadge(ads: ads)
-        }
     }
 
     private var controls: some View {
@@ -293,40 +249,7 @@ struct EpisodeScreen: View {
         }
     }
 
-    /// Points down to the page; while ads are not found yet it says so, as
-    /// that is what stands between this episode and skipped ads.
-    private func detailsHint(_ episode: Episode, proxy: ScrollViewProxy) -> some View {
-        let progress = pipeline.preparationProgress(for: episode)
-        let readiness = Readiness.of(episode, progress: progress)
-        return Button {
-            withAnimation { proxy.scrollTo(Anchor.page, anchor: .top) }
-        } label: {
-            HStack(spacing: 8) {
-                if readiness != .ready {
-                    ReadyRing(readiness: readiness, size: 18)
-                    Text(readiness == .needsRetry ? "Couldn’t prepare this episode"
-                         : progress.analyze.isDone ? "Finishing chapters" : "Ads aren’t found yet")
-                } else {
-                    Text("Episode details")
-                }
-                Image(systemName: "chevron.down")
-            }
-            .font(.footnote.weight(.semibold))
-            .foregroundStyle(readiness == .needsRetry ? Palette.attention : Palette.secondary)
-            .padding(.vertical, 6)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-    }
-
-    // MARK: Top, otherwise
-
-    private func episodeTop(_ episode: Episode) -> some View {
-        VStack(alignment: .leading, spacing: 24) {
-            header(episode)
-            actions(episode)
-        }
-    }
+    // MARK: Header
 
     private func header(_ episode: Episode) -> some View {
         let layout = typeSize.isAccessibilitySize
@@ -363,12 +286,13 @@ struct EpisodeScreen: View {
 
     private func actions(_ episode: Episode) -> some View {
         HStack(spacing: 8) {
-            // Loading makes this the current episode, and the top becomes
-            // Now Playing in place.
-            Button { player.load(episode) } label: {
-                Label(playTitle(episode), systemImage: "play.fill")
+            // While playing, the big play/pause below replaces this.
+            if !isCurrent {
+                Button { player.load(episode) } label: {
+                    Label(playTitle(episode), systemImage: "play.fill")
+                }
+                .buttonStyle(.pill)
             }
-            .buttonStyle(.pill)
 
             EpisodeQueueButton(episode: episode) { isQueued in
                 Label(isQueued ? "Queued" : "Queue",
@@ -390,7 +314,7 @@ struct EpisodeScreen: View {
 
     // MARK: The page
 
-    private func page(_ episode: Episode, proxy: ScrollViewProxy) -> some View {
+    private func page(_ episode: Episode) -> some View {
         VStack(alignment: .leading, spacing: 24) {
             readinessCard(episode)
             if !sortedChapters.isEmpty {
@@ -400,7 +324,6 @@ struct EpisodeScreen: View {
             WatchSendRow(episode: episode)
             if !episode.subtitle.isEmpty { notes(episode) }
         }
-        .id(Anchor.page)
     }
 
     private func readinessCard(_ episode: Episode) -> some View {
@@ -616,8 +539,8 @@ struct EpisodeScreen: View {
         .accessibilityLabel("Episode actions")
     }
 
-    /// Always visible while playing: speed, sleep timer, transcript and output.
-    private var bottomBar: some View {
+    /// Speed, sleep timer, transcript and output, under the controls.
+    private var barRow: some View {
         HStack(spacing: 0) {
             Button { showingSpeed = true } label: {
                 BarItem(title: SpeedSheet.label(player.rate)) {
@@ -642,9 +565,7 @@ struct EpisodeScreen: View {
         }
         .buttonStyle(.plain)
         .foregroundStyle(Palette.text)
-        .padding(.horizontal, 12)
-        .padding(.top, 8)
-        .background(Palette.surface)
+        .padding(.top, 10)
         .overlay(alignment: .top) { Divider().overlay(Palette.rule) }
     }
 

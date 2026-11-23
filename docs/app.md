@@ -8,7 +8,7 @@ testing, see [testing.md](testing.md); for the visual system, see
 
 There is one screen, Home (`HomeView`): the pinned playlist's first few episodes, the playlists, and the followed shows. Everything else — a playlist, a show, an episode, search, settings, Now Playing — opens as a sheet over it and is dismissed by pulling down.
 
-An episode has one screen (`EpisodeScreen`). While it is the episode loaded in the player, its top is Now Playing: artwork, the timeline with its ads, the controls, and a fixed bar of speed, sleep, transcript and AirPlay. Otherwise its top is the episode with Play, Queue and Playlist. Below the top both show the same page: readiness, chapters, transcript, Apple Watch and show notes. Play turns the screen into Now Playing in place.
+An episode has one screen (`EpisodeScreen`) with one layout: the header, Play, Queue and Playlist, then readiness, chapters, transcript, Apple Watch and show notes. While it is the episode loaded in the player, the player sits under the action row: where it is playing from, the timeline with its ads, back 15, play/pause and forward 30, and a row of speed, sleep, transcript and AirPlay; Play leaves the action row, since the big button replaces it. Play adds the player in place; nothing else on the page moves. Now Playing is this screen for the playing episode.
 
 While something is loaded, the mini player sits at the bottom of Home, of every sheet and of every screen pushed inside one, except a screen showing the playing episode. Tapping it opens Now Playing over whatever is showing: Root and every sheet each present their own (`openNowPlaying` in `Views/Sheets.swift`), since a sheet cannot be presented from a level that is already presenting one.
 
