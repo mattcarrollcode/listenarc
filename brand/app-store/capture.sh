@@ -52,6 +52,16 @@ xcrun simctl install "$PHONE" "$APP"
 # Automatic preparation off: the invented feeds and audio do not exist.
 ARGS=(-screenshotLibrary 1 -autoPrepareQueuedEpisodes NO -prepareWhilePlaying NO)
 
+# A new simulator compiles its render pipelines on the app's first launch,
+# which can take most of a minute; shots taken before that come out blank.
+# The warm-up launch also seeds the library.
+warm_up() {
+    xcrun simctl launch "$1" "$2" "${@:3}" >/dev/null
+    sleep 60
+    xcrun simctl terminate "$1" "$2" 2>/dev/null || true
+}
+warm_up "$PHONE" app.listenarc "${ARGS[@]}"
+
 shoot() {
     local name="$1" appearance="$2"; shift 2
     xcrun simctl ui "$PHONE" appearance "$appearance"
@@ -76,6 +86,7 @@ if [[ -n "$WATCH_RUNTIME" ]]; then
     xcrun simctl bootstatus "$WATCH" -b >/dev/null
     xcrun simctl status_bar "$WATCH" override --time 9:41 2>/dev/null || true
     xcrun simctl install "$WATCH" "$APP/Watch/ListenArcWatch.app"
+    warm_up "$WATCH" app.listenarc.watchkitapp
     # The seeded phone wrote the same episodes as a Watch library.
     LIBRARY="$(xcrun simctl get_app_container "$PHONE" app.listenarc data)/tmp/watch-library"
     EPISODES="$(xcrun simctl get_app_container "$WATCH" app.listenarc.watchkitapp data)/Documents/Episodes"
