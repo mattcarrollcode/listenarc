@@ -119,9 +119,14 @@ enum PlaybackPositionPolicy {
     static func resumePosition(
         savedPosition: Double, feedDuration: Double, isPlayed: Bool
     ) -> Double {
-        let shouldRestart = isPlayed && feedDuration > 0 &&
-            savedPosition >= Episode.restartFraction * feedDuration
-        return validTime(shouldRestart ? 0 : savedPosition, measuredDuration: nil)
+        let restart = restartsFromStart(position: savedPosition, duration: feedDuration, isPlayed: isPlayed)
+        return validTime(restart ? 0 : savedPosition, measuredDuration: nil)
+    }
+
+    /// Only a played episode at its very end starts over. One marked played
+    /// at 90% and paused in its last tenth resumes where it was.
+    static func restartsFromStart(position: Double, duration: Double, isPlayed: Bool) -> Bool {
+        isPlayed && duration.isFinite && duration > 0 && position >= Episode.restartFraction * duration
     }
 }
 

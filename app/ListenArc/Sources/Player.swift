@@ -297,11 +297,16 @@ final class PlayerService: NSObject {
             guard let self, self.handoffRequest == request, self.current?.episodeID == episode.episodeID else { return }
             self.handoffRequest = nil
             self.ownsPosition = true
-            let reopening = episode.isPlayed
-            if episode.isPlayed {
+            let duration = self.assetDuration ?? episode.duration
+            if PlaybackPositionPolicy.restartsFromStart(
+                position: self.time, duration: duration, isPlayed: episode.isPlayed) {
                 self.time = 0
                 self.transport.seek(to: 0)
             }
+            // Playing before the completion point (after Mark Played, say)
+            // reopens the episode; resuming in its last tenth keeps it played.
+            let reopening = episode.isPlayed
+                && !PlaybackQueuePolicy.shouldComplete(position: self.time, duration: duration)
             self.refreshSegments()
             let safeRate = Self.validRate(self.rate)
             if safeRate != self.rate { self.rate = safeRate }

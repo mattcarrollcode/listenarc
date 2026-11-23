@@ -300,6 +300,30 @@ final class PlaybackPolicyTests: XCTestCase {
         XCTAssertFalse(transport.seeks.contains(0), "the finished episode must not restart")
     }
 
+    func testResumingInTheLastTenthKeepsThePositionAndRestartsOnlyAtTheEnd() {
+        let (player, transport, _) = makePlayer()
+        let item = episode("late", duration: 100)
+        player.load(item)
+        let generation = transport.loads[0].generation
+        transport.emit(.duration(generation: generation, seconds: 100))
+        transport.emit(.state(generation: generation, .playing))
+        transport.emit(.position(generation: generation, seconds: 92))
+        player.pause()
+        XCTAssertTrue(item.isPlayed, "marked played at 90%")
+
+        player.play()
+        XCTAssertEqual(player.time, 92)
+        XCTAssertFalse(transport.seeks.contains(0), "a resume at 92% must not restart")
+        XCTAssertTrue(item.isPlayed)
+
+        player.pause()
+        player.seek(to: 96)
+        item.isPlayed = true
+        player.play()
+        XCTAssertEqual(player.time, 0, "at the very end, play starts over")
+        XCTAssertFalse(item.isPlayed)
+    }
+
     func testStaleCallbacksAfterEpisodeSwitchAreIgnored() {
         let (player, transport, _) = makePlayer()
         let first = episode("first")
