@@ -10,6 +10,7 @@ things work today) is in the rest of [docs/](../README.md).
 | [Listening model and playback fixes](LISTENING-MODEL.md) | The Up Next replay and locked-playback crash, then a ground-up redesign: everything playable is a list (hand-built or rule-built), two default lists (Up Next, New), three tabs (Listen, Shows, Search). |
 | [Public beta: a full launch rehearsal](APP-STORE-LAUNCH.md) | Everything the App Store release needs, done before the TestFlight public link opens; then submission. |
 | [Ad model: what's next](AD-MODEL-NEXT.md) | On-device measurement, FP16/Neural Engine timings, remaining Phase 4 checks for the shipped timed ModernBERT model. |
+| [One episode-structure model](EPISODE-STRUCTURE-MODEL.md) | Proposed: Gemma 4 on vLLM TPU adds typed, titled chapters to the existing 1,000 episodes; one T5Gemma 2 model trained in JAX replaces the ad model and Foundation Models chapters in 1.0. Under $100 of TPU and one hour of owner time. |
 | [Library sync: remaining qualification](SYNC-REMAINING.md) | CloudKit schema promotion, two-phone and scale testing (launch blockers, see the launch plan §3). |
 | [Backlog](BACKLOG.md) | Open feature requests and bugs. |
 
