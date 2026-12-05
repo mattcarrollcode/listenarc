@@ -69,8 +69,19 @@ project.
 1. **Serve** Gemma 4 31B with vLLM TPU (`tpu-inference`) on a **v6e-4**
    (tensor parallel 4; the 62 GB of bf16 weights fit in 128 GB). The whole
    episode, about 30K tokens, goes in one prompt. Each session is a script
-   that creates the TPU VM, loads weights and the XLA compile cache from a
-   bucket, works through its queue, saves results and **deletes the VM**.
+   that creates a bucket and the TPU VM, loads weights from Hugging Face,
+   works through its queue and saves results to the bucket. **The VM deletes
+   itself once all its work is done and saved.** If anything goes wrong
+   before then, the VM is kept and the failure is fixed on it, then the
+   queue is rerun there; that rerun deletes the VM when it succeeds.
+
+   **Nothing is left in GCP after a run.** Once no VM is kept, the session
+   copies everything in the bucket to the run's local folder, checks every
+   object's hash, deletes the bucket (soft delete off, so nothing is retained
+   and billed), and confirms the project has no TPU, queued request, VM,
+   disk or bucket left. After a kept VM is fixed, `session --cleanup` does
+   the same. This applies to every TPU session in this plan, training
+   included.
 2. **Prompt**:
    - Numbered sentences with `[mm:ss]` times.
    - Corpus ads as locked blocks (`[LOCKED AD: Wayfair] s1–s9`).
@@ -198,7 +209,9 @@ weights are published.
 2. **Proof first**: the overfit and shuffled-label controls, as
    `text_ads.proof` does today.
 3. **Fine-tuning** on `structure-corpus-v1`, 20 runs on a v6e-1, back to back
-   in sessions that delete themselves.
+   in sessions that delete their VM once the work is done (and keep it for
+   a fix if something fails first). Checkpoints and logs are copied back and
+   the bucket deleted after each session, as in §2.
    - The runs vary learning rate, loss weights and window size, plus three
      seeds for the winner.
    - **Loss**: type cross-entropy + start BCE + title cross-entropy.
@@ -268,8 +281,9 @@ weights are published.
 ## 9. Cost
 
 On-demand Trillium (v6e), $2.70 per chip-hour ($10.80/hour for a v6e-4).
-Every session deletes its VM when done; weights and the XLA compile cache live
-in a bucket.
+Every session deletes its VM once its work is done; a VM is kept only to fix a
+failure, then deleted. After each run the bucket is copied locally and deleted,
+so no VM, request or bucket is left to bill at the end of the month (§2).
 
 | Work | Cost |
 | --- | --- |

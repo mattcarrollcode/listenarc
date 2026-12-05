@@ -66,6 +66,8 @@ def main() -> None:
         row = json.loads(line)
         metas[row["request_id"]] = row["meta"]
     results = [json.loads(l) for l in (args.run / "results.jsonl").read_text().splitlines() if l]
+    # A rerun appends a new line for each request that failed; the last wins.
+    results = list({r["request_id"]: r for r in results}.values())
     publisher_path = Path("runs/structure/publisher-chapters.json")
     publisher = json.loads(publisher_path.read_text())["episodes"] if publisher_path.exists() else {}
     cat = E.catalog(args.data)

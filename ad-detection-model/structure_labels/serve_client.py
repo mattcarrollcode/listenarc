@@ -3,7 +3,11 @@
 Runs on the TPU VM next to the server, with the standard library only. Each
 request gets one greedy answer (retried once with the rule breaks appended)
 and ``samples`` sampled answers. Results are appended one line per request,
-so a preempted session resumes where it stopped.
+so a preempted session resumes where it stopped, and a rerun retries the
+requests that failed (``collect`` keeps the last line per request).
+
+Exit codes: 0 every request that fits has an answer, 3 some failed, 1 all
+failed. The VM deletes itself only on 0.
 
     python3 -m structure_labels.serve_client queue.jsonl results.jsonl
     python3 -m structure_labels.serve_client queue.jsonl results.jsonl --fake   # no server
@@ -171,7 +175,8 @@ def main() -> None:
     rows = [json.loads(line) for line in args.queue.read_text().splitlines()]
     done = set()
     if args.results.exists():
-        done = {json.loads(line)["request_id"] for line in args.results.read_text().splitlines() if line}
+        done = {r["request_id"] for r in map(json.loads, filter(None, args.results.read_text().splitlines()))
+                if "error" not in r}
     todo = [r for r in rows if r["request_id"] not in done]
     if args.max_context:
         # Room for the chat template (under 1K tokens) and the answer.
@@ -210,7 +215,7 @@ def main() -> None:
                 rate = finished / max(1.0, time.time() - started) * 3600
                 print(f"{finished}/{len(todo)} done, {failures} failed, {rate:.0f} requests/hour",
                       flush=True)
-    sys.exit(1 if failures == len(todo) and todo else 0)
+    sys.exit(0 if not failures else 1 if failures == len(todo) else 3)
 
 
 if __name__ == "__main__":

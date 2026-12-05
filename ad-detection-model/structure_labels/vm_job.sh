@@ -1,10 +1,11 @@
 #!/bin/bash
 # Startup script for a labeling TPU VM (see session.py). It serves Gemma 4
 # with vLLM and labels the queue, copying logs and results to the bucket.
-# The VM is kept when the job ends, whether it succeeded or failed, so a
-# failure can be fixed on the VM: edit /tmp/label-job/structure_labels and
-# rerun with `sudo bash /tmp/label-job/run.sh`. Delete the VM when done.
-# Only a VM that loses the start lock deletes itself, as a duplicate.
+# When every request has an answer and the results are in the bucket, the
+# VM deletes itself. If anything goes wrong before then, it is kept so the
+# failure can be fixed on it: edit /tmp/label-job/structure_labels and rerun
+# with `sudo bash /tmp/label-job/run.sh`, which deletes the VM once it
+# succeeds. A VM that loses the start lock deletes itself, as a duplicate.
 set -u
 
 attr() { curl -sf -H "Metadata-Flavor: Google" \
@@ -52,8 +53,9 @@ EOF
 nohup bash "$WORK/sync.sh" >/dev/null 2>&1 &
 
 # Labels the queue against the running server; rerunnable by hand. Exit
-# codes: 0 done, 5 the server died, 6 the server never became healthy,
-# anything else from the client.
+# codes: 0 done (the VM then deletes itself), 3 some requests failed,
+# 5 the server died, 6 the server never became healthy, 7 the results did
+# not reach the bucket, 124 the time limit; anything else from the client.
 cat > "$WORK/run.sh" <<'EOF'
 . /tmp/label-job/env.sh
 exec >> "$LOG" 2>&1
@@ -81,12 +83,25 @@ if [ "$code" = 0 ]; then
     --max-context "$MAXLEN"
   code=$?
 fi
-echo "$(date -u +%FT%TZ) exit $code (VM kept)"
-gcloud storage cp "$WORK/results.jsonl" "$JOB/results.jsonl" --quiet 2>/dev/null
+if [ "$code" = 0 ]; then
+  # Stop the periodic copy so it cannot overwrite these final results.
+  pkill -f "$WORK/sync.sh"
+  gcloud storage cp "$WORK/results.jsonl" "$JOB/results.jsonl" --quiet || code=7
+fi
+if [ "$code" = 0 ]; then
+  echo "$(date -u +%FT%TZ) exit 0; all work done, deleting this VM"
+else
+  echo "$(date -u +%FT%TZ) exit $code (VM kept for a fix and rerun)"
+  gcloud storage cp "$WORK/results.jsonl" "$JOB/results.jsonl" --quiet 2>/dev/null
+fi
 gcloud storage cp "$LOG" "$JOB/log.txt" --quiet
 gcloud storage cp "$WORK/vllm.log" "$JOB/vllm.log" --quiet 2>/dev/null
 echo "$code" > "$WORK/exit-code"
 gcloud storage cp "$WORK/exit-code" "$JOB/exit-code" --quiet
+if [ "$code" = 0 ]; then
+  gcloud compute tpus queued-resources delete "$QR" --zone "$ZONE" --force --quiet --async \
+    || gcloud compute tpus tpu-vm delete "$TPU" --zone "$ZONE" --quiet --async
+fi
 exit "$code"
 EOF
 

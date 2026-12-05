@@ -7,16 +7,27 @@ for several (TPU type, zone) targets at once. Nothing is charged while a
 request waits. The first request that becomes active wins and the rest are
 cancelled; a lock in the bucket makes sure only one VM ever works on the
 queue. The VM's startup script (``vm_job.sh``) labels the queue and copies
-logs and results to the bucket. When the job ends, success or failure, the
-VM is kept for fixes or a rerun on it, and the session prints the command
-that deletes it. If spot capacity is taken back, the session queues again
-and the new VM resumes from the results in the bucket. Requests for the
+logs and results to the bucket. When all its work is done and saved, the
+VM deletes itself (and the session deletes it too, in case that failed).
+If anything goes wrong before then, the VM is kept so the failure can be
+fixed on it, and the session prints the command that deletes it. Prompts
+too long for a v6e's context are left for a second VM with a longer one.
+If spot capacity is taken back, the session queues again and the new VM
+resumes from the results in the bucket. Requests for the
 same run already waiting or running are adopted, not doubled. Ctrl-C
 cancels waiting requests. TPU time and an on-demand cost ceiling (for the
 time this session watched) are written to ``session.json``.
+
+The bucket exists only for the run: the session creates it, and when no VM
+is kept it copies everything in it to ``RUN/bucket``, checks every object's
+hash, deletes it, and confirms nothing billable is left in the project.
+After a kept VM is fixed and its rerun has deleted it, ``--cleanup`` does
+the same.
 """
 
 import argparse
+import base64
+import hashlib
 import io
 import json
 from pathlib import Path
@@ -26,6 +37,7 @@ import time
 
 PROJECT = "arboreal-harbor-386204"
 BUCKET = "gs://listenarc-tpu-386204"
+BUCKET_LOCATION = "us-east1"
 # (type, zone) pairs this project has quota for and that offer the type, as
 # of December 4, 2026. v5p-8 is four 95 GB chips: half a v6e-4's speed, but
 # the same 4-way split of the model.
@@ -113,6 +125,126 @@ def waiting_requests(prefix: str, zones: set[str]) -> dict[str, tuple[str, str, 
     return found
 
 
+def unanswered(run: Path, results: str) -> list[int]:
+    """Prompt lengths of the queue's requests with no successful result."""
+    answered = {r["request_id"] for r in map(json.loads, filter(None, results.splitlines()))
+                if "error" not in r}
+    return [r["prompt_tokens"] for r in map(json.loads, (run / "queue.jsonl").read_text().splitlines())
+            if r["request_id"] not in answered]
+
+
+def fits(tpu_type: str, prompt_tokens: int) -> bool:
+    # The same room for the chat template and answer as serve_client leaves.
+    return prompt_tokens + 2048 + 1024 <= MAX_MODEL_LEN[tpu_type.split("-")[0]]
+
+
+def ensure_bucket() -> None:
+    if subprocess.run(["gcloud", "storage", "buckets", "describe", BUCKET, f"--project={PROJECT}"],
+                      capture_output=True).returncode:
+        # No soft delete: deleted objects and the deleted bucket are not kept
+        # (and billed) for a week afterwards.
+        gcloud("storage", "buckets", "create", BUCKET, f"--project={PROJECT}",
+               f"--location={BUCKET_LOCATION}", "--uniform-bucket-level-access",
+               "--soft-delete-duration=0")
+        print(f"created {BUCKET}", flush=True)
+
+
+def tpu_requests(prefix: str = "") -> dict[str, str]:
+    """Every queued request and TPU VM in the project, in any zone: name -> state."""
+    found = {}
+    for kind, state in (("queued-resources", "state.state"), ("tpu-vm", "state")):
+        out = gcloud("compute", "tpus", kind, "list", "--zone=-",
+                     f"--format=value(name.basename(),{state})")
+        for line in out.splitlines():
+            name, _, value = line.partition("\t")
+            if name.startswith(prefix):
+                found.setdefault(name, value)
+    return found
+
+
+def billable_leftovers() -> list[str]:
+    """TPUs, VMs, disks and buckets still in the project."""
+    found = [f"TPU {n} ({s})" for n, s in tpu_requests().items()]
+    for kind in ("instances", "disks"):
+        found += [f"Compute Engine {kind[:-1]} {n}" for n in
+                  gcloud("compute", kind, "list", "--format=value(name)").split()]
+    found += [f"bucket {n}" for n in gcloud("storage", "buckets", "list", f"--project={PROJECT}",
+                                            "--format=value(name)").split()]
+    return found
+
+
+def bucket_objects() -> dict[str, tuple[str, str]]:
+    """Every object in the bucket: name -> (generation, MD5).
+
+    A failed listing raises, so it is never mistaken for an empty bucket.
+    """
+    result = subprocess.run(["gcloud", "storage", "ls", "-r", "--json", f"{BUCKET}/**"],
+                            capture_output=True, text=True)
+    if result.returncode:
+        if "matched no objects" in result.stderr:
+            return {}
+        raise RuntimeError(f"could not list {BUCKET}: {result.stderr.strip()[-300:]}")
+    return {m["name"]: (str(m.get("generation")), m.get("md5Hash"))
+            for m in (o["metadata"] for o in json.loads(result.stdout) if "metadata" in o)}
+
+
+def archive_and_delete_bucket(run: Path) -> None:
+    """Copy everything in the bucket to RUN/bucket, check it, then delete the bucket.
+
+    The bucket is deleted only when every object is here with a matching
+    hash and the bucket has not changed since it was copied.
+    """
+    if subprocess.run(["gcloud", "storage", "buckets", "describe", BUCKET, f"--project={PROJECT}"],
+                      capture_output=True).returncode:
+        print(f"{BUCKET} is already deleted", flush=True)
+        return
+    dest = run / "bucket"
+    dest.mkdir(parents=True, exist_ok=True)
+    for _ in range(3):
+        objects = bucket_objects()
+        if objects:
+            gcloud("storage", "cp", "-r", f"{BUCKET}/*", str(dest), "--quiet")
+        for name, (_, md5) in objects.items():
+            local = dest / name
+            digest = base64.b64encode(hashlib.md5(local.read_bytes()).digest()).decode() \
+                if local.exists() else None
+            if digest != md5:
+                raise RuntimeError(f"{name} did not copy intact; {BUCKET} is kept")
+        # Anything written while copying would be lost with the bucket.
+        if bucket_objects() == objects:
+            break
+    else:
+        raise RuntimeError(f"{BUCKET} kept changing while it was copied; it is kept")
+    gcloud("storage", "rm", "-r", BUCKET, "--quiet")
+    print(f"copied {len(objects)} objects to {dest} (hashes checked) and deleted {BUCKET}",
+          flush=True)
+
+
+def clean_up(run: Path, prefix: str, kept: str | None) -> None:
+    """Archive and delete the bucket unless a VM is kept, then check the project."""
+    deadline = time.time() + 15 * 60
+    while True:
+        # Cancelled and self-deleted requests take a few minutes to go.
+        stray = {n: s for n, s in tpu_requests(prefix).items() if n != kept}
+        if not stray or time.time() > deadline:
+            break
+        time.sleep(30)
+    if stray:
+        for name in stray:
+            for zone in {z for _, z, _ in TARGETS}:
+                qr_delete(name, zone)
+        raise RuntimeError(f"TPU requests still present after 15 minutes: {stray}; delete "
+                           f"them and rerun with --cleanup. {BUCKET} is kept.")
+    if kept:
+        print(f"{BUCKET} is kept while {kept} is: fix the VM and rerun the queue on it, "
+              f"then run this session again with --cleanup", flush=True)
+    else:
+        archive_and_delete_bucket(run)
+    left = billable_leftovers()
+    print("nothing billable is left in the project" if not left else
+          "still in the project: " + "; ".join(left), flush=True)
+
+
 def storage_text(path: str) -> str | None:
     out = subprocess.run(["gcloud", "storage", "cat", path], capture_output=True, text=True)
     return out.stdout if out.returncode == 0 else None
@@ -130,13 +262,19 @@ def main() -> None:
     parser.add_argument("--attempts", type=int, default=8, help="VMs started, counting preemptions")
     parser.add_argument("--fresh", action="store_true",
                         help="ignore existing requests (for example ones queued with an older script)")
+    parser.add_argument("--cleanup", action="store_true",
+                        help="only copy the bucket here, delete it and check the project")
     args = parser.parse_args()
+    prefix = f"label-{args.run.name}-"
+    if args.cleanup:
+        clean_up(args.run, prefix, kept=None)
+        return
 
     targets = ([(*t.split("@")[:2], t.split("@")[2] if t.count("@") == 2 else "spot")
                 for t in args.target] if args.target else list(TARGETS))
     job = json.loads((args.run / "job.json").read_text())
     remote = f"{BUCKET}/jobs/{args.run.name}"
-    prefix = f"label-{args.run.name}-"
+    ensure_bucket()
     (args.run / "code.tgz").write_bytes(code_archive())
     for local in ("queue.jsonl", "job.json", "code.tgz"):
         gcloud("storage", "cp", str(args.run / local), f"{remote}/input/{local}", "--quiet")
@@ -145,7 +283,7 @@ def main() -> None:
     stamp = time.strftime("%m%d-%H%M")
     cost, hours_total, attempt = 0.0, 0.0, 0
     live: dict[str, tuple[str, str, str]] = {}  # request name -> (zone, TPU type, mode)
-    winner = None
+    winner, winner_zone, kept, vms = None, "", None, []
     print(f"{job['requests']} requests; results go to {remote}/results.jsonl", flush=True)
 
     def cancel(keep=None):
@@ -171,6 +309,8 @@ def main() -> None:
             if not running:
                 # The VM that starts first takes this lock; any other exits at once.
                 gcloud("storage", "rm", f"{remote}/lock", "--quiet", check=False)
+                if attempt > 1:
+                    gcloud("storage", "rm", f"{remote}/exit-code", "--quiet", check=False)
             for tpu_type, zone, mode in ([] if running else targets):
                 if (zone, tpu_type, mode) in live.values():
                     continue
@@ -219,6 +359,8 @@ def main() -> None:
             cancel(keep=winner)
             zone, tpu_type, mode = live[winner]
             print(f"{winner} is active ({tpu_type} in {zone}, {mode}); labeling", flush=True)
+            vms.append(winner)
+            winner_zone = zone
 
             started, done_before, lost = time.time(), -1, 0
             while True:
@@ -239,15 +381,33 @@ def main() -> None:
             hours = (time.time() - started) / 3600
             hours_total += hours
             cost += hours * chips(tpu_type) * CHIP_HOUR_ON_DEMAND[tpu_type.split("-")[0]]
-            if code is not None:
-                # The VM is kept either way, for fixes or a rerun on it;
-                # delete it by hand once the run is complete.
+            if code is not None and code.strip() != "0":
+                # Something went wrong before the work was done: keep the VM
+                # so it can be fixed there; a successful rerun deletes it.
                 live.pop(winner, None)
-                print(f"finished with exit code {code.strip()}; VM {winner} in {zone} is kept. "
-                      f"Delete it with: gcloud compute tpus queued-resources delete {winner} "
+                kept = winner
+                print(f"exit code {code.strip()}; VM {winner} in {zone} is kept for a fix. "
+                      f"Rerun on it with: sudo bash /tmp/label-job/run.sh. Delete it with: "
+                      f"gcloud compute tpus queued-resources delete {winner} "
                       f"--zone={zone} --force", flush=True)
                 break
+            if code is not None:
+                # The VM deletes itself; this covers a failed self-delete.
+                qr_delete(winner, zone)
+                live.pop(winner, None)
+                left = unanswered(args.run, storage_text(f"{remote}/results.jsonl") or "")
+                print(f"{winner} finished and is deleted; {len(left)} requests left", flush=True)
+                if not left:
+                    winner = None
+                    break
+                # The rest are too long for that VM's context.
+                targets = [t for t in targets if fits(t[0], max(left))]
+                if not targets:
+                    raise RuntimeError(f"no target has the context for a {max(left)}-token prompt")
+                winner = None
+                continue
             if qr_state(winner, zone) == "ACTIVE":
+                kept = winner
                 raise RuntimeError(f"{winner} reads ACTIVE again; not deleting it")
             qr_delete(winner, zone)
             live.pop(winner, None)
@@ -256,15 +416,20 @@ def main() -> None:
         print("interrupted; cancelling waiting requests (a running VM is kept)", flush=True)
         raise
     finally:
+        # A VM still working when the session stops early (Ctrl-C, an error
+        # here) is kept, as is one kept for a fix; it may need the bucket.
+        if winner and not kept and qr_state(winner, winner_zone) in ("ACTIVE", "UNKNOWN"):
+            kept = winner
         cancel(keep=winner)
         for name in ("results.jsonl", "log.txt", "vllm.log"):
             gcloud("storage", "cp", f"{remote}/{name}", str(args.run / name), "--quiet", check=False)
-        summary = {"vm": winner, "attempts": attempt,
+        summary = {"vms": vms, "kept": kept, "attempts": attempt,
                    "tpu_hours": round(hours_total, 3),
                    "on_demand_cost_ceiling_usd": round(cost, 2)}
         (args.run / "session.json").write_text(json.dumps(summary, indent=1))
         print(f"TPU time {hours_total:.2f} h; at most ${summary['on_demand_cost_ceiling_usd']} "
               f"at on-demand prices. Results in {args.run}", flush=True)
+        clean_up(args.run, prefix, kept)
 
 
 if __name__ == "__main__":

@@ -86,8 +86,14 @@ Every module with a `main` prints its options with `--help`.
 
 Gemma 4 labels typed, titled chapters around the corpus's locked ads, for the
 [episode-structure model](../docs/plans/EPISODE-STRUCTURE-MODEL.md). It runs on
-a queued TPU VM (spot or on-demand) with vLLM. The VM is kept when the job
-ends, so a failure can be fixed on it; `session` prints the delete command.
+a queued TPU VM (spot or on-demand) with vLLM. The VM deletes itself once
+every request has an answer in the bucket. If something fails first, it is
+kept so the failure can be fixed on it (`sudo bash /tmp/label-job/run.sh`
+reruns the queue there and deletes the VM when it succeeds).
+
+The bucket exists only during a run. When no VM is kept, `session` copies it
+to `RUN/bucket`, checks the hashes, deletes it and confirms nothing billable is
+left in the project; after fixing a kept VM, `session RUN --cleanup` does that.
 
 ```sh
 .venv/bin/python -m structure_labels.publisher                              # publisher chapters, a free check
