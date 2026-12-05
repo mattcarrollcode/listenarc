@@ -82,6 +82,25 @@ Core ML. The history of that run is in the archived Pod plans
 
 Every module with a `main` prints its options with `--help`.
 
+## Chapter labels (`structure_labels`)
+
+Gemma 4 labels typed, titled chapters around the corpus's locked ads, for the
+[episode-structure model](../docs/plans/EPISODE-STRUCTURE-MODEL.md). It runs on
+a queued TPU VM (spot or on-demand) with vLLM. The VM is kept when the job
+ends, so a failure can be fixed on it; `session` prints the delete command.
+
+```sh
+.venv/bin/python -m structure_labels.publisher                              # publisher chapters, a free check
+.venv/bin/python -m structure_labels.prepare pilot runs/structure/pilot     # queue: 3 prompt variants x 60 episodes
+.venv/bin/python -m structure_labels.session runs/structure/pilot           # label on TPU, download results
+.venv/bin/python -m structure_labels.collect runs/structure/pilot           # vote, records, report
+.venv/bin/python -m structure_labels.review runs/structure/pilot            # review.html for the 10 review episodes
+```
+
+`serve_client --fake` labels a queue without a server, for dry runs.
+`validate`, `prompt` and `serve_client` use the standard library only because
+they are shipped to the VM.
+
 ## Data rules
 
 - The annotation role in `data/human32/`, never machine labels in

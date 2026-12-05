@@ -94,9 +94,9 @@ project.
 
    Pick the variant that wins on:
    - your quick review of 10 of these episodes (§3);
-   - the 13 corpus episodes whose publishers ship `podcast:chapters` (6
-     shows; checked against their live feeds on December 4), a free outside
-     check on boundaries and titles;
+   - the 10 corpus episodes whose publishers ship chapters in their feeds
+     (`podcast:chapters` or Podlove; checked against the live feeds on December 4),
+     a free outside check on boundaries and titles;
    - validator pass rate and sample agreement.
 6. **Label everything with eight samples** (`n=8`, one shared prefill): all
    1,000 plus human32.
@@ -238,7 +238,7 @@ weights are published.
   recall, content wrongly skipped and false skips per hour, next to timing-v1.
 - **Chapters**:
   - Per-type F1 and boundary F1 at ±30 s against your 10 reviewed episodes
-    and the 13 publisher-chaptered episodes: small, but real.
+    and the 10 publisher-chaptered episodes: small, but real.
   - Against Gemma 4's labels on human32 and the selection role: a proxy, so
     labeled as one.
 - **Titles**: Gemma 4 judges the model's titles against Foundation Models v4's
