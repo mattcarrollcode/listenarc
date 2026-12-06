@@ -1,0 +1,16 @@
+# JAX on a TPU VM (Linux, Python 3.12), for structure_model.sweep; resolved with
+# uv pip compile --python-version 3.12 --python-platform x86_64-manylinux_2_31
+absl-py==2.5.1
+certifi==2026.11.20
+charset-normalizer==3.5.3
+idna==3.21
+jax==0.12.1
+jaxlib==0.12.1
+libtpu==0.0.53.2
+ml-dtypes==0.7.0
+numpy==2.5.5
+opt-einsum==3.4.0
+optax==0.2.9
+requests==2.34.2
+scipy==1.18.1
+urllib3==2.8.0

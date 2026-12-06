@@ -1,5 +1,5 @@
 """Train the structure model in JAX: on the Mac's CPU with ``--model tiny``,
-or on TPU from a pruned T5Gemma 2 checkpoint.
+or on TPU from a pruned T5Gemma 2 base (``structure_model.base``).
 
 Selection uses the selection role only; held-out episodes never load.
 ``--overfit`` and ``--shuffle-labels`` are the proof controls: one fixed
@@ -11,6 +11,7 @@ the type base rates are learnable.)
 from __future__ import annotations
 
 import argparse
+from functools import partial
 import json
 from pathlib import Path
 import time
@@ -85,7 +86,8 @@ def main():
     parser.add_argument("out", type=Path)
     parser.add_argument("--windows", type=Path, required=True)
     parser.add_argument("--corpus", type=Path, default=Path("data/structure-corpus-v1"))
-    parser.add_argument("--model", default="tiny", help="'tiny' or a checkpoint directory")
+    parser.add_argument("--model", default="tiny",
+                        help="'tiny', a base directory from structure_model.base, or a Hugging Face id")
     parser.add_argument("--steps", type=int, default=200)
     parser.add_argument("--batch", type=int, default=4)
     parser.add_argument("--lr", type=float, default=1e-3)
@@ -94,6 +96,7 @@ def main():
     parser.add_argument("--start-weight", type=float, default=1.0)
     parser.add_argument("--eval-every", type=int, default=50)
     parser.add_argument("--eval-limit", type=int, default=0, help="selection windows (0 = all)")
+    parser.add_argument("--epochs", type=float, default=0, help="overrides --steps when set")
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--overfit", action="store_true", help="proof: train on one fixed batch")
     parser.add_argument("--shuffle-labels", action="store_true",
@@ -101,19 +104,20 @@ def main():
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
 
-    tokens = json.loads((args.windows / "tokens.json").read_text())
-    from transformers import AutoTokenizer
-    tokenizer = AutoTokenizer.from_pretrained(tokens["tokenizer"])
-    specials = [tokenizer.pad_token_id, tokenizer.eos_token_id, tokenizer.bos_token_id,
-                tokenizer.unk_token_id]
-    vocab = P.build({int(k): v for k, v in tokens["counts"].items()}, specials, len(tokenizer))
-    table = P.lookup(vocab, tokenizer.unk_token_id)
-    P.save(vocab, args.out / "vocab.json")
-
-    if args.model == "tiny":
-        cfg, params = tiny_params(vocab["size"], args.seed)
+    base = Path(args.model)
+    if (base / "params.npz").exists():
+        vocab = P.load(base / "vocab.json")
+        cfg = T.Config.from_dict(json.loads((base / "config.json").read_text()))
+        params = {k: jnp.asarray(v) for k, v in M.load_params(base / "params.npz").items()}
     else:
-        cfg, params = pretrained(args.model, vocab)
+        from structure_model.base import vocabulary
+        vocab = vocabulary(args.windows)
+        if args.model == "tiny":
+            cfg, params = tiny_params(vocab["size"], args.seed)
+        else:
+            cfg, params = pretrained(args.model, vocab)
+    table = P.lookup(vocab, vocab["unk"])
+    P.save(vocab, args.out / "vocab.json")
     params.update(M.init_heads(jax.random.PRNGKey(args.seed), cfg.encoder.hidden_size))
 
     sets = D.split(D.corpus_docs(args.corpus))
@@ -127,6 +131,8 @@ def main():
         order = rng.permutation(len(train["type"]))
         for k in ("type", "start", "title_targets", "title_scored"):
             train[k] = train[k][order]
+    if args.epochs:
+        args.steps = max(1, round(args.epochs * len(train["type"]) / args.batch))
     print(f"train windows {len(train['type'])}, selection windows {len(selection['type'])}, "
           f"vocab {len(vocab['kept'])} of {vocab['original_size']}", flush=True)
 
@@ -135,7 +141,8 @@ def main():
     optimizer = optax.chain(optax.clip_by_global_norm(1.0), optax.adamw(schedule, weight_decay=0.01))
     state = optimizer.init(params)
 
-    @jax.jit
+    # Donated: the old parameters and optimizer state are not kept alongside the new.
+    @partial(jax.jit, donate_argnums=(0, 1))
     def step(params, state, batch):
         (loss, parts), grads = jax.value_and_grad(
             lambda p: M.losses(p, cfg, batch, weights), has_aux=True)(params)
@@ -144,7 +151,8 @@ def main():
 
     @jax.jit
     def evaluate(params, batch):
-        return M.losses(params, cfg, batch, weights)
+        # Default weights, so runs trained with other weights compare.
+        return M.losses(params, cfg, batch)
 
     def selection_loss(params):
         totals, n = {}, 0
@@ -165,6 +173,9 @@ def main():
     for i in range(1, args.steps + 1):
         index = fixed if args.overfit else rng.choice(len(train["type"]), args.batch, replace=False)
         params, state, loss, parts = step(params, state, take(train, index))
+        # Checked every 25 steps: reading the loss waits for the device.
+        if i % 25 == 0 and not np.isfinite(float(loss)):
+            raise SystemExit(f"non-finite loss at step {i}")
         if i % args.eval_every == 0 or i == args.steps:
             record = {"step": i, "train": {"loss": float(loss), **{k: float(v) for k, v in parts.items()}},
                       "seconds": round(time.time() - started, 1)}
@@ -173,7 +184,11 @@ def main():
             print(json.dumps(record), flush=True)
             log.write(json.dumps(record) + "\n")
             log.flush()
-    np.savez(args.out / "params.npz", **M.to_numpy(params))
+    M.save_params(args.out / "params.npz", params)
+    (args.out / "result.json").write_text(json.dumps({
+        "args": {k: str(v) if isinstance(v, Path) else v for k, v in vars(args).items()},
+        "steps": args.steps, "seconds": round(time.time() - started, 1),
+        "final": record}, indent=1))
 
 
 if __name__ == "__main__":

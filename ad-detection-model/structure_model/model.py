@@ -12,6 +12,7 @@ from dataclasses import dataclass
 
 import jax
 import jax.numpy as jnp
+import ml_dtypes
 import numpy as np
 
 from structure_model import t5gemma2 as T
@@ -94,3 +95,15 @@ def predict(params, cfg: T.Config, batch):
 
 def to_numpy(params: dict) -> dict:
     return {k: np.asarray(v) for k, v in params.items()}
+
+
+def save_params(path, params: dict) -> None:
+    """bf16, stored as its raw 16 bits (npz has no bfloat16): half the size of
+    float32, and the checkpoint itself is bf16."""
+    np.savez(path, **{k: np.asarray(v, np.float32).astype(ml_dtypes.bfloat16).view(np.uint16)
+                      for k, v in params.items()})
+
+
+def load_params(path) -> dict:
+    with np.load(path) as z:
+        return {k: z[k].view(ml_dtypes.bfloat16).astype(np.float32) for k in z.files}

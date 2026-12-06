@@ -9,7 +9,9 @@ model reads text only.
 
 from __future__ import annotations
 
+import dataclasses
 from dataclasses import dataclass, field
+from functools import partial
 import math
 
 import jax
@@ -66,6 +68,14 @@ class Config:
         eoi = config.eoi_token_index
         return cls(TextConfig.from_hf(config.encoder.text_config, eoi),
                    TextConfig.from_hf(config.decoder, eoi, config.decoder.final_logit_softcapping))
+
+    def to_dict(self) -> dict:
+        return dataclasses.asdict(self)
+
+    @classmethod
+    def from_dict(cls, d: dict) -> "Config":
+        text = lambda c: TextConfig(**{**c, "layer_types": tuple(c["layer_types"])})
+        return cls(text(d["encoder"]), text(d["decoder"]))
 
 
 def rms_norm(x, weight, eps):
@@ -144,6 +154,34 @@ def encoder_masks(cfg: TextConfig, attention_mask):
             "sliding_attention": _additive(keys & window[None, None])}
 
 
+def block(cfg: TextConfig, lp: dict, x, mask, cos, sin, cross=None):
+    """One layer; ``lp`` holds its weights without the layer prefix. With
+    ``cross`` (encoder states) it is a decoder layer: merged attention uses
+    the same key/value projections over them, with no rotary position on
+    the cross keys."""
+    h = rms_norm(x, lp["pre_self_attn_layernorm.weight"], cfg.rms_norm_eps)
+    q = heads(h, lp["self_attn.q_proj.weight"], cfg.num_attention_heads, cfg.head_dim)
+    k = heads(h, lp["self_attn.k_proj.weight"], cfg.num_key_value_heads, cfg.head_dim)
+    v = heads(h, lp["self_attn.v_proj.weight"], cfg.num_key_value_heads, cfg.head_dim)
+    q = rms_norm(q, lp["self_attn.q_norm.weight"], cfg.rms_norm_eps)
+    k = rms_norm(k, lp["self_attn.k_norm.weight"], cfg.rms_norm_eps)
+    q, k = apply_rope(q, cos, sin), apply_rope(k, cos, sin)
+    if cross is not None:
+        ck = heads(cross, lp["self_attn.k_proj.weight"], cfg.num_key_value_heads, cfg.head_dim)
+        cv = heads(cross, lp["self_attn.v_proj.weight"], cfg.num_key_value_heads, cfg.head_dim)
+        ck = rms_norm(ck, lp["self_attn.k_norm.weight"], cfg.rms_norm_eps)
+        k, v = jnp.concatenate([k, ck], axis=2), jnp.concatenate([v, cv], axis=2)
+    h = linear(attend(q, k, v, mask, cfg), lp["self_attn.o_proj.weight"])
+    x = x + rms_norm(h, lp["post_self_attn_layernorm.weight"], cfg.rms_norm_eps)
+    h = rms_norm(x, lp["pre_feedforward_layernorm.weight"], cfg.rms_norm_eps)
+    h = mlp(lp, "", h)
+    return x + rms_norm(h, lp["post_feedforward_layernorm.weight"], cfg.rms_norm_eps)
+
+
+def layer_params(params, prefix: str) -> dict:
+    return {k[len(prefix):]: v for k, v in params.items() if k.startswith(prefix)}
+
+
 def encode(params, cfg: TextConfig, ids, attention_mask, extra_embeddings=None):
     """Encoder hidden states ``[B, T, hidden]``. ``extra_embeddings`` is added to
     the scaled token embeddings (the structure model's timing input)."""
@@ -154,21 +192,11 @@ def encode(params, cfg: TextConfig, ids, attention_mask, extra_embeddings=None):
     masks = encoder_masks(cfg, attention_mask)
     ropes = {k: rope(positions, cfg.head_dim, theta, cfg.rope_factor.get(k, 1.0))
              for k, theta in cfg.rope_theta.items()}
+    # Recomputed in the backward pass: 2K x 2K attention scores in every
+    # layer would not fit a v6e-1's 32 GB otherwise.
+    layer = jax.checkpoint(partial(block, cfg))
     for i, kind in enumerate(cfg.layer_types):
-        p = f"{ENC}layers.{i}."
-        h = rms_norm(x, params[p + "pre_self_attn_layernorm.weight"], cfg.rms_norm_eps)
-        q = heads(h, params[p + "self_attn.q_proj.weight"], cfg.num_attention_heads, cfg.head_dim)
-        k = heads(h, params[p + "self_attn.k_proj.weight"], cfg.num_key_value_heads, cfg.head_dim)
-        v = heads(h, params[p + "self_attn.v_proj.weight"], cfg.num_key_value_heads, cfg.head_dim)
-        q = rms_norm(q, params[p + "self_attn.q_norm.weight"], cfg.rms_norm_eps)
-        k = rms_norm(k, params[p + "self_attn.k_norm.weight"], cfg.rms_norm_eps)
-        cos, sin = ropes[kind]
-        q, k = apply_rope(q, cos, sin), apply_rope(k, cos, sin)
-        h = linear(attend(q, k, v, masks[kind], cfg), params[p + "self_attn.o_proj.weight"])
-        x = x + rms_norm(h, params[p + "post_self_attn_layernorm.weight"], cfg.rms_norm_eps)
-        h = rms_norm(x, params[p + "pre_feedforward_layernorm.weight"], cfg.rms_norm_eps)
-        h = mlp(params, p, h)
-        x = x + rms_norm(h, params[p + "post_feedforward_layernorm.weight"], cfg.rms_norm_eps)
+        x = layer(layer_params(params, f"{ENC}layers.{i}."), x, masks[kind], *ropes[kind])
     return rms_norm(x, params[ENC + "norm.weight"], cfg.rms_norm_eps)
 
 
@@ -191,30 +219,10 @@ def decode(params, cfg: TextConfig, ids, encoder_states, cross_mask):
         for kind, self_mask in (("full_attention", causal), ("sliding_attention", sliding))}
     ropes = {k: rope(positions, cfg.head_dim, theta, cfg.rope_factor.get(k, 1.0))
              for k, theta in cfg.rope_theta.items()}
+    layer = jax.checkpoint(partial(block, cfg))
     for i, kind in enumerate(cfg.layer_types):
-        p = f"{DEC}layers.{i}."
-        h = rms_norm(x, params[p + "pre_self_attn_layernorm.weight"], cfg.rms_norm_eps)
-        q = heads(h, params[p + "self_attn.q_proj.weight"], cfg.num_attention_heads, cfg.head_dim)
-        k = heads(h, params[p + "self_attn.k_proj.weight"], cfg.num_key_value_heads, cfg.head_dim)
-        v = heads(h, params[p + "self_attn.v_proj.weight"], cfg.num_key_value_heads, cfg.head_dim)
-        q = rms_norm(q, params[p + "self_attn.q_norm.weight"], cfg.rms_norm_eps)
-        k = rms_norm(k, params[p + "self_attn.k_norm.weight"], cfg.rms_norm_eps)
-        cos, sin = ropes[kind]
-        q, k = apply_rope(q, cos, sin), apply_rope(k, cos, sin)
-        # Merged attention: the same key/value projections over the encoder
-        # states, with no rotary position on the cross keys.
-        ck = heads(encoder_states, params[p + "self_attn.k_proj.weight"],
-                   cfg.num_key_value_heads, cfg.head_dim)
-        cv = heads(encoder_states, params[p + "self_attn.v_proj.weight"],
-                   cfg.num_key_value_heads, cfg.head_dim)
-        ck = rms_norm(ck, params[p + "self_attn.k_norm.weight"], cfg.rms_norm_eps)
-        h = attend(q, jnp.concatenate([k, ck], axis=2), jnp.concatenate([v, cv], axis=2),
-                   masks[kind], cfg)
-        h = linear(h, params[p + "self_attn.o_proj.weight"])
-        x = x + rms_norm(h, params[p + "post_self_attn_layernorm.weight"], cfg.rms_norm_eps)
-        h = rms_norm(x, params[p + "pre_feedforward_layernorm.weight"], cfg.rms_norm_eps)
-        h = mlp(params, p, h)
-        x = x + rms_norm(h, params[p + "post_feedforward_layernorm.weight"], cfg.rms_norm_eps)
+        x = layer(layer_params(params, f"{DEC}layers.{i}."), x, masks[kind], *ropes[kind],
+                  encoder_states)
     x = rms_norm(x, params[DEC + "norm.weight"], cfg.rms_norm_eps)
     # The output projection is tied to the encoder's token embeddings.
     logits = linear(x, params[ENC + "embed_tokens.weight"])
