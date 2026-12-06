@@ -1,6 +1,8 @@
 # One episode-structure model: typed, titled chapters
 
-Status: proposed, December 4, 2026. Budget: under $100 of TPU time and under
+Status: labeling done (822 episodes; see the
+[run report](../ad-model/2026-12-05-structure-labeling-run.md)); next step in
+[STRUCTURE-MODEL-FROM-822.md](STRUCTURE-MODEL-FROM-822.md). Proposed December 4, 2026. Budget: under $100 of TPU time and under
 one hour of the owner's time. Supersedes the
 [fork plan](archive/FORK-TRANSCRIPTS-AND-CHAPTERS.md) and the
 [ad-model TPU plan](archive/TPU-MODEL-LIFECYCLE.md). Written for a Google
