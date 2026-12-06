@@ -14,6 +14,7 @@ import math
 
 import jax
 import jax.numpy as jnp
+import ml_dtypes
 
 ENC = "encoder.text_model."
 DEC = "decoder."
@@ -37,6 +38,9 @@ class TextConfig:
     rms_norm_eps: float = 1e-6
     final_logit_softcapping: float | None = None
     eoi_token_index: int = 256_000
+    # Linear rope scaling per layer type (T5Gemma 2 270M: 8 on global layers).
+    rope_factor: dict = field(default_factory=lambda: {"full_attention": 8.0,
+                                                       "sliding_attention": 1.0})
 
     @classmethod
     def from_hf(cls, text_config, eoi_token_index: int, softcap=None) -> "TextConfig":
@@ -47,7 +51,9 @@ class TextConfig:
                    tuple(text_config.layer_types), text_config.sliding_window,
                    {k: float(v["rope_theta"]) for k, v in rope.items()},
                    float(text_config.query_pre_attn_scalar), text_config.rms_norm_eps,
-                   softcap, eoi_token_index)
+                   softcap, eoi_token_index,
+                   {k: float(v.get("factor", 1.0)) if v.get("rope_type") == "linear" else 1.0
+                    for k, v in rope.items()})
 
 
 @dataclass(frozen=True)
@@ -72,9 +78,9 @@ def linear(x, weight):
     return x @ weight.T
 
 
-def rope(positions, head_dim, theta):
+def rope(positions, head_dim, theta, factor=1.0):
     """cos and sin, ``[B, T, head_dim]``, in the rotate-half layout."""
-    inv = 1.0 / (theta ** (jnp.arange(0, head_dim, 2, dtype=jnp.float32) / head_dim))
+    inv = 1.0 / (theta ** (jnp.arange(0, head_dim, 2, dtype=jnp.float32) / head_dim)) / factor
     freqs = positions[..., None].astype(jnp.float32) * inv
     emb = jnp.concatenate([freqs, freqs], axis=-1)
     return jnp.cos(emb), jnp.sin(emb)
@@ -87,10 +93,16 @@ def apply_rope(x, cos, sin):
     return x * cos[:, None] + rotated * sin[:, None]
 
 
+def embed_scale(cfg: TextConfig) -> float:
+    # sqrt(hidden) rounded to bfloat16, as in the bf16 checkpoint's own code
+    # (25.25, not 25.298, for 640).
+    return float(ml_dtypes.bfloat16(math.sqrt(cfg.hidden_size)))
+
+
 def embed(params, cfg: TextConfig, ids):
     # The decoder's embeddings are tied to the encoder's.
     table = params[ENC + "embed_tokens.weight"]
-    x = table[ids] * jnp.asarray(math.sqrt(cfg.hidden_size), table.dtype)
+    x = table[ids] * embed_scale(cfg)
     eoi = params[ENC + "embed_tokens.eoi_embedding"]
     return jnp.where((ids == cfg.eoi_token_index)[..., None], eoi.astype(x.dtype), x)
 
@@ -140,7 +152,8 @@ def encode(params, cfg: TextConfig, ids, attention_mask, extra_embeddings=None):
         x = x + extra_embeddings.astype(x.dtype)
     positions = jnp.broadcast_to(jnp.arange(ids.shape[1]), ids.shape)
     masks = encoder_masks(cfg, attention_mask)
-    ropes = {k: rope(positions, cfg.head_dim, theta) for k, theta in cfg.rope_theta.items()}
+    ropes = {k: rope(positions, cfg.head_dim, theta, cfg.rope_factor.get(k, 1.0))
+             for k, theta in cfg.rope_theta.items()}
     for i, kind in enumerate(cfg.layer_types):
         p = f"{ENC}layers.{i}."
         h = rms_norm(x, params[p + "pre_self_attn_layernorm.weight"], cfg.rms_norm_eps)
@@ -176,7 +189,8 @@ def decode(params, cfg: TextConfig, ids, encoder_states, cross_mask):
     masks = {kind: _additive(jnp.concatenate(
         [jnp.broadcast_to(self_mask[None, None], (b, 1, t, t)), cross], axis=-1))
         for kind, self_mask in (("full_attention", causal), ("sliding_attention", sliding))}
-    ropes = {k: rope(positions, cfg.head_dim, theta) for k, theta in cfg.rope_theta.items()}
+    ropes = {k: rope(positions, cfg.head_dim, theta, cfg.rope_factor.get(k, 1.0))
+             for k, theta in cfg.rope_theta.items()}
     for i, kind in enumerate(cfg.layer_types):
         p = f"{DEC}layers.{i}."
         h = rms_norm(x, params[p + "pre_self_attn_layernorm.weight"], cfg.rms_norm_eps)
@@ -219,6 +233,11 @@ def text_params(state_dict, dtype=jnp.float32) -> dict:
     keep = {}
     for name, tensor in state_dict.items():
         name = name.removeprefix("model.")
+        # The safetensors file stores the text encoder as ``encoder.*``;
+        # transformers renames it to ``encoder.text_model.*`` on load.
+        if name.startswith("encoder.") and not name.startswith(
+                ("encoder.text_model.", "encoder.vision_tower.", "encoder.multi_modal_projector.")):
+            name = ENC + name.removeprefix("encoder.")
         if name.startswith(ENC) or (name.startswith(DEC) and "embed_tokens" not in name):
             array = tensor.float().numpy() if hasattr(tensor, "numpy") else tensor
             keep[name] = jnp.asarray(array, dtype=dtype)

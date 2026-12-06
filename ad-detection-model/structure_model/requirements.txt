@@ -3,6 +3,7 @@ flax==0.12.12
 huggingface-hub==2.6.0
 jax==0.12.1
 jaxlib==0.12.1
+ml_dtypes==0.7.0
 numpy==2.5.5
 optax==0.2.9
 safetensors==0.8.0

@@ -7,12 +7,11 @@ outputs with fixed shapes: ``encode`` for one 2K-token window and
 
 from __future__ import annotations
 
-import math
 
 import torch
 from torch import nn
 
-from structure_model.t5gemma2 import DEC, ENC, TextConfig
+from structure_model.t5gemma2 import DEC, ENC, TextConfig, embed_scale
 
 NEG = -1e4  # fits float16
 
@@ -23,8 +22,8 @@ def rms_norm(x, w, eps):
     return (y * (1.0 + w.float())).to(x.dtype)
 
 
-def rope_tables(length, head_dim, theta):
-    inv = 1.0 / (theta ** (torch.arange(0, head_dim, 2, dtype=torch.float32) / head_dim))
+def rope_tables(length, head_dim, theta, factor=1.0):
+    inv = 1.0 / (theta ** (torch.arange(0, head_dim, 2, dtype=torch.float32) / head_dim)) / factor
     freqs = torch.arange(length, dtype=torch.float32)[:, None] * inv
     emb = torch.cat([freqs, freqs], dim=-1)
     return emb.cos(), emb.sin()
@@ -44,7 +43,7 @@ class Mirror(nn.Module):
                                    for k, v in params.items()})
         for name, cfg, n in (("enc", enc, length), ("dec", dec, title_len)):
             for kind, theta in cfg.rope_theta.items():
-                cos, sin = rope_tables(n, cfg.head_dim, theta)
+                cos, sin = rope_tables(n, cfg.head_dim, theta, cfg.rope_factor.get(kind, 1.0))
                 self.register_buffer(f"{name}_{kind}_cos", cos, persistent=False)
                 self.register_buffer(f"{name}_{kind}_sin", sin, persistent=False)
         dist = torch.arange(length)[:, None] - torch.arange(length)[None, :]
@@ -94,7 +93,7 @@ class Mirror(nn.Module):
 
     def embed(self, ids, cfg):
         table = self.w(ENC + "embed_tokens.weight")
-        return torch.nn.functional.embedding(ids, table) * math.sqrt(cfg.hidden_size)
+        return torch.nn.functional.embedding(ids, table) * embed_scale(cfg)
 
     def encode(self, input_ids, attention_mask, time):
         """``[1, L]`` ids and mask, ``[1, L, 5]`` timing -> states, type logits, start logits."""

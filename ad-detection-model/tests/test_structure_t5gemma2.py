@@ -35,6 +35,10 @@ def tiny_hf():
         for name, p in model.named_parameters():
             if "norm" in name or "eoi_embedding" in name:
                 p.normal_(0, 0.3)
+        # The real checkpoint is bf16, so its embedding scale is bf16-rounded.
+        for module in model.modules():
+            if hasattr(module, "scalar_embed_scale"):
+                module.embed_scale.copy_(module.embed_scale.to(torch.bfloat16).float())
     return model
 
 

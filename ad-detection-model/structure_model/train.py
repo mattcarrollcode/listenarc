@@ -62,6 +62,20 @@ def tiny_params(vocab_size: int, seed: int):
     return T.Config.from_hf(model.config), T.text_params(model.state_dict())
 
 
+def pretrained(model_id: str, vocab: dict):
+    """T5Gemma 2's text weights with the vocabulary pruned; vision is dropped."""
+    import dataclasses
+    from huggingface_hub import hf_hub_download
+    from safetensors.torch import load_file
+    from transformers import AutoConfig
+    cfg = T.Config.from_hf(AutoConfig.from_pretrained(model_id))
+    params = T.text_params(load_file(hf_hub_download(model_id, "model.safetensors")))
+    params = {k: jnp.asarray(v) for k, v in P.prune_params(params, vocab).items()}
+    # The end-of-image token is not in the pruned vocabulary.
+    resize = lambda c: dataclasses.replace(c, vocab_size=vocab["size"], eoi_token_index=-1)
+    return T.Config(resize(cfg.encoder), resize(cfg.decoder)), params
+
+
 def take(batch, index):
     return {k: jnp.asarray(v[index]) for k, v in batch.items()}
 
@@ -79,6 +93,7 @@ def main():
     parser.add_argument("--title-weight", type=float, default=0.3)
     parser.add_argument("--start-weight", type=float, default=1.0)
     parser.add_argument("--eval-every", type=int, default=50)
+    parser.add_argument("--eval-limit", type=int, default=0, help="selection windows (0 = all)")
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--overfit", action="store_true", help="proof: train on one fixed batch")
     parser.add_argument("--shuffle-labels", action="store_true",
@@ -98,12 +113,15 @@ def main():
     if args.model == "tiny":
         cfg, params = tiny_params(vocab["size"], args.seed)
     else:
-        raise SystemExit("pretrained checkpoints load after the T5Gemma 2 download")
+        cfg, params = pretrained(args.model, vocab)
     params.update(M.init_heads(jax.random.PRNGKey(args.seed), cfg.encoder.hidden_size))
 
     sets = D.split(D.corpus_docs(args.corpus))
     train = load_windows(args.windows, sets["train"], table)
     selection = load_windows(args.windows, sets["selection"], table)
+    if args.eval_limit:
+        keep = np.random.default_rng(1).choice(len(selection["type"]), args.eval_limit, replace=False)
+        selection = {k: v[np.sort(keep)] for k, v in selection.items()}
     rng = np.random.default_rng(args.seed)
     if args.shuffle_labels:
         order = rng.permutation(len(train["type"]))
