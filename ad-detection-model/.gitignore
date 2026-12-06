@@ -1,5 +1,6 @@
 .venv/
 .venv-runpod/
+.venv-structure/
 data/
 runs/
 __pycache__/
