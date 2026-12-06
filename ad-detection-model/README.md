@@ -21,6 +21,7 @@ in the [training spec](../docs/ad-model/training-spec.md).
 | `text_ads/` | The only training implementation (see below). |
 | `data/text-corpus-v1/` | 1,000 transcript/annotation pairs from 399 shows. |
 | `data/human32/` | 32 manually reviewed benchmark episodes. Graded once, **never** used for fitting. |
+| `data/structure-corpus-v1/` | Typed chapter labels over the v1 episodes (Gemma 4 votes plus corpus ads); labels only. |
 | `corpus-backups/` | Tracked, restorable archives of both `data/` packages (which are git-ignored). |
 | `results/` | Returned campaign receipts, metrics and the final grade. Checkpoints stay local (committed ones: tag `archive/model-checkpoints`). |
 | `runs/` | Ignored working output: campaigns, window caches, smoke runs. |
@@ -101,6 +102,7 @@ left in the project; after fixing a kept VM, `session RUN --cleanup` does that.
 .venv/bin/python -m structure_labels.session runs/structure/pilot           # label on TPU, download results
 .venv/bin/python -m structure_labels.collect runs/structure/pilot           # vote, records, report
 .venv/bin/python -m structure_labels.review runs/structure/pilot            # review.html for the 10 review episodes
+.venv/bin/python -m structure_labels.corpus                                 # data/structure-corpus-v1 from runs/structure/full
 ```
 
 `serve_client --fake` labels a queue without a server, for dry runs.

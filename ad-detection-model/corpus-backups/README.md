@@ -52,3 +52,16 @@ experiments were moved to `/private/tmp/listenarc-retired-training-20260924/`.
 Temporary quarantine is recoverable now, not a durable backup. These corpus
 archives are the durable repository artifacts once committed; no commit or remote
 upload has been performed by this cleanup.
+
+## structure-corpus-v1 — December 6, 2026
+
+`structure-corpus-v1.tar.gz` holds the typed chapter labels built by
+`python -m structure_labels.corpus` from the full Gemma 4 labeling run (see
+[the run report](../../docs/ad-model/2026-12-05-structure-labeling-run.md)).
+It is labels only; transcripts stay in `text-corpus-v1`, whose inventory
+hash its manifest pins. Restore it into `ad-detection-model/data/` the same
+way, only when `data/structure-corpus-v1` does not exist.
+
+| Manifest | SHA-256 |
+| --- | --- |
+| structure-corpus-v1/manifest.json | `88febfe7616e2d3d8e44b5f2adfd916c9cd43ae6114d28adf50ab613fabab554` |
