@@ -56,8 +56,9 @@ TARGETS = (
 RUNTIME = {"v6e": "v2-alpha-tpuv6e", "v5p": "v2-alpha-tpuv5"}
 CHIP_HOUR_ON_DEMAND = {"v6e": 2.70, "v5p": 4.20}  # list prices; spot costs less
 # Context per TPU type. A v6e-4 has about 51 GB of HBM left for the KV cache
-# after Gemma 4 31B's weights, which vLLM said holds at most 60,672 tokens.
-MAX_MODEL_LEN = {"v6e": 57_344, "v5p": 73_728}
+# after Gemma 4 31B's weights, which vLLM said holds at most 60,672 tokens; a
+# v6e-8 holds 176,768.
+MAX_MODEL_LEN = {"v6e-4": 57_344, "v6e-8": 73_728, "v5p-8": 73_728}
 IMAGE = "vllm/vllm-tpu:gemma4"
 SHIPPED = ("__init__.py", "validate.py", "prompt.py", "serve_client.py")
 HERE = Path(__file__).resolve().parent
@@ -119,7 +120,8 @@ def waiting_requests(prefix: str, zones: set[str]) -> dict[str, tuple[str, str, 
             parts = line.split("\t")
             if len(parts) >= 2 and parts[0].startswith(prefix) and (
                     parts[1] in WAITING or parts[1] == "ACTIVE"):
-                mode = "on-demand" if "-od-" in parts[0] else "spot"
+                mode = ("on-demand" if "-od-" in parts[0] else
+                        "flex-start" if "-fs-" in parts[0] else "spot")
                 found[parts[0]] = (zone, parts[2] if len(parts) > 2 and parts[2] else "v6e-4", mode,
                                    parts[1])
     return found
@@ -135,7 +137,7 @@ def unanswered(run: Path, results: str) -> list[int]:
 
 def fits(tpu_type: str, prompt_tokens: int) -> bool:
     # The same room for the chat template and answer as serve_client leaves.
-    return prompt_tokens + 2048 + 1024 <= MAX_MODEL_LEN[tpu_type.split("-")[0]]
+    return prompt_tokens + 2048 + 1024 <= MAX_MODEL_LEN[tpu_type]
 
 
 def ensure_bucket() -> None:
@@ -149,22 +151,22 @@ def ensure_bucket() -> None:
         print(f"created {BUCKET}", flush=True)
 
 
-def tpu_requests(prefix: str = "") -> dict[str, str]:
-    """Every queued request and TPU VM in the project, in any zone: name -> state."""
+def tpu_requests(prefix: str = "") -> dict[str, tuple[str, str]]:
+    """Every queued request and TPU VM in the project, in any zone: name -> (state, zone)."""
     found = {}
     for kind, state in (("queued-resources", "state.state"), ("tpu-vm", "state")):
         out = gcloud("compute", "tpus", kind, "list", "--zone=-",
-                     f"--format=value(name.basename(),{state})")
+                     f"--format=value(name.basename(),name.segment(3),{state})")
         for line in out.splitlines():
-            name, _, value = line.partition("\t")
+            name, zone, value = (line.split("\t") + ["", ""])[:3]
             if name.startswith(prefix):
-                found.setdefault(name, value)
+                found.setdefault(name, (value, zone))
     return found
 
 
 def billable_leftovers() -> list[str]:
     """TPUs, VMs, disks and buckets still in the project."""
-    found = [f"TPU {n} ({s})" for n, s in tpu_requests().items()]
+    found = [f"TPU {n} ({s}, {z})" for n, (s, z) in tpu_requests().items()]
     for kind in ("instances", "disks"):
         found += [f"Compute Engine {kind[:-1]} {n}" for n in
                   gcloud("compute", kind, "list", "--format=value(name)").split()]
@@ -224,15 +226,15 @@ def clean_up(run: Path, prefix: str, kept: str | None) -> None:
     """Archive and delete the bucket unless a VM is kept, then check the project."""
     deadline = time.time() + 15 * 60
     while True:
-        # Cancelled and self-deleted requests take a few minutes to go.
-        stray = {n: s for n, s in tpu_requests(prefix).items() if n != kept}
+        stray = {n: v for n, v in tpu_requests(prefix).items() if n != kept}
         if not stray or time.time() > deadline:
             break
-        time.sleep(30)
+        # A delete sent while a request is still provisioning can be dropped,
+        # and failed requests stay listed until deleted, so send it again.
+        for name, (_, zone) in stray.items():
+            qr_delete(name, zone)
+        time.sleep(60)
     if stray:
-        for name in stray:
-            for zone in {z for _, z, _ in TARGETS}:
-                qr_delete(name, zone)
         raise RuntimeError(f"TPU requests still present after 15 minutes: {stray}; delete "
                            f"them and rerun with --cleanup. {BUCKET} is kept.")
     if kept:
@@ -253,7 +255,7 @@ def storage_text(path: str) -> str | None:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("run", type=Path)
-    parser.add_argument("--target", action="append", metavar="TYPE@ZONE[@on-demand]",
+    parser.add_argument("--target", action="append", metavar="TYPE@ZONE[@on-demand|@flex-start]",
                         help="TPU type, zone and mode to queue for; repeat for several")
     parser.add_argument("--concurrency", type=int, default=16)
     parser.add_argument("--max-hours", type=float, default=6, help="labeling time limit on the VM")
@@ -286,10 +288,13 @@ def main() -> None:
     winner, winner_zone, kept, vms = None, "", None, []
     print(f"{job['requests']} requests; results go to {remote}/results.jsonl", flush=True)
 
+    cancelled: dict[str, str] = {}  # request name -> zone, until it is gone
+
     def cancel(keep=None):
         for qr, (zone, _, _) in list(live.items()):
             if qr != keep:
                 qr_delete(qr, zone)
+                cancelled[qr] = zone
                 live.pop(qr)
 
     try:
@@ -315,15 +320,23 @@ def main() -> None:
                 if (zone, tpu_type, mode) in live.values():
                     continue
                 family = tpu_type.split("-")[0]
-                tag = "od-" if mode == "on-demand" else ""
+                tag = {"on-demand": "od-", "flex-start": "fs-"}.get(mode, "")
                 qr = f"{prefix}{stamp}-{attempt}-{tag}{family}-{zone.split('-')[1]}{zone[-1]}"
                 metadata = ",".join(f"{k}={v}" for k, v in {
                     "job": remote, "tpu-name": qr, "qr-name": qr, "tpu-zone": zone,
                     "model": job["model"], "image": args.image,
-                    "max-model-len": MAX_MODEL_LEN[family], "tp": chips(tpu_type),
+                    "max-model-len": MAX_MODEL_LEN[tpu_type], "tp": chips(tpu_type),
                     "max-hours": args.max_hours, "concurrency": args.concurrency}.items())
+                # Flex-start (Dynamic Workload Scheduler, preview) waits for
+                # capacity, then runs unpreempted until --max-run-duration, at
+                # half the on-demand price. It needs gcloud alpha. The run
+                # duration leaves an hour for loading the model.
+                provisioning = {"on-demand": [], "spot": ["--spot"], "flex-start": [
+                    "--provisioning-model=flex-start",
+                    f"--max-run-duration={int((args.max_hours + 1) * 3600)}s"]}[mode]
                 try:
-                    gcloud("compute", "tpus", "queued-resources", "create", qr, f"--zone={zone}",
+                    gcloud(*(["alpha"] if mode == "flex-start" else []),
+                           "compute", "tpus", "queued-resources", "create", qr, f"--zone={zone}",
                            f"--node-id={qr}", f"--accelerator-type={tpu_type}",
                            f"--runtime-version={RUNTIME[family]}",
                            # Cloud TPU takes only full scope URLs, not gcloud's aliases.
@@ -331,7 +344,7 @@ def main() -> None:
                            f"--metadata={metadata}",
                            f"--metadata-from-file=startup-script={HERE / 'vm_job.sh'}",
                            f"--valid-until-duration={int(args.wait_hours * 3600)}s",
-                           *([] if mode == "on-demand" else ["--spot"]), "--async")
+                           *provisioning, "--async")
                     live[qr] = (zone, tpu_type, mode)
                     print(f"queued {qr} ({tpu_type} in {zone}, {mode})", flush=True)
                 except RuntimeError as error:
@@ -365,6 +378,13 @@ def main() -> None:
             started, done_before, lost = time.time(), -1, 0
             while True:
                 time.sleep(60)
+                # A delete sent while a request is still provisioning can be
+                # dropped; resend it until the request is gone.
+                for qr, qr_zone in list(cancelled.items()):
+                    if qr_state(qr, qr_zone) is None:
+                        cancelled.pop(qr)
+                    else:
+                        qr_delete(qr, qr_zone)
                 code = storage_text(f"{remote}/exit-code")
                 state = qr_state(winner, zone)
                 done = len((storage_text(f"{remote}/results.jsonl") or "").splitlines())
