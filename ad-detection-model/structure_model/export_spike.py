@@ -1,10 +1,11 @@
-"""Core ML export spike: does a T5Gemma 2 270M-270M structure model convert,
-run on the Neural Engine and fit in the app?
+"""Core ML export of the structure model: ``encode`` and ``decode_title``
+packages (FP16, then 4-bit palettized) and a ``report.json`` with size,
+speed, Neural Engine placement and error against the float32 model.
 
-Uses random weights in the published 270M shape with a pruned 32K vocabulary,
-since the spike is about shapes, placement, size and speed, not accuracy.
-Writes ``encode`` and ``decode_title`` packages (FP16, then 4-bit
-palettized) and a ``report.json``.
+Without ``--run`` it is the spike: random weights in the published 270M shape
+with a pruned 32K vocabulary, for shapes, placement, size and speed only.
+With ``--run RUN --base BASE`` it exports a trained run and measures the
+error on a real held-out window.
 """
 
 from __future__ import annotations
@@ -78,6 +79,11 @@ def placement(compiled: Path) -> dict:
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("out", type=Path)
+    parser.add_argument("--run", type=Path, help="a trained sweep run (params.npz, vocab.json)")
+    parser.add_argument("--base", type=Path, help="its base directory (config.json)")
+    parser.add_argument("--window", type=Path, default=Path(
+        "runs/structure-model/windows-t5g2/feed-1fc3c9b5291dda0ce008-78580430-AF55-4501-A192-4ECBE0B98B6C.npz"),
+        help="a cached held-out window file, for --run")
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
     import coremltools as ct
@@ -85,18 +91,35 @@ def main():
     import torch
     from structure_model.torch_mirror import DecodeTitle, Encode, Mirror
 
-    cfg = config()
-    params = random_params(cfg)
-    mirror = Mirror(params, cfg.encoder, cfg.decoder, LENGTH, TITLE_LEN).eval()
     rng = np.random.default_rng(1)
-    ids = torch.tensor(rng.integers(4, VOCAB - 1, (1, LENGTH)), dtype=torch.int32)
-    mask = torch.ones(1, LENGTH, dtype=torch.int32)
-    mask[0, 1900:] = 0
-    timing = torch.rand(1, LENGTH, 5)
-    title = torch.tensor(rng.integers(4, VOCAB - 1, (1, TITLE_LEN)), dtype=torch.int32)
-    span = torch.zeros(1, LENGTH, dtype=torch.int32)
-    span[0, 300:700] = 1
-    report = {"shape": SHAPE, "length": LENGTH, "title_len": TITLE_LEN, "vocab": VOCAB,
+    if args.run:
+        from structure_model import model as M, prune as P
+        cfg = T.Config.from_dict(json.loads((args.base / "config.json").read_text()))
+        params = M.load_params(args.run / "params.npz")
+        vocab = P.load(args.run / "vocab.json")
+        table = P.lookup(vocab, vocab["unk"])
+        with np.load(args.window) as z:
+            w = {k: z[k][0] for k in ("input_ids", "attention_mask", "time", "title_inputs", "title_span")}
+        from structure_model.data import TITLE_TOKENS
+        length, vocab_size, title_len = len(w["input_ids"]), vocab["size"], TITLE_TOKENS
+        ids = torch.tensor(table[w["input_ids"]][None], dtype=torch.int32)
+        mask = torch.tensor(w["attention_mask"][None], dtype=torch.int32)
+        timing = torch.tensor(w["time"][None], dtype=torch.float32)
+        title = torch.tensor(table[w["title_inputs"][0]][None], dtype=torch.int32)
+        span = torch.tensor(w["title_span"][0][None], dtype=torch.int32)
+    else:
+        cfg, length, vocab_size, title_len = config(), LENGTH, VOCAB, TITLE_LEN
+        params = random_params(cfg)
+        ids = torch.tensor(rng.integers(4, VOCAB - 1, (1, LENGTH)), dtype=torch.int32)
+        mask = torch.ones(1, LENGTH, dtype=torch.int32)
+        mask[0, 1900:] = 0
+        timing = torch.rand(1, LENGTH, 5)
+        title = torch.tensor(rng.integers(4, VOCAB - 1, (1, TITLE_LEN)), dtype=torch.int32)
+        span = torch.zeros(1, LENGTH, dtype=torch.int32)
+        span[0, 300:700] = 1
+    mirror = Mirror(params, cfg.encoder, cfg.decoder, length, title_len).eval()
+    report = {"run": str(args.run) if args.run else None, "shape": SHAPE, "length": length,
+              "title_len": title_len, "vocab": vocab_size,
               "parameters_millions": round(sum(v.size for v in params.values()) / 1e6, 1)}
 
     # The mirror must match the JAX model before anything is exported.
@@ -119,14 +142,14 @@ def main():
     packages = {}
     for name, traced, inputs, outputs in (
             ("encode", traced_encode,
-             [ct.TensorType("input_ids", (1, LENGTH), np.int32),
-              ct.TensorType("attention_mask", (1, LENGTH), np.int32),
-              ct.TensorType("time", (1, LENGTH, 5), np.float32)],
+             [ct.TensorType("input_ids", (1, length), np.int32),
+              ct.TensorType("attention_mask", (1, length), np.int32),
+              ct.TensorType("time", (1, length, 5), np.float32)],
              [ct.TensorType("states"), ct.TensorType("type_logits"), ct.TensorType("start_logits")]),
             ("decode_title", traced_title,
-             [ct.TensorType("title_ids", (1, TITLE_LEN), np.int32),
-              ct.TensorType("states", (1, LENGTH, SHAPE["hidden_size"]), np.float16),
-              ct.TensorType("span", (1, LENGTH), np.int32)],
+             [ct.TensorType("title_ids", (1, title_len), np.int32),
+              ct.TensorType("states", (1, length, cfg.encoder.hidden_size), np.float16),
+              ct.TensorType("span", (1, length), np.int32)],
              [ct.TensorType("logits")])):
         started = time.time()
         model = ct.convert(traced, inputs=inputs, outputs=outputs, convert_to="mlprogram",
@@ -155,8 +178,12 @@ def main():
             packages[name][f"{variant}_predict_ms"] = round((time.time() - started) / 5 * 1000, 1)
             if name == "encode":
                 diff = np.abs(out["type_logits"][0][valid] - type_logits.numpy()[0][valid]).max()
+                packages[name][f"{variant}_type_argmax_agreement"] = float(
+                    (out["type_logits"][0][valid].argmax(-1) == type_logits.numpy()[0][valid].argmax(-1)).mean())
             else:
                 diff = np.abs(out["logits"] - title_logits.numpy()).max()
+                packages[name][f"{variant}_title_argmax_agreement"] = float(
+                    (out["logits"][0].argmax(-1) == title_logits.numpy()[0].argmax(-1)).mean())
             packages[name][f"{variant}_max_abs_vs_fp32"] = float(diff)
             compiled = Path(loaded.get_compiled_model_path())
             packages[name][f"{variant}_placement"] = placement(compiled)
