@@ -319,7 +319,8 @@ def verify_frozen_artifacts(receipt):
     export = _read(receipt["inputs"]["export"]["path"])
     package = receipt.get("model_package")
     if package is None:
-        if (export.get("kind") != "modernbert-export-status" or export.get("status") != "not_exported"
+        if (export.get("kind") not in ("modernbert-export-status", "structure-export-status")
+                or export.get("status") != "not_exported"
                 or export.get("checkpoint_sha256") != receipt["inputs"]["checkpoint"]["sha256"]):
             raise ValueError("export receipt lacks bound model package")
     else:

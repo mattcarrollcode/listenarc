@@ -298,8 +298,11 @@ def _dense_words(episode: Episode, dense: dict) -> list[EvidenceWord]:
 
 
 def _development_example(root: Path, row: dict, role: str, model, tokenizer,
-                         device: str, window: dict) -> dict:
-    """Read only a manifest-listed development pair for selection/calibration."""
+                         device: str, window: dict, predict=None) -> dict:
+    """Read only a manifest-listed development pair for selection/calibration.
+
+    ``predict(episode) -> dense`` replaces the ModernBERT predictor (the
+    structure model grades through here too)."""
     base = root / "text-corpus-v1"
     transcript = _read(_checked(base, row["files"]["transcript"], "transcripts"))
     annotation = _read(_checked(base, row["files"]["annotation"], "annotations"))
@@ -332,14 +335,15 @@ def _development_example(root: Path, row: dict, role: str, model, tokenizer,
                           raw["start"], raw["end"], int(i in ad_indices),
                           int(i in starts), int(i in ends)))
     episode = Episode(row["episode_id"], role, "".join(parts), tuple(words), transcript["duration_seconds"])
-    dense = _predict_episode(model, episode, tokenizer, device=device,
-                             max_length=window["max_length"], overlap=window["overlap"])
+    dense = predict(episode) if predict else _predict_episode(
+        model, episode, tokenizer, device=device,
+        max_length=window["max_length"], overlap=window["overlap"])
     return {"episode_id": episode.episode_id, "role": role, "words": _dense_words(episode, dense),
             "ads": ads, "duration_seconds": episode.duration_seconds}
 
 
 def _development_calibration(root: Path, frozen: dict, prior: DurationPrior,
-                             model, tokenizer, device: str) -> dict:
+                             model, tokenizer, device: str, predict=None) -> dict:
     manifest = _read(frozen["corpus_manifest"])
     by_id = {r["episode_id"]: r for r in manifest["records"]}
     benchmark = _read(frozen["benchmark_manifest"])
@@ -349,7 +353,7 @@ def _development_calibration(root: Path, frozen: dict, prior: DurationPrior,
         if not ids:
             raise ValueError(f"no eligible {role} episodes for calibration")
         examples[role] = [_development_example(root, by_id[eid], role, model, tokenizer,
-                                               device, frozen["window"]) for eid in ids]
+                                               device, frozen["window"], predict) for eid in ids]
     # Fixed grid declared before any benchmark prediction or review access.
     selection_grid = (DecodeConfig(), replace(DecodeConfig(), boundary_weight=0.5))
     selected = select_decoder(examples["selection"], selection_grid, prior, benchmark,
