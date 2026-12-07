@@ -217,7 +217,7 @@ model code ran on TPU through torchax instead.
 The RunPod run left nothing billable: no pods and no network volumes,
 checked with `runpodctl pod list` and `network-volume list`.
 
-## For the interview: what this shows
+## What this shows
 
 - **Same code, both platforms.** JAX ran unchanged on TPU and GPU and
   matched to 0.003 in loss. Portability came from JAX and XLA, not from

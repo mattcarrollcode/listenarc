@@ -1,9 +1,8 @@
 # The ad model on TPUs: pre-training, post-training and serving, shipped on an iPhone
 
 Status: superseded the same day by [FORK-TRANSCRIPTS-AND-CHAPTERS](FORK-TRANSCRIPTS-AND-CHAPTERS.md), then by [EPISODE-STRUCTURE-MODEL](../EPISODE-STRUCTURE-MODEL.md), never started. Its training-spec §11 amendment and launch-plan fast path were reverted with it.
-Originally proposed December 4, 2026. Written for a Developer Relations interview
-(Google, AI Compute Enablement: Cloud TPU, JAX, PyTorch, MaxText, Tunix, vLLM),
-but every phase must also leave ListenArc better or leave an honest negative
+Originally proposed December 4, 2026. Written to show the whole model lifecycle on Cloud TPU (JAX, PyTorch,
+MaxText, Tunix, vLLM), but every phase must also leave ListenArc better or leave an honest negative
 result. Nothing here relaxes the [training spec](../../ad-model/training-spec.md),
 the human32 rule, or the release gates.
 
@@ -19,9 +18,9 @@ distill a student small enough to fall under the 200 MB prompt, and ship it in
 the public App Store release with the source on GitHub. Each step produces a
 reference implementation, a friction log and a post.
 
-How each phase maps to the role:
+What each phase shows:
 
-| Job requirement | Where it is shown |
+| Area | Where it is shown |
 | --- | --- |
 | JAX or PyTorch on TPUs/GPUs, distributed training, hardware acceleration | §2 port (TorchTPU and JAX/Flax NNX, sharded over a v5e-8/v6e-8 slice), GPU vs TPU benchmark |
 | Pre-training | §5 domain-adaptive continued pre-training of the student encoder |
@@ -29,7 +28,7 @@ How each phase maps to the role:
 | Inference (serving) | §4 vLLM TPU batch labeling with logprobs; §6 Core ML/Neural Engine on device |
 | Open source, community content | §1 public repo; §7 posts, notebooks, talk, Hugging Face model card |
 | "User Zero", friction logs, bug reports | A friction log per phase, filed upstream as issues (§7) |
-| Ownership, influence without authority | Upstream issues/PRs, and shipping to real users through App Review |
+| Upstream work | Upstream issues/PRs, and shipping to real users through App Review |
 
 ## 1. Make the repository publishable (do first)
 
@@ -76,7 +75,7 @@ Steps:
    Native tiers stay local.
 6. Decide on weights: the IPA already distributes the Core ML model; a
    Hugging Face model card (base + timed heads, metrics, limits, English only)
-   is the DevRel-standard way to publish it.
+   is the standard way to publish it.
 7. Say clearly in the README that this is a personal project, not affiliated
    with Google or Apple.
 
@@ -184,7 +183,7 @@ passes. If not, timing-v1 stays and the post is about why.
   setup, Neural Engine compile, seconds per window and memory on a real iPhone
   ([AD-MODEL-NEXT §1](../AD-MODEL-NEXT.md), still open) for both models; that
   before/after is the on-device inference part of the story.
-- **App Store 1.0 ships timing-v1 before the interview** (fast path below).
+- **App Store 1.0 ships timing-v1 first** (fast path below).
   The student follows as 1.1 through the normal TestFlight cycle.
 - **Source**: the public repository from §1, tagged `v1.0.0` at the release
   commit, with the model card and the TPU reference code added as they land.
@@ -216,7 +215,7 @@ Order:
 5. **On approval**: release (phased over 7 days), tag `v1.0.0`, switch the site
    to the App Store badge, post the launch.
 
-If review rejects it, fix and resubmit. The interview then shows the
+If review rejects it, fix and resubmit. The demo then shows the
 public TestFlight link and the submission.
 
 ## 7. Content and community (written as each phase lands)
@@ -244,7 +243,7 @@ expected, what happened, time lost, and the fix or workaround.
 | Publish weights | Hugging Face model card (recommended) / only inside the app. |
 | TPU access | Cloud TPU spot v5e/v6e on a personal project (start the quota request now) / TPU Research Cloud (slower approval) / Kaggle or Colab TPUs for notebooks. |
 
-## 9. Before the interview (about five working days)
+## 9. The first five working days
 
 The full plan is several weeks. The release runs alongside the TPU work; TPU
 jobs fill the App Review wait.
@@ -258,6 +257,6 @@ jobs fill the App Review wait.
 | Tue–Wed | Answer review questions; release on approval | §3 Tunix LoRA SFT of Gemma 4 E4B on one fold, development metrics |
 | Thu | Launch post | First TPU post (§2) published; talk outline |
 
-Interview demo: ListenArc on the App Store skipping an ad on the phone, the
+Demo: ListenArc on the App Store skipping an ad on the phone, the
 public repository, the GPU-vs-TPU benchmark table, one friction-log entry that
 became an upstream issue, and the teacher/student plan with its kill criteria.

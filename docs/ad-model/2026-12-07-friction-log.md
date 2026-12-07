@@ -33,8 +33,8 @@ need this working
   final losses were 0.498 on TPU and 0.501 on GPU.
 
 **Lows**
-- 🔴 Getting a TPU and keeping it burned the better part of a day. Compared
-  with renting a GPU on RunPod, it was a nightmare. This is the main point of
+- 🔴 Getting a TPU and keeping it burned the better part of a day. It took
+  far more effort than renting a GPU on RunPod. This is the main point of
   this log, so it has [its own section](#the-biggest-problem-getting-and-holding-a-tpu).
 - 🔴 On v6e, every prompt over about 31K tokens came back as fluent prose. I
   asked for JSON. No error, no warning. 139 episodes and about $9 went to it. It

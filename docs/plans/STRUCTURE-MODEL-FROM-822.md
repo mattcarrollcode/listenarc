@@ -154,5 +154,5 @@ in a run folder.
 
 - Relabel the 139 long episodes on v5p, and fold them in when retraining.
 - Make a minimal reproduction of the v6e long-prompt failure and file it
-  upstream; it belongs in the interview's friction log.
+  upstream; it belongs in the friction log.
 - Run the second pass if boundary F1 on the held-out episodes is weak.

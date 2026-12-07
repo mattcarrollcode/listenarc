@@ -6,8 +6,7 @@ trained ([first run](../ad-model/2026-12-06-structure-model-first-run.md)) and
 built into the app ([STRUCTURE-MODEL-APP.md](STRUCTURE-MODEL-APP.md)). Proposed December 4, 2026. Budget: under $100 of TPU time and under
 one hour of the owner's time. Supersedes the
 [fork plan](archive/FORK-TRANSCRIPTS-AND-CHAPTERS.md) and the
-[ad-model TPU plan](archive/TPU-MODEL-LIFECYCLE.md). Written for a Google
-DevRel interview (AI Compute Enablement: Cloud TPU, JAX, vLLM).
+[ad-model TPU plan](archive/TPU-MODEL-LIFECYCLE.md).
 
 ## 0. The idea
 
@@ -31,7 +30,7 @@ hand-correcting episodes is out. These replace it:
 - a short continued pre-training run;
 - a 20-run training sweep.
 
-| Job requirement | Where it is shown |
+| Area | Where it is shown |
 | --- | --- |
 | Inference / serving | §2: Gemma 4 on vLLM TPU labels the corpus; §5 the model on the Neural Engine |
 | Pre-training | §4: continued pre-training of the base on CC-BY spoken transcripts |
@@ -315,9 +314,9 @@ receipt replaces these numbers.
 | Tue Dec 8 | Core ML export, int4; `StructureModel` in the app; skip by type | |
 | Wed Dec 9 | TestFlight. **You**: check it on your phone. Public repo | 15 min |
 | Thu Dec 10 | Evaluation report, post, friction log upstream, talk outline | |
-| After the interview | 1.0 to App Review with the custom license agreement, after background, upgrade and Watch-transfer checks | |
+| Later | 1.0 to App Review with the custom license agreement, after background, upgrade and Watch-transfer checks | |
 
-Interview demo: the TestFlight build with typed, titled chapters for a news
+Demo: the TestFlight build with typed, titled chapters for a news
 show Foundation Models refuses; the labeling pipeline's throughput and cost on
 TPU; the continued pre-training curve; the iPhone timings; and "skip by
 chapter type" in Settings.

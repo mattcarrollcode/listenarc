@@ -3,12 +3,11 @@
 Status: superseded the same day by [EPISODE-STRUCTURE-MODEL](../EPISODE-STRUCTURE-MODEL.md) (keep ListenArc; one model for chapters and sponsor segments). Never started.
 Originally proposed December 4, 2026. Superseded the ad-model TPU plan
 ([TPU-MODEL-LIFECYCLE.md](TPU-MODEL-LIFECYCLE.md)) as the
-interview showcase (Google DevRel, AI Compute Enablement: Cloud TPU, JAX,
-PyTorch, MaxText, Tunix, vLLM). ListenArc itself is unchanged by this plan.
+showcase for TPU work (Cloud TPU, JAX, PyTorch, MaxText, Tunix, vLLM). ListenArc itself is unchanged by this plan.
 
 ## 0. Why this, and the story
 
-Ad skipping is awkward to show at Google, and ListenArc's ad corpus can't be
+Ad skipping is awkward to show off, and ListenArc's ad corpus can't be
 published (copyrighted transcripts, labels from OpenAI). Chapters are a better
 showcase. Everyone understands them, the training data can be partly open, and
 the current approach visibly fails:
@@ -28,7 +27,7 @@ reads the whole episode at once, and a small title model. Both are trained on
 Cloud TPU across the full lifecycle and run on the Neural Engine with no
 refusals.
 
-| Job requirement | Where it is shown |
+| Area | Where it is shown |
 | --- | --- |
 | Pre-training | §4: a small spoken-language model pre-trained from scratch with MaxText on openly licensed transcripts |
 | Post-training | §5: Tunix SFT of the title model; Tunix SFT + GRPO of a Gemma 4 teacher with a segmentation reward |
@@ -253,7 +252,7 @@ data (§6) and for the comparison post.
 | TPU access | Cloud TPU spot v5e/v6e, quota requested today; TPU Research Cloud in parallel. |
 | ListenArc | Unchanged. The chapter models can be ported back later. |
 
-## 12. Before the interview
+## 12. The first week
 
 | Day | Work |
 | --- | --- |
@@ -265,7 +264,7 @@ data (§6) and for the comparison post.
 | Wed Dec 9 | TestFlight build of the fork with the boundary model and extractive titles; public repo; first post drafted |
 | Thu Dec 10 | Benchmark chart, friction log filed upstream, talk outline |
 
-Interview demo: the fork on TestFlight making chapters for a news show that
+Demo: the fork on TestFlight making chapters for a news show that
 Foundation Models refuses, the baseline comparison, the live MaxText run's
 loss curve, and the teacher and GRPO plan. The App Store submission comes
 after the §7 ship bar is met (expect two to four weeks), not this week.

@@ -1,7 +1,6 @@
-# Interview talking points: one model from TPU to iPhone, December 2026
+# One model from TPU to iPhone: a summary, December 2026
 
-For the Google DevRel interview: AI Compute Enablement (Cloud TPU, JAX,
-vLLM). This compiles December 4–7 from the reports, plans, run logs and
+The structure-model work on Cloud TPU, JAX and vLLM, end to end. This compiles December 4–7 from the reports, plans, run logs and
 notes. Each point ends with **Dig in**: where to find the evidence. Paths are
 relative to the repository root. `runs/` is git-ignored, so those files are
 on this Mac only.
@@ -28,7 +27,7 @@ on this Mac only.
 > instead of JSON on v6e for prompts over about 32K tokens. It was a known
 > kernel bug, already fixed upstream, but I was on a stale launch-day image.
 
-## Numbers to have ready
+## Key numbers
 
 | What | Number |
 | --- | --- |
@@ -68,7 +67,7 @@ reporting.
 
 **Dig in:**
 - [docs/plans/EPISODE-STRUCTURE-MODEL.md](../plans/EPISODE-STRUCTURE-MODEL.md):
-  §0 the idea, with a table mapping the job's requirements to the project;
+  §0 the idea, with a table of what each part of the project shows;
   §2 labeling design; §3a model choice; §9 cost.
 - [docs/plans/STRUCTURE-MODEL-FROM-822.md](../plans/STRUCTURE-MODEL-FROM-822.md):
   the training plan.
@@ -163,7 +162,7 @@ kernel bug, fixed upstream months before. I was on a stale model-named image.
   stopped the retry after 12 answers and saved about $4.
 - Don't pin model-named launch tags.
 
-**DevRel asks.**
+**Asks for the platform.**
 - Image tags that track fixes, or warn when stale.
 - Kernel paths validated against GPU output past 32K tokens.
 - A model support matrix that resolves. The current docs URL returned 404.
@@ -554,7 +553,7 @@ and what it cost.
   - `a0cbaa4`: ModernBERT in every build, with gates set at its grade.
 - Code: the git tag `archive/modernbert-and-fm-chapters`.
 
-## Likely questions, short answers
+## Questions and short answers
 
 - **"Why TPU for this?"**
   - Google's stack end to end (Gemma 4, vLLM TPU, JAX, T5Gemma 2) was the
