@@ -6,8 +6,8 @@ SITE="$(cd "$(dirname "$0")" && pwd)"
 CHROME="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
-# The player screen, cut from its framed App Store screenshot (see compose.sh).
-magick "$SITE/../app-store/3-the-skip.png" -crop 940x2043+212+662 +repage "$WORK/screen.png"
+# The chapters screen, cut from its framed App Store screenshot (see compose.sh).
+magick "$SITE/../app-store/5-chapters.png" -crop 940x2043+212+662 +repage "$WORK/screen.png"
 cat > "$WORK/og.html" <<HTML
 <!doctype html><html><head><meta charset="utf-8"><style>
 @font-face { font-family: Manrope; src: url("file://$SITE/assets/fonts/Manrope-400-800.woff2"); font-weight: 400 800; }
@@ -27,8 +27,8 @@ p { margin: 0; color: rgba(255,255,255,.66); font-size: 26px; }
 <div class="glow one"></div><div class="glow two"></div>
 <div class="copy">
   <div class="brand"><img src="file://$SITE/assets/listenarc-mark.png">ListenArc</div>
-  <h1>Podcasts.<br><em>Minus the ads.</em></h1>
-  <p>Prepared on your iPhone. Now in public beta.</p>
+  <h1>Podcasts,<br><em>prepared.</em></h1>
+  <p>Transcripts and chapters, made on your iPhone.</p>
 </div>
 <div class="phone"><img src="file://$WORK/screen.png"></div>
 </body></html>

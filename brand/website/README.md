@@ -32,6 +32,6 @@ cd brand/website && python3 -m http.server 8000   # http://localhost:8000/privac
 node --test brand/website/tests/site.test.js
 ```
 
-`make_og_image.sh` renders `assets/og-image.png` from the player screenshot;
+`make_og_image.sh` renders `assets/og-image.png` from the chapters screenshot;
 rerun it after recapturing the App Store screenshots, and copy fresh press
 images with `magick ../app-store/<name>.png -resize 660x -strip assets/press/<name>.png`.
