@@ -15,11 +15,12 @@ root, harness = map(Path, sys.argv[1:])
 (harness/'Package.swift').write_text('''// swift-tools-version: 6.0
 import PackageDescription
 let package = Package(name: "ListenArcTransferHarness", platforms: [.macOS(.v15)],
-    dependencies: [.package(path: "'''+str(root/'app/Packages/LibraryTransferCore')+'''")],
-    targets: [.target(name: "ListenArcTransferHarness", dependencies: ["LibraryTransferCore"]),
+    dependencies: [.package(path: "'''+str(root/'app/Packages/LibraryTransferCore')+'''"),
+                   .package(path: "'''+str(root/'app/Packages/AdDetectionCore')+'''")],
+    targets: [.target(name: "ListenArcTransferHarness", dependencies: ["LibraryTransferCore", "AdDetectionCore"]),
               .testTarget(name: "ListenArcTransferHarnessTests", dependencies: ["ListenArcTransferHarness", "LibraryTransferCore"])])
 ''')
-for source in ['Models.swift','AppPreferences.swift','Automation.swift','Feeds/AddPodcast.swift','Feeds/FeedRefresh.swift','Feeds/FeedService.swift','Feeds/RSSFeedParser.swift','PublisherChapters.swift','PlaybackStats.swift','LibraryDeletion.swift','LibraryRetention.swift','Persistence.swift','PlaybackPersistence.swift','PlaybackPolicy.swift','Transfer/LibrarySchema.swift','Transfer/LibrarySchemaV1.swift','Sync/LibrarySyncModels.swift','Sync/LibrarySyncJournal.swift','Sync/LibrarySyncStore.swift','Sync/LibrarySyncProjection.swift','Sync/LibrarySyncSession.swift','Sync/NearbyLibrarySync.swift','Transfer/LibraryTransferStore.swift','Transfer/PortableModelMapping.swift']:
+for source in ['Models.swift','AppPreferences.swift','Automation.swift','Feeds/AddPodcast.swift','Feeds/FeedRefresh.swift','Feeds/FeedService.swift','Feeds/RSSFeedParser.swift','PublisherChapters.swift','PlaybackStats.swift','LibraryDeletion.swift','LibraryRetention.swift','Persistence.swift','PlaybackPersistence.swift','PlaybackPolicy.swift','Transfer/LibrarySchema.swift','Transfer/LibrarySchemaV1.swift','Sync/LibrarySyncModels.swift','Sync/LibrarySyncJournal.swift','Sync/LibrarySyncStore.swift','Sync/LibrarySyncProjection.swift','Sync/LibrarySyncSession.swift','Sync/NearbyLibrarySync.swift','Transfer/LibraryTransferStore.swift','Transfer/PortableModelMapping.swift','StructureModel/StructureRecord.swift','StructureModel/ChapterKinds.swift']:
     shutil.copy(root/'app/ListenArc/Sources'/source, harness/'Sources/ListenArcTransferHarness'/Path(source).name)
 shutil.copy(root/'app/Tests/LibraryTransferTests.swift', harness/'Tests/ListenArcTransferHarnessTests')
 shutil.copy(root/'app/Shared/SkipPolicy.swift', harness/'Sources/ListenArcTransferHarness')
