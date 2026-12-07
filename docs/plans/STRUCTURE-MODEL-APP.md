@@ -3,33 +3,47 @@
 Status: proposed, December 6, 2026. Follows
 [the first trained structure model](../ad-model/2026-12-06-structure-model-first-run.md)
 and implements §5 of [One episode-structure model](EPISODE-STRUCTURE-MODEL.md).
-Owner time: the decisions in §0, one iPhone run, and the TestFlight check.
+Owner time: decision 2 in §0, one iPhone run, and the TestFlight check.
 
 ListenArc today finds ads with ModernBERT (292 MB) plus the frozen lexical
 rules, and generates chapters with Foundation Models when Apple Intelligence
 is available. After this plan one model,
-T5Gemma 2 fine-tuned on 822 episodes, does both. Every episode becomes typed,
+T5Gemma 2 fine-tuned on 822 episodes, does both, and ModernBERT, the lexical
+rules and Foundation Models chapters leave the app. Every episode becomes typed,
 titled chapters that cover it end to end, and skipping becomes "skip chapters
 of these types".
 
-## 0. Decisions for you
+## 0. Decisions
 
-| # | Decision | Recommendation |
+| # | Decision | Outcome |
 | --- | --- | --- |
-| 1 | **The complete-break gate.** The candidate fails one release gate: 0% complete breaks against the required 7%, because its ads end 0.06 s early. Ship only after a fix, or reset the gate? | Fix the end rule on the calibration role, freeze a new candidate, and grade it once through the Swift path (§1). The training spec requires that grade to be labeled benchmark-exposed. |
-| 2 | **Model size.** FP16 `encode` plus `decode_title` is 542 MB, against today's 292 MB. | Grade an int8 candidate (about 260 MB, the same as today) through the Swift path. Ship FP16 only if int8 misses a gate. |
-| 3 | **Non-English episodes.** Foundation Models chapters work in other languages today; the structure model is English-only. | Drop Foundation Models. Non-English episodes get publisher and embedded chapters only, and no ad detection, as today. The alternative keeps both chapter paths alive. |
-| 4 | **Skip defaults.** The structure plan says new installs start with every type off and existing installs keep ads on. | Ask in the welcome screen with ads ticked; existing installs keep ads on and nothing else. |
+| 1 | **The complete-break gate.** The candidate makes no complete ad breaks (0% against the 7% gate), because its ads end 0.06 s early. | **Decided: ship the graded candidate and fix the end rule after 1.0** ([backlog](BACKLOG.md)). 1.0 ships below this one gate, as a documented exception; it meets the other six. |
+| 2 | **FP16 or int8** (§1). | **Open.** Recommendation: int8, if it decodes the same ads and chapters as FP16 on the parity episodes. |
+| 3 | **Non-English episodes.** Foundation Models chapters work in other languages; the structure model is English-only. | **Decided: drop Foundation Models.** Non-English episodes get publisher and embedded chapters only, and no ad detection, as today. |
+| 4 | **Skip defaults.** | **Decided: ads are skipped by default.** Every other type is off unless turned on for a show or an episode (§4, §6). |
 
 ## 1. The model artifacts (Python, no TPU)
 
-1. **End rule.** End an ad at the next word's start instead of its last
-   word's end, chosen on the calibration role. Freeze candidate 2 with
-   `structure_model.grade freeze`.
+1. **The candidate** is the graded one, `lr2e-06-t0.3-s1-e2-4k-seed0`, with
+   its frozen calibration and duration prior (decision 1).
 2. **One package with two functions.** A multifunction `.mlpackage`
    (`encode`, `decode_title`) shares the 48 MB embedding table. Export it in
-   FP16 and int8 (linear symmetric). The measured int8 `encode` on the Mac
-   GPU agrees on 98.9% of type decisions and 99.9% of start decisions.
+   FP16 and int8 (linear symmetric). On one held-out 4K window, against the
+   float32 model:
+
+   | | FP16 | int8 |
+   | --- | --- | --- |
+   | Size, both functions | about 540 MB | about 270 MB |
+   | GPU (foreground): time, type agreement, start agreement | 554 ms, 0.998, 1.000 | 729 ms, 0.989, 0.999 |
+   | CPU (background): time, type agreement, start agreement | 1,148 ms, 0.992, 0.999 | 1,089 ms, 0.989, 1.000 |
+
+   int8 halves the download and the app's size on disk (it replaces
+   ModernBERT's 292 MB, so the app stays about the size it is). The costs:
+   about 1% of type decisions, 30% more time on the GPU (weights are
+   expanded as it runs), and a second human32 grade, since a compressed
+   model is a new candidate. `decode_title` in int8 is not measured yet.
+   Decide on the parity episodes (§1.4): if int8 gives the same ads and
+   chapters as FP16 there, ship int8.
 3. **Runtime config**, versioned and checksummed in `manifest.json`:
    - window 4,096 tokens and its overlap;
    - the pruned vocabulary map (37,888 of 262,144 ids, unknown id);
@@ -58,8 +72,12 @@ plan needs.
   as today (`ModernBERTTimeFeatures`); check this against the fixtures, not by
   assumption. Per-word evidence comes from the window where the word is most
   central.
-- **Ads.** The evidence feeds the existing semi-Markov decoder
-  (`ModernBERTSemiMarkovDecoder`, renamed). Ad = logit P(ad); ad start = the
+- **Ads.** The model's per-word evidence feeds the semi-Markov decoder
+  already in the app (`ModernBERTSemiMarkovDecoder`, renamed). The decoder is
+  only an algorithm: it turns per-word scores into ad intervals using a
+  duration prior. No part of the ModernBERT model is used. The human32 grade
+  ran the Python twin of this decoder on the new model's evidence, with
+  calibration and a duration prior fit on the structure corpus. Ad = logit P(ad); ad start = the
   start logit; ad end = the next word's start logit. Then the candidate's
   calibration and duration prior. The Python grade applies no
   `AdBlockCleanup`; keep it only if the Swift-path grade (§8 step 6) is run
@@ -70,9 +88,10 @@ plan needs.
 - **Titles.** Greedy, up to 24 tokens. Each title uses the window where its
   chapter starts most centrally, with cross-attention masked to the chapter.
   There is no KV cache: each step reruns the decoder.
-- **The lexical detector** stays frozen and stays the fallback when the model
-  is missing or fails. The graded path is the model's decoder alone, so the
-  shipping path does not fuse the two. `engine-policy.json` goes.
+- **No lexical rules.** The human32 grade used the model alone, so the app
+  does too. `AdEngine`'s fusion, `AdRules`, `engine-policy.json` and the
+  replay parity tests go. If the model cannot load, the stage fails and
+  retries like any other, and the episode plays without skipping.
 
 ## 3. Runtime
 
@@ -112,12 +131,17 @@ plan needs.
   **Ads always come from the model**, as `AdSegment`s. Publisher lists often
   leave out inserted ads, and the publisher evaluation showed their times can
   be shifted.
-- **Skip settings.**
-  - `skipTypes` is a bit set. Existing installs migrate `skipAds = true` to
-    `{ad}`.
-  - Each show gets a per-type override (default, on or off) beside today's
-    `Podcast.skipsAds`, which becomes the ad override.
-  - `Episode.skipsAds` becomes "Don't skip in this episode".
+- **Skip settings** (decision 4).
+  - The global "Skip ads" switch stays, on by default. It is the only global
+    one.
+  - `Podcast.skipTypesRaw: Int?` holds a show's types as a bit set. Nil means
+    ads only, following the global switch; today's `Podcast.skipsAds = false`
+    migrates to "no types".
+  - `Episode.skipTypesRaw: Int?` overrides its show for one episode; nil
+    follows the show. Today's `Episode.skipsAds = false` migrates the same
+    way.
+  - A type is skipped where the episode (or, without an override, its show)
+    includes it. Ads also need the global switch.
 - **Backup** (`LibrarySchemaV1`, `PortableModels`) and **sync** carry the new
   fields as optional.
 - **CloudKit**: add the fields to the development schema **before** the
@@ -148,9 +172,11 @@ plan needs.
 - **Removed**, and reachable through the tag `archive/modernbert-and-fm-chapters`:
   - ModernBERT (292 MB in LFS) and its adapter, tokenizer, artifact,
     qualification and evaluation files;
+  - the lexical detector (`AdRules`, the `AdEngine` fusion,
+    `engine-policy.json`, `AdEngineReplay` and `ReplayParityTests`), with the
+    CLAUDE.md line that freezes it;
   - `ChapterGeneration`, the Foundation Models parts of `ChapterWorker` and
-    `ChapterLedger`;
-  - `engine-policy.json`.
+    `ChapterLedger`.
 
 ## 6. The redesign
 
@@ -180,29 +206,33 @@ The app's name finally fits the feature: the arc is the shape of an episode.
    would be skipped, instead of "2 ads · 34 min without".
 5. **The transcript** gets chapter headers inline (title, type). Skipped
    sections are shaded and collapsible, as ads are today.
-6. **Settings → Playback → Skip**:
-   - ads (sponsor reads and produced ads), promos, intros, outros, teasers,
-     housekeeping, each with one line of explanation;
-   - a show's settings get the same list with default, on and off;
-   - the episode's ⋯ gets "Don't skip in this episode".
-7. **Welcome** gets a page: "ListenArc splits every episode into chapters.
-   What should it skip?", with the types as toggles (decision 4).
-8. **Readiness card**: three steps; while titles are pending the card says
+6. **Skip choices** (decision 4):
+   - Settings keeps the one "Skip ads" switch, on by default.
+   - A show's settings get a "Skip" section: ads, promos, intros, outros,
+     teasers, housekeeping, each a toggle with one line of explanation. Ads
+     start on; the rest start off.
+   - The episode's ⋯ gets "Skip in this episode…", the same toggles for that
+     episode only, with "Use the show's choices" to clear them.
+   - The chapter list's context menu offers "Skip <type> in this show" as a
+     shortcut.
+7. **Readiness card**: three steps; while titles are pending the card says
    "Chapters ready, titles coming".
-9. **Apple Watch**: the player shows the current chapter's title under the
+8. **Apple Watch**: the player shows the current chapter's title under the
    episode title and skips by the same types. There is no chapter list on the
    Watch.
-10. **Unchanged**: Home, playlists, search, CarPlay, widgets. "Mark a missed
+9. **Unchanged**: Home, playlists, search, CarPlay, widgets. "Mark a missed
     ad" stays the one correction. Type corrections ("this isn't an intro")
     wait for the first feedback.
 
-The design canvas gets the timeline, the chapter list, the skip settings and
-the welcome page before code. Screenshots 3 and 5 are recaptured.
+The design canvas gets the timeline, the chapter list and the skip choices
+before code. Screenshots 3 and 5 are recaptured.
 
 ## 7. Ramifications
 
 - **App size.** About the same as today with int8 (decision 2). FP16 adds
   about 250 MB.
+- **Ad quality.** Better than today on human32 except complete breaks, which
+  1.0 ships below the gate (decision 1).
 - **Devices.** Chapters reach every iOS 26 iPhone, not just those with Apple
   Intelligence. The oldest of them (A13) run the CPU path several times
   slower than the Mac; measured only on the iPhone 15 Pro Max for now.
@@ -212,7 +242,8 @@ the welcome page before code. Screenshots 3 and 5 are recaptured.
     step 7.
   - Titles add about 1 s per chapter on the Mac (24 decoder steps of 42 ms),
     at roughly 12 chapters per hour.
-- **Language.** English only (decision 3).
+- **Language.** English only (decision 3): non-English episodes lose the
+  generated chapters they get today.
 - **Release qualification.**
   - The training spec requires the shipped Core ML and Swift path to be
     graded on all 32 human32 episodes, plus a device receipt.
@@ -246,12 +277,12 @@ the welcome page before code. Screenshots 3 and 5 are recaptured.
 
 | Step | Work | Check |
 | --- | --- | --- |
-| 1 | §1 artifacts: end rule, candidate 2, multifunction FP16 and int8, config, fixtures | Python tests; parity fixtures written |
+| 1 | §1 artifacts: multifunction FP16 and int8, config, fixtures; decision 2 | Python tests; int8 against FP16 on the parity episodes |
 | 2 | §2 Swift core | Tokenizer ids exact; per-word logits within 0.02; ads and chapters identical within one word |
 | 3 | §3 runtime and store; §5 one stage | Simulator: prepare an episode end to end, foreground and background (`-debugScreen`) |
 | 4 | §4 data, skip policy, Watch | Persistence migration test; Watch transfer decodes old and new |
 | 5 | §6 redesign, after the canvas | Screenshots on SE and Pro Max sizes in the simulator |
-| 6 | Swift-path grade of the chosen candidate on human32 | Gates in the training spec, decision 1 |
+| 6 | Swift-path grade of the shipped package on human32 | The training spec's gates, except complete breaks (decision 1) |
 | 7 | **iPhone 15 Pro Max run (you)**: time per window, peak memory, one background window, thermal | Device receipt |
 | 8 | Removal, legal, docs, listing | `scripts/verify.sh all` |
 | 9 | TestFlight (**you**, 15 minutes) | |

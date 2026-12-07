@@ -14,6 +14,12 @@ it ships.
   the exact prepared audio from the phone rather than downloading it itself, so
   skips match the transcript (see `app/ListenArc/Sources/WatchSync.swift`); the
   feedback's "download over Wi-Fi on the Watch" request was resolved that way.
+- **Structure model: ads end 0.06 s early** (after 1.0). Nearly every
+  predicted ad ends at its last word's end instead of the next word's start,
+  so no ad break counts as complete on human32 (0% against the 7% gate; see
+  the [first-run report](../ad-model/2026-12-06-structure-model-first-run.md#ads-on-human32)).
+  Choose the end rule on the calibration role, freeze a new candidate and
+  grade it once; its grade is benchmark-exposed.
 
 ## Done since the feedback list
 
