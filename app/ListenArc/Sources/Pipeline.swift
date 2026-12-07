@@ -915,10 +915,14 @@ final class Pipeline {
                 DetectionSegmentCommit(start: $0.start, end: $0.end,
                                        evidence: ["structure:semi-markov"], source: .model)
             }
+            let chapters = StructureInference.consolidate(
+                analysis.chapters, times: analysis.words.map(\.start), starts: analysis.starts,
+                duration: episode.transcriptTimingDuration ?? analysis.words.last?.end ?? 0)
             structure = try StructureRecord(modelVersion: model.version, textSHA256: analysis.textSHA256,
-                                            chapters: analysis.chapters).encoded()
+                                            chapters: chapters).encoded()
             Diagnostics.emit("structure.decode", outcome: "succeeded", episode: episodeID, fields: [
-                "words": "\(analysis.words.count)", "chapters": "\(analysis.chapters.count)",
+                "words": "\(analysis.words.count)", "model_chapters": "\(analysis.chapters.count)",
+                "chapters": "\(chapters.count)",
                 "ads": "\(analysis.ads.count)"])
         } else {
             degradation = "unsupported_language"

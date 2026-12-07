@@ -216,6 +216,63 @@ public enum StructureInference {
         }
     }
 
+    /// The chapters the app keeps from `chapters(...)`, which follow the
+    /// labels' granularity (a median content chapter of 3 minutes) and read
+    /// like a transcript in the app. App policy, after the measured decode:
+    /// - back-to-back chapters of one non-content, non-ad type are one
+    ///   chapter (two outros in a row are one outro);
+    /// - inside a run of content chapters, boundaries are kept strongest
+    ///   first while every content chapter stays at least `minimumContent`
+    ///   seconds long (by default 4 minutes or a twelfth of the episode);
+    /// - ads stay one chapter per sponsor, for the sponsor names.
+    public static func consolidate(_ chapters: [StructureChapter], times: [Double], starts: [Double],
+                                   duration: Double, minimumContent: Double? = nil) -> [StructureChapter] {
+        guard !chapters.isEmpty, starts.count == times.count,
+              chapters.allSatisfy({ times.indices.contains($0.first) }) else { return chapters }
+        let minimum = minimumContent ?? max(240, duration / 12)
+        // Same-type runs outside content and ads collapse into their first chapter.
+        var merged: [StructureChapter] = []
+        for chapter in chapters {
+            if let last = merged.last, last.kind == chapter.kind, chapter.kind != .content, chapter.kind != .ad {
+                merged[merged.count - 1] = StructureChapter(first: last.first, last: chapter.last,
+                                                            start: last.start, kind: last.kind)
+            } else {
+                merged.append(chapter)
+            }
+        }
+        var result: [StructureChapter] = []
+        var index = 0
+        while index < merged.count {
+            guard merged[index].kind == .content else { result.append(merged[index]); index += 1; continue }
+            var end = index
+            while end + 1 < merged.count, merged[end + 1].kind == .content { end += 1 }
+            let run = Array(merged[index...end])
+            let runEnd = end + 1 < merged.count ? merged[end + 1].start : max(duration, run.last!.start)
+            var kept: [Double] = [run[0].start, runEnd]
+            var keptIndices: Set<Int> = [0]
+            let candidates = run.indices.dropFirst().sorted {
+                starts[run[$0].first] != starts[run[$1].first]
+                    ? starts[run[$0].first] > starts[run[$1].first] : $0 < $1
+            }
+            for candidate in candidates {
+                let start = run[candidate].start
+                let before = kept.filter { $0 <= start }.max() ?? run[0].start
+                let after = kept.filter { $0 > start }.min() ?? runEnd
+                if start - before >= minimum, after - start >= minimum {
+                    kept.append(start)
+                    keptIndices.insert(candidate)
+                }
+            }
+            let firsts = keptIndices.sorted()
+            for (position, first) in firsts.enumerated() {
+                let last = position + 1 < firsts.count ? run[firsts[position + 1] - 1].last : run[run.count - 1].last
+                result.append(StructureChapter(first: run[first].first, last: last, start: run[first].start, kind: .content))
+            }
+            index = end + 1
+        }
+        return result
+    }
+
     /// The window a chapter's title is written from: where its first word's
     /// first subword sits most centrally (padding counts toward the edge).
     /// Returns the window and the chapter's token span in it.

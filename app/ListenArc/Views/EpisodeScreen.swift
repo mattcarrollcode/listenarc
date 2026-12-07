@@ -466,13 +466,15 @@ struct EpisodeScreen: View {
         var id: Double { start }
         var kind: ChapterKind { chapters[0].kind }
 
-        var title: String { kind == .ad ? "Ad break" : chapters[0].displayTitle }
-        /// The sponsors in an ad break.
-        var detail: String? {
-            guard kind == .ad else { return nil }
+        /// An ad break is named by its sponsors: "Ad · U.S. Bank, AT&T".
+        var title: String {
+            guard kind == .ad else { return chapters[0].displayTitle }
             var seen = Set<String>()
-            let names = chapters.map(\.title).filter { !$0.isEmpty && seen.insert($0).inserted }
-            return names.isEmpty ? nil : names.joined(separator: ", ")
+            // An ad whose title is not written yet reads as its type.
+            let names = chapters.map(\.title).filter {
+                !$0.isEmpty && $0 != ChapterKind.ad.displayName && seen.insert($0).inserted
+            }
+            return names.isEmpty ? "Ad break" : "Ad · " + names.joined(separator: ", ")
         }
     }
 
@@ -528,7 +530,7 @@ struct EpisodeScreen: View {
                     .multilineTextAlignment(.leading)
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     if row.kind != .content, row.kind != .ad { ChapterKindBadge(kind: row.kind) }
-                    Text([row.detail, formatTime(row.end - row.start)].compactMap { $0 }.joined(separator: " · "))
+                    Text(formatTime(row.end - row.start))
                         .font(.meta(.caption))
                         .foregroundStyle(Palette.secondary)
                         .lineLimit(2)

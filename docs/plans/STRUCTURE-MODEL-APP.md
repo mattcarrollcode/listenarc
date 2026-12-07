@@ -37,6 +37,29 @@ of these types".
   - The simulator cannot load the GPU function ("functionName must be nil
     unless ML Program"), so it always runs the CPU path, about 1.6 minutes
     per hour of audio on the Mac. The GPU path is measured only on the iPhone.
+- **First TestFlight builds (December 7).**
+  - **GPU crash.** Build 207 crashed on an iPhone 18 Pro when Core ML raised
+    an Objective-C exception from a GPU prediction. Predictions now catch it
+    and fall back to the CPU.
+  - **Spacing bug.** On real episodes the model found no ads and cut a
+    24-minute episode into 15 chapters, most typed "outro".
+    - The cause was a word-spacing difference. The corpus keeps
+      SpeechTranscriber's leading space on each word, so the model trained
+      on two spaces between words. The app trims each word, so it fed the
+      model single-spaced text, and the type probabilities flattened.
+    - The human32 grade missed this because its transcripts come from the
+      corpus.
+    - `ModelTranscript` now restores the space. Analyses recorded before the
+      fix (no `+words2` suffix) are redone.
+    - On *The Economics of Everyday Things* #94, after the fix: 8 ads found
+      instead of 0; the teaser and outro are right.
+  - **Chapters are coarser in the app.** `StructureInference.consolidate`
+    merges back-to-back outros (and other non-content types). It keeps
+    content chapters at least 4 minutes long, or a twelfth of the episode
+    if that is longer. On #94 that gives 9 rows instead of 13: 3 ad breaks
+    named by their sponsors, a teaser, 4 content chapters and an outro.
+  - The next Swift grade should also run on transcripts made by the app's
+    own transcriber, not only on corpus transcripts.
 - **CloudKit.** No schema change: sync sends every field inside the generic
   `LASyncField` payload, so the new optional fields need no promotion.
 - **Still owed:**
