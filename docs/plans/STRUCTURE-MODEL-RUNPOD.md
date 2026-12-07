@@ -4,33 +4,69 @@ Status: proposed, December 7, 2026. Owner time: a balance check and a go.
 
 ## 1. What this answers
 
-We trained the structure model on Google Cloud TPUs (sweep-1, December 6;
-[first-run report](../ad-model/2026-12-06-structure-model-first-run.md)).
-This plan reruns **one** of those training runs on a rented RunPod GPU, with
-the same code, data and settings. It answers four questions:
+We trained the structure model on Google Cloud TPUs and labeled its episodes
+with Gemma 4 on vLLM TPU, December 4–6. The details are in the
+[labeling-run report](../ad-model/2026-12-05-structure-labeling-run.md) and the
+[first-run report](../ad-model/2026-12-06-structure-model-first-run.md).
+
+This plan runs both kinds of work on rented RunPod GPUs, side by side, on two
+pods:
+
+- **Training pod:** reruns **one** of the TPU training runs with the same code,
+  data and settings.
+- **Labeling pod:** serves Gemma 4 31B with vLLM and labels the episodes the
+  TPU run could not.
+
+It answers five questions:
 
 1. **Getting a machine.** How long from asking for a GPU to the first training
-   step, and how much of that is our own setup?
-2. **Speed and price.** Seconds per step, the cost of one full run, and the
-   cost per 1,000 steps.
-3. **Same result.** Does the GPU run reach the TPU run's selection loss?
-4. **Operations.** How hard is it to get results back and clean up, and could
+   step or the first served answer, and how much of that is our own setup?
+2. **Speed and price.** Seconds per training step and episodes labeled per
+   hour, and what each costs.
+3. **Same result.** Does the GPU training run reach the TPU run's selection
+   loss, and do GPU labels agree with TPU labels?
+4. **The TPU failure.** Does vLLM on GPU answer prompts over 31K tokens in
+   JSON, where v6e answered in prose?
+5. **Operations.** How hard is it to get results back and clean up, and could
    we end up paying for something left behind?
 
-It is a measurement, not a new model. Nothing it produces becomes a candidate.
-Human32 is not touched, there is no export, and nothing goes into the app.
+The training run is a measurement only. Its weights are not a candidate: no
+grading, no export, nothing goes into the app. The labels are real data, and
+retraining with them comes after this plan (§7).
 
-## 2. The run being repeated
+## 2. Keeping the data
 
-The sweep's winner, `lr2e-06-t0.3-s1-e2-4k-seed0`:
+Nothing is deleted before its results are safely on the Mac.
+
+- **Where results are written.** Each pod writes its results to its volume
+  disk (`/workspace`), not the container disk. The volume survives a pod stop
+  and a restart; the container disk does not.
+- **Copying home as the work runs.** Every 5 minutes, `rsync` copies results
+  and logs to `ad-detection-model/runs/` on the Mac, like the TPU's 2-minute
+  bucket sync. A local watcher keeps it running even if the Claude session
+  ends.
+- **Before deleting a pod:**
+  - a final copy is made;
+  - its SHA-256 sums are checked against the pod's;
+  - the files are listed in the report.
+- **At the two-hour mark, nothing is cut off.**
+  - If a pod's work is unfinished, the report so far is written and you
+    decide whether to let it finish.
+  - The spend cap (§5) is the only automatic limit. Reaching it stops the
+    work, not the pod. The pod is deleted only after the final copy.
+- **A pod that fails stays up** so it can be fixed in place, as with a TPU VM.
+
+## 3. Training pod: repeat the TPU winner
+
+**The run.** The sweep's winner, `lr2e-06-t0.3-s1-e2-4k-seed0`:
 
 - T5Gemma 2 270M-270M with the pruned vocabulary;
 - 4K-token windows, batch 4, 3,155 steps (2 epochs);
 - learning rate 2e-6, 100 warmup steps, title weight 0.3, start weight 1;
 - selection evaluated every 500 steps.
 
-The inputs are sweep-1's own archives, so both platforms run identical bytes.
-They are in the git-ignored `ad-detection-model/runs/structure-model/sweep-1/bucket/jobs/sweep-1/input/`:
+**Inputs.** Sweep-1's own archives, so both platforms run identical bytes.
+They are in `ad-detection-model/runs/structure-model/sweep-1/bucket/jobs/sweep-1/input/`:
 
 | Archive | Size |
 | --- | --- |
@@ -39,9 +75,7 @@ They are in the git-ignored `ad-detection-model/runs/structure-model/sweep-1/buc
 | `corpus.tar` | 8 MB |
 | `windows-4k.tar` | 136 MB |
 
-`windows-2k.tar` and the overfit proof are not needed.
-
-What the TPU run measured. It ran on an on-demand v6e-1 at $2.70/h.
+**What the TPU run measured.** It ran on an on-demand v6e-1 at $2.70/h.
 
 | Measure | v6e-1 (sweep-1) |
 | --- | --- |
@@ -54,86 +88,164 @@ What the TPU run measured. It ran on an on-demand v6e-1 at $2.70/h.
 | Selection loss at the end | 0.498 (three seeds: 0.498–0.503) |
 | Interruptions | Spot v6e-1 preempted 3 times in the first hour; on-demand had none |
 
-## 3. The machine
+**The machine.**
+- One H100 80GB SXM, on-demand, Secure Cloud. Its compute is the closest match
+  to a v6e chip (about 990 dense BF16 TFLOPS, against 918).
+- If none is free within 10 minutes, an A100 80GB instead; the report names
+  the card.
+- A RunPod CUDA 12 and Python 3.12 image, with a 20 GB volume disk.
 
-- **First choice:**
-  - one H100 80GB SXM, on-demand, Secure Cloud;
-  - its compute is the closest match to a v6e chip (about 990 dense BF16 TFLOPS, against 918);
-  - spot is not used, so a preemption can't spoil the timing.
-- **Fallback:** an H100 PCIe or an A100 80GB, if no SXM is free within 10
-  minutes. The report names the card used.
-- **Pod setup:**
-  - an official RunPod image with CUDA 12 and Python 3.12;
-  - a 40 GB container disk;
-  - **no network volume**, so nothing billable outlives the pod;
-  - SSH over direct TCP, as in the [ModernBERT pod campaign](archive/AD-DETECTION-MODERNBERT-RUNPOD.md).
-- **Control:**
-  - Claude drives it from the Mac with `runpodctl` and the API key in `.secrets/runpod-api-key.txt`;
-  - the key is read from the file and never printed or committed.
-- **Spend cap: $10.**
-  - Record the hourly price shown when the pod is created.
-  - At the price we expect (a few dollars an hour), two hours stay well under the cap.
+**Steps.**
+1. Pin GPU JAX in `structure_model/requirements-gpu.txt`: `uv pip compile`
+   to `jax[cuda12]==0.12.1` and the rest of the TPU set.
+2. Copy the archives to the pod and check their hashes.
+3. Install the pinned requirements. `jax.devices()` must list a CUDA device.
+4. Train 25 steps into a throwaway directory. The loss must be finite and
+   falling.
+5. Run `structure_model.train` with the arguments from sweep-1's
+   `result.json`, under `setsid nohup`.
 
-## 4. The two hours
+**Parity.**
+- The run matches if its final selection loss is within 0.01 of 0.498, about
+  twice the seed spread.
+- A bigger gap is reported, not fixed. Likely causes are TF32 matmuls and
+  nondeterminism.
+- `params.npz` stays on the pod and is deleted with it, because the weights
+  are not a candidate. The logs and `result.json` come home.
 
-| Clock | Step | Done when |
+## 4. Labeling pod: Gemma 4 on vLLM GPU
+
+**What gets labeled: 200 episodes.**
+
+| Set | Episodes | Why they have no labels | Use of the labels |
+| --- | --- | --- | --- |
+| Prose answers on v6e | 139 | Prompts of 31K–56K tokens answered in prose | Training (chapter targets) |
+| Too long for any TPU | 28 | 82K–99K prompt tokens | Training |
+| Greedy answer only | 1 | No vote fractions | Training |
+| human32 | 32 | `prepare` has no loader for it | **Chapter evaluation only** |
+
+**Human32 labels are kept apart.**
+- They go to their own directory and never enter `structure-corpus`.
+- They are used only to grade chapters on human32.
+- They are never used for fitting, calibration or selection.
+- The human32 ad labels stay the manual ones.
+
+**The recipe is unchanged from the TPU run:**
+- `google/gemma-4-31B-it`, BF16;
+- the `examples` prompt;
+- eight samples at temperature 0.7, plus a greedy answer;
+- plain JSON, schema decoding off;
+- answers capped at 2,048 tokens;
+- `serve_client` and `collect` as they are.
+
+The only code change is a human32 loader in `structure_labels.prepare` (its
+transcripts, checked against the manifest's hashes). The queue is the full
+set's, filtered to the 168 corpus episodes, plus human32.
+
+**The machine.**
+- The 99K-token prompts set the size. With a 102,400-token context, one
+  request needs about 62 GB of weights plus a KV cache that the TPU runs
+  measured at roughly 0.9 MB per token (about 90 GB). That is more than two
+  H100s.
+- Start with **4× H100 80GB SXM** (tensor parallel 4, about 320 GB), or
+  **2× H200** if those are free.
+- vLLM's startup log must report KV capacity of at least 102,400 tokens.
+  If it doesn't, move to 8 GPUs; don't shorten the context.
+- vLLM is pinned to a release that supports Gemma 4 natively on CUDA. On TPU,
+  Gemma 4 fell back to a generic PyTorch path, which was the main suspect for
+  the prose answers. The version, the serve command and the startup time go
+  in the report.
+- The weights (about 62 GB) are downloaded to the pod's volume disk. A
+  Hugging Face token is needed only if the model is gated.
+
+**Steps.**
+1. Start vLLM with `--max-model-len 102400 --enable-prefix-caching
+   --limit-mm-per-prompt '{"image": 0, "audio": 0}'`.
+2. Send the startup probe.
+3. **Check JSON on long prompts first.** Send the 10 longest prose-failure
+   episodes first. Every greedy answer must be valid JSON. If they come back
+   in prose, stop and report: that answers question 4.
+4. **Cross-check on 10 episodes already labeled on TPU.** Pick short
+   episodes across roles and measure boundary agreement between GPU and TPU
+   votes. These answers are discarded afterwards; the TPU labels stand.
+5. Run the rest of the queue with `serve_client --concurrency` set from the
+   measured KV capacity. Record episodes per hour after the first 20 to
+   project the finish.
+6. On the Mac, run `collect` on the copied results into
+   `runs/structure/runpod-1/`. Report the same quality numbers as the
+   labeling run: valid rate, boundary agreement, and type shares by duration.
+
+**TPU numbers to compare against:**
+- 11–13 minutes from boot to serving;
+- v6e-8 spot at $5.09/h for 1.48 h of the full run;
+- the retry produced no usable answers (about $4);
+- about $23 in all for 825 usable records.
+
+## 5. Clock and budget
+
+| Clock | Training pod | Labeling pod |
 | --- | --- | --- |
-| 0:00–0:15 | **Local prep.** Pin GPU JAX: `structure_model/requirements-gpu.txt`, compiled with `uv pip compile` to `jax[cuda12]==0.12.1` and the rest of the TPU set. Write the input checksums. | The file is committed; `SHA256SUMS` covers the four archives |
-| 0:15–0:30 | **Pod.** Create the pod and record the times from request to running and from running to SSH. Copy the archives over and check their hashes. | Hashes match on the pod |
-| 0:30–0:40 | **Install and check.** Install the pinned requirements. `jax.devices()` must list a CUDA device. Unpack the archives as the TPU job did. Train 25 steps into a throwaway directory: the loss must be finite and falling. | A CUDA device is listed, and the loss falls over 25 steps |
-| 0:40–1:15 | **The run.** Run `structure_model.train` with the arguments from sweep-1's `result.json`, under `setsid nohup` with the log on the pod. Watch the seconds at step 500. | `result.json` is written |
-| 1:15–1:30 | **Back and clean.** Copy `result.json`, `log.jsonl` and the console log home, but not `params.npz`. Then terminate the pod. `runpodctl get pod` must list nothing, and the account must show no volume. | Files are local with hashes checked; no pod or volume is left |
-| 1:30–2:00 | **Report.** Fill in §5. | The report is committed |
+| 0:00–0:15 | Local: GPU requirements, checksums | Local: human32 loader, the 200-episode queue, checksums |
+| 0:15–0:30 | Create the pod, copy inputs, install | Create the pod, install vLLM, start the weight download |
+| 0:30–0:40 | Device check, 25 proof steps | vLLM start, probe |
+| 0:40–1:15 | The run (about 30 min at TPU speed) | The 10 longest, then the 10 cross-check episodes |
+| 1:15–1:45 | Final copy, hashes checked, pod deleted | The rest of the queue |
+| 1:45–2:00 | Report | Report so far; final copy, `collect` |
 
-Results go to `ad-detection-model/runs/structure-model/runpod-1/`, which is
-git-ignored.
+The labeling pod may need longer than two hours; the projection at 20
+episodes says how much. If it goes past 2:00, the pod keeps running and the
+report is finished when it is done (§2).
 
-**Cutting it short.** If step 500 shows the full run would end after 1:15,
-stop at step 1,000. The comparison is then made at step 500 and step 1,000,
-where the TPU log has both times and losses. The two-hour mark is a hard stop
-for the pod whatever state the run is in: copy the logs, then terminate.
+**Spend cap: $60.**
+- About $10 for the training pod.
+- About $50 for the labeling pod: four H100s for up to about three hours,
+  at a few dollars per GPU-hour.
+- The hourly prices shown at creation are recorded.
 
-**On failure.** Keep the pod up to fix it in place, as with a TPU VM, but
-only within the two hours. Each failure and its fix goes in the friction log.
+## 6. The report
 
-## 5. The report
+The report goes in `docs/ad-model/2026-12-0X-runpod-comparison.md`.
 
-The report goes in `docs/ad-model/2026-12-0X-structure-model-runpod.md` and
-contains:
+**Training: a table with both platforms.**
+- hourly price;
+- time from request to running, and from running to the first step;
+- compile time;
+- seconds per step;
+- time and cost of the whole run, and cost per 1,000 steps;
+- selection loss at step 500 and at the end;
+- interruptions;
+- cleanup.
 
-- **A table filled in for both platforms:**
-  - hourly price;
-  - time from request to running, and from running to the first step;
-  - compile time;
-  - steady seconds per step;
-  - time and cost of the whole run;
-  - cost per 1,000 steps;
-  - selection loss at step 500 and at the end;
-  - interruptions;
-  - cleanup steps and anything left billable.
-- **Parity:**
-  - the GPU run matches if its final selection loss is within 0.01 of 0.498, about twice the seed spread;
-  - a bigger gap is reported, not fixed. Likely causes are matmul precision (TF32 on GPU against TPU's default) and run-to-run nondeterminism.
-- **A friction log**, kept to the same standard as the TPU problems in the
-  first-run report: what broke, what it cost, and the fix. The TPU entries to
-  compare against:
-  - capacity waits and zones that refused requests;
-  - spot preemption;
-  - the startup script being read only once;
-  - deleting queued requests;
-  - verifying the bucket before deleting it.
-- **A recommendation:** which platform to use for the next training work,
-  such as the lower learning rate run or retraining with the 139 long
-  episodes, and why.
+**Labeling: a table with both platforms.**
+- hourly price;
+- time from boot to serving;
+- the context that fits;
+- episodes per hour;
+- valid JSON rate by prompt length (under 31K, 31K–56K, over 82K);
+- boundary agreement within and across platforms;
+- cost per usable episode.
 
-## 6. Not in this run
+**A friction log**, kept to the same standard as the TPU problems. The TPU
+entries to compare against:
+- capacity waits and zones that refused requests;
+- spot preemption;
+- the startup script being read only once;
+- vLLM flags (the `serve` subcommand, the `n=2` probe, schema decoding);
+- deleting queued requests;
+- verifying the bucket before deleting it.
 
-- **Gemma 4 labeling on GPU (vLLM).** This is the other half of the TPU
-  experience, and the place where it failed: prose answers to prompts over
-  31K tokens on v6e. Testing it needs Gemma 4 31B with a long context, which
-  means at least two 80 GB GPUs and a model download. That doesn't fit in two
-  hours. A worthwhile follow-up is to rerun the 139 long episodes with vLLM on
-  GPU.
-- **A sweep, other seeds, or a new learning rate.** One run is enough for
-  this comparison.
-- **Core ML export or grading of the GPU weights.** They are not a candidate.
+**A recommendation** for the next training and labeling work, with the
+reasons.
+
+## 7. After this plan
+
+- **Corpus and retraining.** Fold the 168 new labels into
+  `structure-corpus-v2`, then retrain the winner with them. The labeled set
+  now skews short, so the new labels matter most for episodes over 2 hours.
+  This retraining, and a frozen candidate graded once on human32, is its own
+  step.
+- **Chapter grading on human32.** Grade chapters with the new labels once a
+  candidate is frozen, alongside the ad grade.
+- **The vLLM TPU bug report.** If GPU vLLM answers the long prompts in JSON,
+  that is the comparison point for a minimal upstream reproduction of the
+  v6e failure.
