@@ -1,6 +1,7 @@
 # The structure model in the app, and the redesign around it
 
-Status: proposed, December 6, 2026. Follows
+Status: implemented December 6, 2026, except the iPhone run (step 7) and
+TestFlight (step 9), which are the owner's. Follows
 [the first trained structure model](../ad-model/2026-12-06-structure-model-first-run.md)
 and implements §5 of [One episode-structure model](EPISODE-STRUCTURE-MODEL.md).
 Owner time: one iPhone run and the TestFlight check.
@@ -12,6 +13,40 @@ T5Gemma 2 fine-tuned on 822 episodes, does both, and ModernBERT, the lexical
 rules and Foundation Models chapters leave the app. Every episode becomes typed,
 titled chapters that cover it end to end, and skipping becomes "skip chapters
 of these types".
+
+## Where it stands
+
+- **Done in the repository** (commits `27978dc` to `ed29e8a`): the FP16
+  multifunction package, the Swift core, the runtime and one preparation
+  stage, typed chapters and per-type skipping on the iPhone and Watch, the
+  redesign, and the removal of ModernBERT, the lexical rules and Foundation
+  Models chapters (tag `archive/modernbert-and-fm-chapters`).
+- **Shipping-path grade (step 6).** The app's own `StructureModel.analyze`, run
+  on the iOS Simulator (CPU, FP16), on all 32 human32 episodes
+  (`StructureHarnessTests`, `structure_model.swift_grade`):
+  - It matches the PyTorch grade on six of seven gates and fails complete
+    breaks (0%), as decision 1 accepted. Recall 0.912, precision 0.973,
+    content loss 0.208% (PyTorch 0.205%, 2 s more in 21 hours), 0.238 false
+    skips per hour, residual 8.8%, start p95 4.6 s, end p95 1.6 s.
+  - Before human32, 20 dev episodes checked the harness against the PyTorch
+    mirror: identical words and windows, 19 of 20 identical ad lists (one ad
+    4 s later), 13 of 20 identical chapter lists. Every chapter difference is
+    a start probability within 0.016 of the 0.8 threshold; type decisions
+    differ on 0.05% of words. Per-word probabilities differ by up to 0.08,
+    above step 2's 0.02 aim, which CPU FP16 does not meet.
+  - The simulator cannot load the GPU function ("functionName must be nil
+    unless ML Program"), so it always runs the CPU path, about 1.6 minutes
+    per hour of audio on the Mac. The GPU path is measured only on the iPhone.
+- **CloudKit.** No schema change: sync sends every field inside the generic
+  `LASyncField` payload, so the new optional fields need no promotion.
+- **Still owed:**
+  - step 7, the iPhone 15 Pro Max run (time per window, peak memory, one
+    background window, heat);
+  - SE and Pro Max screenshots (the simulator set has only an iPhone 17) and
+    the design canvas, which was not updated;
+  - the full Gemma Terms text as `Resources/Licenses/Gemma-Terms.txt`, and a
+    custom license agreement in App Store Connect;
+  - TestFlight.
 
 ## 0. Decisions
 
@@ -143,10 +178,8 @@ plan needs.
     includes it. Ads also need the global switch.
 - **Backup** (`LibrarySchemaV1`, `PortableModels`) and **sync** carry the new
   fields as optional.
-- **CloudKit**: add the fields to the development schema **before** the
-  production schema is promoted, which is a launch blocker in
-  [SYNC-REMAINING.md](SYNC-REMAINING.md). Adding them after promotion costs a
-  second promotion.
+- **CloudKit**: no schema change. Sync carries every field inside the
+  `LASyncField` payload, so the new fields do not touch the CloudKit schema.
 - **Watch.**
   - `WatchTransfer.Chapter` gains an optional `type`; older watch builds
     ignore it.
@@ -256,8 +289,6 @@ before code. Screenshots 3 and 5 are recaptured.
   - Modified files marked as modified.
   - Google keeps a right to restrict use remotely. That risk is accepted in
     the structure plan.
-- **Sync timing.** The new fields must land before CloudKit production
-  promotion (§4).
 - **Exports.** Annotation and diagnostic exports gain the chapter type as an
   additive field; consumers already tolerate additive fields.
 - **Positioning.**
