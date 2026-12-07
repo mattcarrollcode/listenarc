@@ -934,7 +934,7 @@ final class Pipeline {
             .replaceDetectionResults(
                 episode, segments: committed,
                 policyVersion: model.version,
-                modelVersion: model.version,
+                modelVersion: StructureModelVersion.analysis(model.version),
                 buildIdentity: AppVersion.sourceHash,
                 releaseIdentity: model.identity, degradation: degradation,
                 structure: structure)

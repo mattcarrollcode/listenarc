@@ -3,12 +3,20 @@ import Foundation
 
 /// The transcript as the model reads it: its words joined by single spaces,
 /// with each word's time and Unicode-scalar span. Mirrors `text_ads.data`.
+///
+/// The training corpus kept SpeechTranscriber's leading space on every word
+/// after the first, so the model learned on two spaces between words. The
+/// app trims each word, so every word after the first gets one leading space
+/// back here; without it the model reads text it never saw and its types
+/// flatten (no ads found, chapters everywhere).
 enum ModelTranscript {
     static func build(_ transcript: [TranscriptSegment]) throws -> (text: String, words: [ModelWord]) {
         var text = "", words: [ModelWord] = [], length = 0
-        func append(_ value: String, start: Double, end: Double, id: String, segment: Int) throws {
-            guard !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        func append(_ raw: String, start: Double, end: Double, id: String, segment: Int) throws {
+            let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else { return }
             guard start.isFinite, end.isFinite, start >= 0, end > start else { throw StructureInputError.invalidInput }
+            let value = words.isEmpty ? trimmed : " " + trimmed
             if !words.isEmpty { text += " "; length += 1 }
             let begin = length
             text += value; length += value.unicodeScalars.count

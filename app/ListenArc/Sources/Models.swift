@@ -353,6 +353,12 @@ enum UserOverride: Int, Codable, Sendable { case none = 0, notAnAd, adjusted }
         analysisModelVersion?.hasPrefix(StructureModelVersion.prefix) == true
     }
 
+    /// The structure model read this episode's transcript the way the app
+    /// reads it now.
+    var hasCurrentStructureAnalysis: Bool {
+        hasStructureAnalysis && analysisModelVersion?.hasSuffix("+" + StructureModelVersion.input) == true
+    }
+
     var structureRecord: StructureRecord? { StructureRecord.decode(structureJSON) }
 
     var transcriptTimingDuration: Double? {
@@ -412,10 +418,11 @@ enum UserOverride: Int, Codable, Sendable { case none = 0, notAnAd, adjusted }
            (analysisRetryCount ?? 0) < 3 {
             return (analysisRetryAfter ?? .distantFuture) <= now
         }
-        // Analyzed before the structure model: unplayed episodes get its
-        // chapters and ads; their transcript is reused.
+        // Analyzed before the structure model, or before its current input:
+        // unplayed episodes get its chapters and ads; their transcript is
+        // reused.
         if processing == .ready, !isCompleted, !enclosureURL.isEmpty,
-           analysisModelVersion != nil, !hasStructureAnalysis {
+           analysisModelVersion != nil, !hasCurrentStructureAnalysis {
             return true
         }
         guard !enclosureURL.isEmpty, !isCompleted, processing != .ready else {

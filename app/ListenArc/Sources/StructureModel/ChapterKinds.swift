@@ -6,6 +6,13 @@ enum StructureModelVersion {
     static let prefix = "structure-"
     /// Exports name the detector; the model version is recorded beside it.
     static let detector = "structure-model"
+    /// Bumped when the app changes what the model reads. Analyses recorded
+    /// without the current one are redone (`Episode.needsPreparation`).
+    /// "words2": words carry their leading space, as in training.
+    static let input = "words2"
+
+    /// The version an episode's analysis records: the artifact and the input.
+    static func analysis(_ artifact: String) -> String { "\(artifact)+\(input)" }
 }
 
 extension ChapterKind {
