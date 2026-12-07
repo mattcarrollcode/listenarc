@@ -1,9 +1,9 @@
 # The episode-structure model
 
 ListenArc splits every episode into typed, titled chapters that cover it from
-the first word to the last. An ad is one of the seven chapter types, so ad
-skipping is "skip chapters of these types". One on-device model does all of
-it: it reads the transcript and returns, for every word, a chapter type and the
+the first word to the last, and any chapter type can be skipped
+automatically: intros, outros, promotions, whatever the listener picks. One
+on-device model does all of it: it reads the transcript and returns, for every word, a chapter type and the
 chance that a chapter starts there, and writes a short title for each chapter.
 
 This document covers how the model and the app fit together and why each
@@ -20,9 +20,7 @@ audio ─▶ SpeechTranscriber (on device): words with start times
        ─▶ 4,096-token windows, 1,024 overlap
        ─▶ encode (Core ML, FP16)
              ├─ type probabilities (7) per word ─┐
-             └─ start probability per word ──────┤
-                                                 ├─▶ ad decoder (semi-Markov) ─▶ ad spans
-                                                 └─▶ chapter decoder ─▶ chapters
+             └─ start probability per word ──────┴─▶ chapter decoder ─▶ chapters
        ─▶ decode_title (Core ML), once per chapter ─▶ titled chapters
        ─▶ player skips the chapter rows whose type the listener chose
 ```
@@ -40,21 +38,21 @@ starts. Framed that way, the output covers the whole episode by construction.
 It can't invent a timestamp, and it's deterministic. The only generative part
 is the title, a few tokens conditioned on the chapter's type and its own text.
 
-**Ads are a chapter type.** One model gives one consistent outline, so an ad
-break and the chapters around it never disagree. The ad edges also improved
-over the previous ad-only model (below), probably because the model now learns
-what the content around an ad looks like.
+**Skipping is by type.** Any chapter type can be skipped automatically. A
+listener might skip intros, outros and promotions everywhere, or only on one
+show. The player skips a chapter row from its start to the next row's start,
+so every skip lands on a chapter boundary, and what the app skips always
+matches the chapter list it shows.
 
-**Timing is an input.** Intros sit at the start, outros at the end, and ads
-cluster at predictable points. Each word gets five log-scaled features: time
+**Timing is an input.** Intros sit at the start and outros at the end. Each word gets five log-scaled features: time
 elapsed, episode runtime, relative position, time remaining, and whether timing
 is available. They're projected into the encoder's embedding space. The
 projection starts at zero, so at step 0 the encoder is exactly the pretrained
-one. The previous ad model used the same five features, so the Swift side
+one. The previous model used the same five features, so the Swift side
 already existed.
 
 **English only.** That's a product decision. Non-English episodes keep
-publisher and embedded chapters, and get no ad detection.
+publisher and embedded chapters.
 
 ## The base model: T5Gemma 2 270M-270M
 
@@ -66,7 +64,7 @@ that does both jobs at a size a phone can run.
 
 The alternatives:
 - *A decoder-only Gemma.* Each word would see only the past.
-- *An encoder-only model* (the previous ad model was ModernBERT). There's
+- *An encoder-only model* (the previous model was ModernBERT). There's
   nothing to write titles with.
 - *A larger T5Gemma 2.* It doesn't fit the phone's memory and time budget.
 
@@ -99,15 +97,15 @@ Two details showed up only with the real checkpoint:
 ## Labels
 
 **What existed.** 1,000 English episodes from 399 shows, transcribed by
-SpeechTranscriber, each with an adjudicated ad annotation. There were no
-chapters, and I had about an hour to give to labeling. Gemma 4 31B (Apache-2.0,
+SpeechTranscriber, each with one chapter type already labeled by hand. There
+were no other chapter labels, and I had about an hour to give to labeling. Gemma 4 31B (Apache-2.0,
 so its output can train a shipped model) labeled the chapters on Cloud TPU with
 vLLM.
 
 **The prompt.**
 - The transcript is numbered by sentence, with `[mm:ss]` times.
-- The corpus's ads are locked blocks the model must segment around, so the
-  human ad labels stay exact.
+- Spans already labeled by hand are locked blocks the model must segment
+  around, so those labels stay exact.
 - It ends with the type definitions.
 
 **Choosing the prompt.** Three variants each labeled the same 59 pilot
@@ -128,7 +126,7 @@ worked-examples variant won and labeled everything.
 - A validator checks every answer, and a failure gets one retry with the error
   appended. The validator requires:
   - full coverage with no overlaps;
-  - locked ads intact;
+  - locked spans intact;
   - a title on every content chapter;
   - content chapters at least 45 s long, and other chapters at least 5 s;
   - at most 25 chapters per hour.
@@ -143,8 +141,9 @@ labeler's uncertainty into training as a soft target, so a boundary the samples
 disagreed on teaches less.
 
 **What came out.** 822 episodes with voted chapters, at 88% boundary agreement
-between samples. 167 more have ads only: 139 hit a vLLM TPU bug on long
-prompts, and 28 didn't fit the context. They still train the ad side (below).
+between samples. 167 more have only their hand-labeled spans: 139 hit a vLLM
+TPU bug on long prompts, and 28 didn't fit the context. They still train the
+hand-labeled type (below).
 
 **What I left out:**
 - *Fine-tuning the labeler.* Without corrections it could only learn its own
@@ -158,7 +157,7 @@ prompts, and 28 didn't fit the context. They still train the ad side (below).
 - Episodes keep the corpus's fixed 800/100/100 split:
   - *train* fits the weights;
   - *selection* picks runs;
-  - *calibration* fits thresholds and the ad decoder.
+  - *calibration* fits the decoding thresholds.
 - 19 episodes with checked chapters are held out of training entirely: 10 I
   reviewed and 9 with publisher chapters.
 - human32, 32 hand-labeled episodes, is graded once per frozen candidate and
@@ -167,10 +166,11 @@ prompts, and 28 didn't fit the context. They still train the ad side (below).
 **Windows.** 4,096 tokens. Each word is supervised once, on its first subword.
 
 **Loss.** Three parts:
-- **Type:** 7-way cross-entropy per word. Ad-only episodes know a word is "not
-  an ad" without knowing its type, so those words train −log P(not ad), the
-  log-sum of the six non-ad types. That way the long ad-only episodes still
-  teach ads without made-up chapter types.
+- **Type:** 7-way cross-entropy per word. In the 167 partly labeled
+  episodes, a word outside the hand-labeled spans is known not to be that
+  type, but its actual type is unknown. Those words train −log P(not that
+  type), the log-sum over the other six types. The long episodes still teach
+  that type without made-up chapter labels.
 - **Start:** binary cross-entropy against the vote fraction, with positives
   weighted 20×, since starts are about 0.2% of words.
 - **Title:** teacher-forced cross-entropy, weight 0.3.
@@ -202,18 +202,6 @@ hardware.
 
 ## Decoding
 
-**Ads.**
-- A semi-Markov decoder turns the per-word ad evidence into spans. It scores
-  whole segments:
-  - the ad logits inside the segment;
-  - the start logit at its first word and the next word's start logit at its
-    end;
-  - a log-normal duration prior fit on 5,008 corpus ads (median about 34 s).
-- Per-word thresholding would leave ragged, flickering spans. Ads have
-  characteristic lengths, and the prior uses that.
-- Its settings were chosen on the selection role. The temperature and
-  threshold were calibrated on the calibration role.
-
 **Chapters.**
 - A chapter starts at a word whose start probability is at least 0.8 and is the
   highest within 30 s.
@@ -221,8 +209,7 @@ hardware.
 - The threshold was chosen on calibration (boundary F1 0.718 at 0.8).
 - The app then merges back-to-back non-content chapters of the same type. It
   keeps content chapters at least 4 minutes long, or a twelfth of the episode
-  if that's longer. It shows consecutive ads as one break named by their
-  sponsors.
+  if that's longer.
 
 **Titles.**
 - Greedy decoding, up to 24 tokens.
@@ -259,38 +246,34 @@ throws on the GPU, the app falls back to the CPU.
 **Parity.**
 - The Swift tokenizer must produce exactly Python's ids.
 - The app's own Swift path is graded on human32 against the Python path, and
-  matches it: content wrongly skipped 0.208% against 0.205%.
+  matches it to within 2 s of skipped audio in 21 hours.
 - One train/serve skew got through anyway. The corpus keeps SpeechTranscriber's
   leading space on each word, and the app had trimmed it, so the model saw
-  different text and found no ads. The app now restores the space.
+  different text. Its type probabilities flattened, and it cut a 24-minute
+  episode into 15 chapters, most of them outros. The app now restores the
+  space.
 
 ## Results
 
-Ads on human32, against the previous ModernBERT model (timing-v1):
+Boundary F1 at ±30 s is 0.69 on the 19 held-out episodes, and 0.75 on the
+selection role against Gemma 4's votes. The model finds three quarters of the
+chapter starts. Most of its extra starts split long content chapters into
+topics the labels keep together.
 
-| | timing-v1 | Structure model |
+Time-weighted F1 by type:
+
+| Type | Held out (19) | Selection (78) |
 | --- | --- | --- |
-| Ad time recall | 0.905 | 0.912 |
-| Ad time precision | 0.965 | 0.974 |
-| Content wrongly skipped | 0.27% | 0.21% |
-| False skips per hour | 0.29 | 0.24 |
-| Start error, p95 | 19.3 s | 4.6 s |
-| End error, p95 | 12.7 s | 1.6 s |
-| Complete breaks | 7.3% | 0% |
+| Content | 0.97 | 0.98 |
+| Intro | 0.66 | 0.69 |
+| Outro | 0.40 | 0.56 |
+| Promo | 0.34 | 0.28 |
 
-The structure model's predicted ads end 0.06 s before the label, and a
-"complete" break allows no gap. That's an end-rule issue in the decoder.
-
-**Chapters on the 19 held-out episodes:**
-- boundary F1 at ±30 s is 0.69;
-- time-weighted F1 is 0.97 for content and 0.94 for ads;
-- the small types (teaser, housekeeping, promo) are weak, and a single miss
-  decides their score.
+The short types are the weak ones. They're a few percent of an episode's time,
+so a single miss can decide a held-out score.
 
 ## What to explore next
 
-- **End rule:** end an ad at the next word's start. Choose it on calibration
-  and grade it as a new candidate.
 - **Long episodes:** retrain with the 156 long episodes since labeled on GPU.
   The chapter labels skew short (median 0.78 h), and boundary F1 drops past an
   hour.
@@ -303,8 +286,8 @@ The structure model's predicted ads end 0.06 s before the label, and a
   decisions. An attention layout the Neural Engine handles would allow
   background inference on it.
 - **Label quality:** a LoRA fine-tune of the labeler on a few dozen corrected
-  episodes is the biggest remaining lever. The small types need more examples,
-  or merging.
+  episodes is the biggest remaining lever. Intros, outros and promos need more
+  examples, since they're the types listeners skip.
 - **Serve-time grading:** grade on transcripts made by the app's own
   transcriber as well as on corpus transcripts, to catch skew like the spacing
   bug.
