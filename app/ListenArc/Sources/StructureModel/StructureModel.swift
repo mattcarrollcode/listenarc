@@ -29,8 +29,14 @@ private final class FeatureProvider: NSObject, MLFeatureProvider, @unchecked Sen
 private final class ModelBox: @unchecked Sendable {
     let model: MLModel
     init(_ model: MLModel) { self.model = model }
+    /// Core ML raised an Objective-C exception from a GPU prediction on an
+    /// iPhone 18 Pro (iOS 27.2.1) where the Mac returns; catching it lets the
+    /// pass fall back to the CPU instead of terminating the app.
     func predict(_ input: [String: MLMultiArray]) throws -> MLFeatureProvider {
-        try model.prediction(from: FeatureProvider(input))
+        var result: Result<MLFeatureProvider, any Error>?
+        try LAObjCExceptions.catchException { result = Result { try model.prediction(from: FeatureProvider(input)) } }
+        guard let result else { throw StructureModelError.invalidOutput }
+        return try result.get()
     }
 }
 
@@ -63,6 +69,9 @@ actor StructureModel {
     private var cpu: [String: ModelBox] = [:]
     private var gpu: [String: ModelBox] = [:]
     private var gpuUnavailable = false
+    /// Set once the GPU raised an exception: Core ML may not have cleaned up
+    /// after it, so the GPU is not tried again until the app relaunches.
+    private var gpuRaised = false
 
     private static let encode = "encode"
     private static let decodeTitle = "decode_title"
@@ -224,7 +233,7 @@ actor StructureModel {
     /// CPU. A GPU failure (the app just left the foreground) falls back to
     /// the CPU for the rest of this pass.
     private func run(_ function: String, _ input: [String: MLMultiArray]) async throws -> (MLFeatureProvider, Bool) {
-        if await Self.appIsActive(), !gpuUnavailable {
+        if await Self.appIsActive(), !gpuUnavailable, !gpuRaised {
             do {
                 let box = try gpu[function] ?? load(function, units: .cpuAndGPU)
                 gpu[function] = box
@@ -232,6 +241,7 @@ actor StructureModel {
             } catch {
                 gpuUnavailable = true
                 gpu = [:]
+                if (error as NSError).domain == LAObjCExceptionErrorDomain { gpuRaised = true }
                 Diagnostics.emit("structure.accelerator", outcome: "failed", error: error)
             }
         }

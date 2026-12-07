@@ -203,6 +203,8 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.listenarc
+        # Only to catch Objective-C exceptions (StructureModel/ObjCExceptions.h).
+        SWIFT_OBJC_BRIDGING_HEADER: ListenArc/Sources/StructureModel/ObjCExceptions.h
         LISTENARC_CLOUD_ENVIRONMENT: Development
         DEVELOPMENT_TEAM: DDVFBD62K8
         CODE_SIGN_STYLE: Automatic
