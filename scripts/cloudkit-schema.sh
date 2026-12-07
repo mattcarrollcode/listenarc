@@ -4,8 +4,9 @@ set -euo pipefail
 sync_repo="$(cd "$(dirname "$0")/.." && pwd)"
 sync_action="${1:-validate}"
 sync_environment="${2:-development}"
-sync_team="${LISTENARC_CLOUDKIT_TEAM:-DDVFBD62K8}"
-sync_container="${LISTENARC_CLOUDKIT_CONTAINER:-iCloud.app.listenarc}"
+eval "$("$sync_repo/scripts/app-identity.sh")"
+sync_team="${LISTENARC_CLOUDKIT_TEAM:-$DEVELOPMENT_TEAM}"
+sync_container="${LISTENARC_CLOUDKIT_CONTAINER:-$LISTENARC_ICLOUD_CONTAINER}"
 if [[ "$sync_environment" != development && "$sync_environment" != production ]]; then
     print -u2 'Environment must be development or production.'
     exit 2

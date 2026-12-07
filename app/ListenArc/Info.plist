@@ -74,6 +74,10 @@
 	<false/>
 	<key>LSSupportsOpeningDocumentsInPlace</key>
 	<false/>
+	<key>ListenArcAppGroup</key>
+	<string>$(LISTENARC_APP_GROUP)</string>
+	<key>ListenArcCloudContainer</key>
+	<string>$(LISTENARC_ICLOUD_CONTAINER)</string>
 	<key>ListenArcGitCommit</key>
 	<string>$(LISTENARC_GIT_COMMIT)</string>
 	<key>ListenArcSourceHash</key>

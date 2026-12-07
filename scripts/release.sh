@@ -215,6 +215,8 @@ eval "$("$REPO_ROOT/scripts/build-number.sh" | sed 's/^/AFTER_/')"
 
 step "Exporting"
 OPTIONS="$BUILD_DIR/ExportOptions.plist"
+TEAM_ID="$(eval "$("$REPO_ROOT/scripts/app-identity.sh")"; echo "$DEVELOPMENT_TEAM")"
+[[ -n "$TEAM_ID" ]] || fail "no DEVELOPMENT_TEAM in app/Config"
 DESTINATION=$([[ $UPLOAD -eq 1 ]] && echo upload || echo export)
 cat > "$OPTIONS" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -223,7 +225,7 @@ cat > "$OPTIONS" <<PLIST
 <dict>
   <key>method</key><string>app-store-connect</string>
   <key>destination</key><string>$DESTINATION</string>
-  <key>teamID</key><string>DDVFBD62K8</string>
+  <key>teamID</key><string>$TEAM_ID</string>
   <key>iCloudContainerEnvironment</key><string>Production</string>
   <key>uploadSymbols</key><true/>
   <key>manageAppVersionAndBuildNumber</key><false/>

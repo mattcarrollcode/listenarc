@@ -6,7 +6,8 @@ import LibraryTransferCore
 /// Immutable chunks use a separate zone, fetched only when referenced. This
 /// keeps a metadata-only device from downloading every CKAsset in the account.
 @MainActor final class CloudLibrarySync: CKSyncEngineDelegate {
-    static let containerIdentifier = "iCloud.app.listenarc"
+    /// From Info.plist (ListenArcCloudContainer); see app/Config/ListenArc.xcconfig.
+    static let containerIdentifier = Bundle.main.object(forInfoDictionaryKey: "ListenArcCloudContainer") as? String ?? ""
     static let metadataZone = CKRecordZone.ID(zoneName: "ListenArcLibrary-v1")
     static let contentZone = CKRecordZone.ID(zoneName: "ListenArcContent-v1")
     private let container = CKContainer(identifier: containerIdentifier)

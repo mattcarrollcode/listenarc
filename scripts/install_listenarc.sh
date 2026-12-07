@@ -6,7 +6,9 @@ ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 PROJECT_PATH="$ROOT_DIR/app/ListenArc.xcodeproj"
 SPEC_PATH="$ROOT_DIR/app/project.yml"
 SCHEME="ListenArc"
-BUNDLE_ID="app.listenarc"
+# Team and bundle ID from app/Config (Local.xcconfig overrides).
+eval "$("$(dirname "$0")/app-identity.sh")"
+BUNDLE_ID="$LISTENARC_BUNDLE_ID"
 DERIVED_DATA_PATH="${LISTENARC_DERIVED_DATA:-/private/tmp/listenarc-device-derived}"
 DEVICE_ID="${1:-${LISTENARC_DEVICE_ID:-}}"
 WATCH_DEVICE_ID="${2:-${LISTENARC_WATCH_DEVICE_ID:-}}"
@@ -106,7 +108,7 @@ xcodebuild \
     -derivedDataPath "$DERIVED_DATA_PATH" \
     -allowProvisioningUpdates \
     CODE_SIGN_STYLE=Automatic \
-    DEVELOPMENT_TEAM=DDVFBD62K8 \
+    DEVELOPMENT_TEAM="$DEVELOPMENT_TEAM" \
     CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
     LISTENARC_GIT_COMMIT="$COMMIT" \
     LISTENARC_SOURCE_HASH="$SOURCE_HASH" \

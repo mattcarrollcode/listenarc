@@ -1,0 +1,7 @@
+// Copy to Local.xcconfig (git-ignored) and fill in to sign with your own
+// Apple team. The app group and iCloud container must exist in that team;
+// Xcode's automatic signing creates them on the first device build.
+DEVELOPMENT_TEAM = YOURTEAMID
+LISTENARC_BUNDLE_ID = com.example.listenarc
+LISTENARC_APP_GROUP = group.com.example.listenarc
+LISTENARC_ICLOUD_CONTAINER = iCloud.com.example.listenarc

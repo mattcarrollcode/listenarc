@@ -17,7 +17,9 @@ struct UpNextSnapshot: Codable, Equatable, Sendable {
     var adsToSkip: Int
     var updated: Date
 
-    static let appGroup = "group.app.listenarc"
+    /// From Info.plist (ListenArcAppGroup), so builds under another team use
+    /// their own group; see app/Config/ListenArc.xcconfig.
+    static let appGroup = Bundle.main.object(forInfoDictionaryKey: "ListenArcAppGroup") as? String ?? ""
     static let fileName = "UpNext.json"
 
     static var fileURL: URL? {

@@ -31,8 +31,12 @@ settings:
     CURRENT_PROJECT_VERSION: "1"
     LISTENARC_GIT_COMMIT: dev
     LISTENARC_SOURCE_HASH: dev
-    DEVELOPMENT_TEAM: DDVFBD62K8
     CODE_SIGN_STYLE: Automatic
+# Team, bundle ID, app group and iCloud container; overridable per checkout.
+# Targets must not set DEVELOPMENT_TEAM, or it would hide the override.
+configFiles:
+  Debug: Config/ListenArc.xcconfig
+  Release: Config/ListenArc.xcconfig
 packages:
   LibraryTransferCore:
     path: Packages/LibraryTransferCore
@@ -76,9 +80,9 @@ targets:
       path: ListenArc/ListenArc.entitlements
       properties:
         com.apple.security.application-groups:
-          - group.app.listenarc
+          - $(LISTENARC_APP_GROUP)
         com.apple.developer.carplay-audio: true
-        com.apple.developer.icloud-container-identifiers: [iCloud.app.listenarc]
+        com.apple.developer.icloud-container-identifiers: [$(LISTENARC_ICLOUD_CONTAINER)]
         com.apple.developer.icloud-services: [CloudKit]
         com.apple.developer.icloud-container-environment: $(LISTENARC_CLOUD_ENVIRONMENT)
         aps-environment: development
@@ -95,6 +99,10 @@ targets:
         # commit, this distinguishes a build made from an edited working tree
         # from one made at that commit.
         ListenArcSourceHash: $(LISTENARC_SOURCE_HASH)
+        # Read by UpNextSnapshot and CloudLibrarySync, so a build under
+        # another team (Config/Local.xcconfig) uses its own identifiers.
+        ListenArcAppGroup: $(LISTENARC_APP_GROUP)
+        ListenArcCloudContainer: $(LISTENARC_ICLOUD_CONTAINER)
         CFBundleIconName: AppIcon
         UILaunchScreen:
           UIColorName: Ground
@@ -202,11 +210,10 @@ targets:
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: app.listenarc
+        PRODUCT_BUNDLE_IDENTIFIER: $(LISTENARC_BUNDLE_ID)
         # Only to catch Objective-C exceptions (StructureModel/ObjCExceptions.h).
         SWIFT_OBJC_BRIDGING_HEADER: ListenArc/Sources/StructureModel/ObjCExceptions.h
         LISTENARC_CLOUD_ENVIRONMENT: Development
-        DEVELOPMENT_TEAM: DDVFBD62K8
         CODE_SIGN_STYLE: Automatic
         CODE_SIGN_IDENTITY: "Apple Development"
         GENERATE_INFOPLIST_FILE: NO
@@ -240,6 +247,7 @@ targets:
         CFBundleDisplayName: ListenArc
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        ListenArcAppGroup: $(LISTENARC_APP_GROUP)
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
         UIAppFonts:
@@ -250,11 +258,10 @@ targets:
       path: Widgets/ListenArcWidgets.entitlements
       properties:
         com.apple.security.application-groups:
-          - group.app.listenarc
+          - $(LISTENARC_APP_GROUP)
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: app.listenarc.widgets
-        DEVELOPMENT_TEAM: DDVFBD62K8
+        PRODUCT_BUNDLE_IDENTIFIER: $(LISTENARC_BUNDLE_ID).widgets
         CODE_SIGN_STYLE: Automatic
         GENERATE_INFOPLIST_FILE: NO
         TARGETED_DEVICE_FAMILY: "1"
@@ -284,7 +291,7 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         WKApplication: true
-        WKCompanionAppBundleIdentifier: app.listenarc
+        WKCompanionAppBundleIdentifier: $(LISTENARC_BUNDLE_ID)
         # Episodes keep playing with the screen off.
         UIBackgroundModes: [audio]
         UIAppFonts:
@@ -292,11 +299,10 @@ targets:
           - LiterataTitle-SemiBold.ttf
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: app.listenarc.watchkitapp
+        PRODUCT_BUNDLE_IDENTIFIER: $(LISTENARC_BUNDLE_ID).watchkitapp
         # This target declares no App Intents; skip the otherwise empty
         # extraction step and its missing-framework warning.
         LM_SKIP_METADATA_EXTRACTION: YES
-        DEVELOPMENT_TEAM: DDVFBD62K8
         CODE_SIGN_STYLE: Automatic
         GENERATE_INFOPLIST_FILE: NO
         TARGETED_DEVICE_FAMILY: "4"
@@ -327,7 +333,7 @@ targets:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: app.listenarc.watchkitapp.complications
+        PRODUCT_BUNDLE_IDENTIFIER: $(LISTENARC_BUNDLE_ID).watchkitapp.complications
         GENERATE_INFOPLIST_FILE: NO
         TARGETED_DEVICE_FAMILY: "4"
         SKIP_INSTALL: YES
@@ -348,6 +354,5 @@ targets:
     settings:
       base:
         GENERATE_INFOPLIST_FILE: YES
-        PRODUCT_BUNDLE_IDENTIFIER: app.listenarc.tests
+        PRODUCT_BUNDLE_IDENTIFIER: $(LISTENARC_BUNDLE_ID).tests
         CODE_SIGN_STYLE: Automatic
-        DEVELOPMENT_TEAM: DDVFBD62K8

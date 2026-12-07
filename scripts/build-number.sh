@@ -52,7 +52,7 @@ source_paths() {
        app/Packages/AdDetectionCore/Sources/AdDetectionCore \
        app/Packages/LibraryTransferCore/Package.swift \
        app/Packages/LibraryTransferCore/Sources \
-       app/project.yml
+       app/project.yml app/Config
 }
 
 # Hash content and path, never mtime — a fresh clone or a `touch` must not

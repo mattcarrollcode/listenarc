@@ -1,0 +1,9 @@
+// Signing team and app identifiers for every target. These are the
+// project's own; to build under your Apple team, put your values in
+// Local.xcconfig beside this file (git-ignored; see Local.xcconfig.example).
+DEVELOPMENT_TEAM = DDVFBD62K8
+LISTENARC_BUNDLE_ID = app.listenarc
+LISTENARC_APP_GROUP = group.app.listenarc
+LISTENARC_ICLOUD_CONTAINER = iCloud.app.listenarc
+
+#include? "Local.xcconfig"
