@@ -174,7 +174,35 @@ Outputs: `eval-1/coreml/` (`report.json`, `compute-units.json`, the packages).
 
 ## Problems
 
-### Spot preemption
+### vLLM serving of Gemma 4 (the labeling runs, December 4–6)
+
+The labels this model trained on came from Gemma 4 31B on vLLM TPU
+(`vllm/vllm-tpu:gemma4`, vLLM 0.17.2). The final serve command was
+`vllm serve google/gemma-4-31B-it --tensor-parallel-size N --max-model-len L
+--limit-mm-per-prompt '{"image": 0, "audio": 0}' --enable-prefix-caching`.
+Getting there took these fixes; details are in the
+[labeling-run report](2026-12-05-structure-labeling-run.md).
+
+| Problem | Effect | Fix |
+| --- | --- | --- |
+| The image's entrypoint needs the `vllm serve` subcommand; the startup script passed only the flags | The server never started, and the client would have waited an hour for it. A TPU VM reads its startup script once, at creation, so every queued request carried the bug, including two that had just won capacity and had to be cancelled | Run `vllm serve <model>`; stop at once if the container dies; give up if the server is not healthy within 60 minutes; copy logs to the bucket every 2 minutes from boot |
+| JSON-schema decoding (`response_format: json_schema`, xgrammar backend) | Garbage on v5p: repeated `ttitle` and `"",""` fragments up to the 4,096-token cap, with "Failed to advance FSM" in the server log. About 25 minutes of spot time lost, and stopping the client to test deleted the VM | Schema decoding off. The client asks for plain JSON (it often comes in a code fence, which the parser accepts), validates it and retries once. Answers are capped at 2,048 tokens |
+| The startup probe asked for `n=2` at temperature 0 | vLLM refuses ("n must be 1 when using greedy sampling"). The client exited and the VM deleted itself after 11 minutes of startup | The probe asks for one greedy answer; the eight samples use temperature 0.7 |
+| The VM deleted itself on any failure | Every fix meant another 11–13 minutes of image pull, download and compilation | The VM stays up on failure with vLLM serving; the labeling step is a separate script that can be fixed and rerun in place |
+| One context limit for every TPU | A v6e-4's KV cache holds only 60,672 tokens after the weights | `--max-model-len` per TPU type: v6e-4 57,344, v5p-8 and v6e-8 73,728. Prompts too long for the VM wait in the queue. The first version keyed it by TPU family, so the v6e-8 got 57,344 too |
+| Prompts over about 31K tokens on v6e (4 and 8 chips, both context limits) | 139 episodes answered in prose instead of JSON, every sample. v5p served up to 68K fine | Not fixed. Use v6e only for prompts under 31K; check the first 10 answers of every run. Untested candidates: prefix caching off, another chunked-prefill size, `--max-model-len 32768` |
+
+Other things seen in the logs:
+- vLLM logs "Model architectures ['Gemma4ForConditionalGeneration'] not
+  registered in tpu-inference. Falling back to vLLM-native Pytorch
+  definition": Gemma 4 runs through the generic PyTorch path, not a
+  JAX-native one. This is the main suspect for the v6e failure.
+- Harmless at startup: vLLM raises its KV cache page size on its own, and
+  warns that `vllm._C` is missing and that tpu-inference replaces the
+  `awq`, `fp8`, `mxfp4` and `compressed-tensors` quantization configs.
+- Startup takes 11–13 minutes from VM boot to serving.
+
+### Spot preemption in the sweep
 
 Spot v6e-1 was preempted three times in the first hour of the sweep. Each
 time the session marked the VM as kept for a fix, which is right for a
