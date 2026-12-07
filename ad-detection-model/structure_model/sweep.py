@@ -29,7 +29,7 @@ import sys
 # Windows per step: the same 16K tokens either way, and 4K windows at batch
 # 8 would need about 28 GB of a v6e-1's 32.
 BATCH = {"2k": 8, "4k": 4}
-LEARNING_RATES = (2e-5, 5e-5, 1e-4, 2e-4, 4e-4)
+LEARNING_RATES = (2e-6, 5e-6, 1e-5, 2e-5, 5e-5, 1e-4)  # lower beat higher in sweep-1
 LOSS_WEIGHTS = ((0.1, 1.0), (1.0, 1.0), (0.3, 0.3), (0.3, 3.0))  # (title, start)
 DEFAULT = {"lr": 1e-4, "title": 0.3, "start": 1.0, "epochs": 2.0, "window": "2k", "seed": 0}
 
