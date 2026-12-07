@@ -158,8 +158,7 @@ def main():
         ends = np.append(times[1:], episode.words[-1].end)
         windows = list(predictor.windows(episode))
         types, starts = predictor.words(episode, windows)
-        reference = [float(times[i]) for i in range(len(times))
-                     if i == 0 or labels.chapter[i] != labels.chapter[i - 1]]
+        reference = reference_starts(doc, episode, times)
         return episode, labels, times, np.maximum(ends - times, 0), windows, types, starts, reference
 
     # Pick the start threshold on the calibration role.
@@ -224,6 +223,14 @@ def expand(got: list[dict], n: int) -> np.ndarray:
     return out
 
 
+def reference_starts(doc, episode, times) -> list[float]:
+    """The labeled chapter starts, led by the episode's own start (Tally drops
+    it). Chapter-number changes would also count unlabeled gaps as starts."""
+    position = {w.id: i for i, w in enumerate(episode.words)}
+    firsts = {position[s["first_word_id"]] for s in doc["chapters"] if s.get("chapter_start")}
+    return [float(times[i]) for i in sorted(firsts | {0})]
+
+
 def light(predictor, catalog, doc):
     """What threshold picking needs, without titles."""
     episode = catalog.episode(doc["episode_id"], role=doc["role"])
@@ -231,8 +238,7 @@ def light(predictor, catalog, doc):
     times = np.array([w.start for w in episode.words])
     ends = np.append(times[1:], episode.words[-1].end)
     types, starts = predictor.words(episode)
-    reference = [float(times[i]) for i in range(len(times))
-                 if i == 0 or labels.chapter[i] != labels.chapter[i - 1]]
+    reference = reference_starts(doc, episode, times)
     return times, np.maximum(ends - times, 0), types, starts, reference, labels.type.astype(np.int64)
 
 

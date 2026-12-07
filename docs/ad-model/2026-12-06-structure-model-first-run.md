@@ -136,6 +136,17 @@ Time-weighted F1 per type:
 
 Outputs: `eval-1/chapters/` (`metrics.json`, `chapters.jsonl`).
 
+Two corrections found in review (December 7), after these numbers:
+- The boundary references above are the words where the chapter number
+  changes, so an unlabeled gap inside a chapter counted as two extra starts.
+  `structure_model.chapters` now uses the labeled chapter starts; rerun it
+  before comparing a new candidate with this table.
+- `structure_model.cache` counted the held-out episodes' tokens when it
+  chose the pruned vocabulary, so held-out words kept their own embeddings
+  rather than mapping to unknown. No label reached the model, but this
+  candidate's held-out scores carry that small advantage. New caches leave
+  held-out episodes out of the count.
+
 ## Core ML
 
 `structure_model.export_spike` with the winner and a held-out 4K window.

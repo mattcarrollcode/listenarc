@@ -243,14 +243,30 @@ def clean_up(run: Path, prefix: str, kept: str | None) -> None:
     if stray:
         raise RuntimeError(f"TPU requests still present after 15 minutes: {stray}; delete "
                            f"them and rerun with --cleanup. {BUCKET} is kept.")
+    # The bucket is shared: another run's TPU may still be reading or writing it.
+    others = sorted(n for n in tpu_requests() if not n.startswith(prefix))
     if kept:
         print(f"{BUCKET} is kept while {kept} is: fix the VM and rerun the queue on it, "
               f"then run this session again with --cleanup", flush=True)
+    elif others:
+        print(f"{BUCKET} is kept: other runs' TPUs are still in the project ({', '.join(others)}); "
+              f"run this session again with --cleanup when they are gone", flush=True)
     else:
         archive_and_delete_bucket(run)
     left = billable_leftovers()
     print("nothing billable is left in the project" if not left else
           "still in the project: " + "; ".join(left), flush=True)
+
+
+def lock_winner(remote: str, active: str, live: dict, since: dict[str, float]) -> str | None:
+    """The request doing the work once `active` is ACTIVE: the VM holding the
+    job's start lock (another active VM deletes itself as a duplicate). An
+    active VM that has not taken the lock within 15 minutes is taken as is."""
+    holder = (storage_text(f"{remote}/lock") or "").strip()
+    if holder in live:
+        return holder
+    since.setdefault(active, time.time())
+    return active if not holder and time.time() - since[active] > 15 * 60 else None
 
 
 def storage_text(path: str) -> str | None:
@@ -359,7 +375,7 @@ def main() -> None:
                 raise RuntimeError("no target accepted a queued request")
 
             # Wait for one request to become active.
-            winner, last = running, {}
+            winner, last, active_since = running, {}, {}
             while winner is None:
                 time.sleep(60)
                 for qr, (zone, tpu_type, mode) in list(live.items()):
@@ -369,8 +385,10 @@ def main() -> None:
                               flush=True)
                         last[qr] = state
                     if state == "ACTIVE":
-                        winner = qr
-                        break
+                        winner = lock_winner(remote, qr, live, active_since)
+                        if winner:
+                            break
+                        continue
                     if state not in WAITING and state != "UNKNOWN":
                         live.pop(qr)
                 if winner is None and not live:

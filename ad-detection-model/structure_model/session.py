@@ -25,8 +25,8 @@ import tarfile
 import time
 
 from structure_labels.session import (
-    BUCKET, CHIP_HOUR_ON_DEMAND, RUNTIME, WAITING, clean_up, ensure_bucket, gcloud, qr_delete,
-    qr_state, storage_text)
+    BUCKET, CHIP_HOUR_ON_DEMAND, RUNTIME, WAITING, clean_up, ensure_bucket, gcloud, lock_winner, qr_delete,
+    qr_state, storage_text, tpu_requests)
 
 # v6e zones this project used for labeling; spot first, on-demand as a
 # fallback where the project may run on-demand v6e.
@@ -109,6 +109,13 @@ def main() -> None:
                 cancelled[qr] = zone
                 live.pop(qr)
 
+    # A worker from an earlier session keeps running after Ctrl-C. Removing
+    # its lock would let a second worker write the same results.
+    holder = (storage_text(f"{remote}/lock") or "").strip()
+    if holder and holder in tpu_requests(prefix):
+        raise RuntimeError(f"{holder} from an earlier session is still working on {remote}; "
+                           f"let it finish or delete it before starting again")
+
     try:
         while True:
             attempt += 1
@@ -139,7 +146,7 @@ def main() -> None:
             if not live:
                 raise RuntimeError("no target accepted a queued request")
 
-            winner, last = None, {}
+            winner, last, active_since = None, {}, {}
             while winner is None:
                 time.sleep(60)
                 for qr, (zone, tpu_type, mode) in list(live.items()):
@@ -149,8 +156,10 @@ def main() -> None:
                               flush=True)
                         last[qr] = state
                     if state == "ACTIVE":
-                        winner = qr
-                        break
+                        winner = lock_winner(remote, qr, live, active_since)
+                        if winner:
+                            break
+                        continue
                     if state not in WAITING and state != "UNKNOWN":
                         live.pop(qr)
                 if winner is None and not live:

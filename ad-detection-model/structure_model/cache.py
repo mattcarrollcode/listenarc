@@ -1,7 +1,8 @@
 """Tokenize ``structure-corpus-v1`` into training windows, one ``.npz`` per episode.
 
 Also counts every token id the windows and titles use, which the vocabulary
-pruning reads (``tokens.json``).
+pruning reads (``tokens.json``). Held-out episodes are cached but not counted,
+so their words cannot shape the vocabulary.
 """
 
 import argparse
@@ -27,13 +28,20 @@ def _init(data_root: str, tokenizer: str, length: int, overlap: int):
 
 def _one(job):
     doc, out = job
-    windows = D.episode_windows(_STATE["catalog"], doc, _STATE["tokenizer"], **_STATE["shape"])
-    batch = D.stack(windows)
-    np.savez_compressed(out, **batch)
+    if out.exists():
+        # Cached by a run that stopped before writing tokens.json: count it.
+        with np.load(out) as stored:
+            batch = dict(stored)
+    else:
+        windows = D.episode_windows(_STATE["catalog"], doc, _STATE["tokenizer"], **_STATE["shape"])
+        batch = D.stack(windows)
+        partial = out.with_suffix(".partial.npz")
+        np.savez_compressed(partial, **batch)
+        partial.replace(out)
     counts = Counter(batch["input_ids"][batch["attention_mask"] > 0].tolist())
     counts.update(batch["title_targets"][batch["title_scored"] > 0].tolist())
     counts.update(batch["title_inputs"][batch["title_scored"] > 0].tolist())
-    return doc["episode_id"], len(windows), counts
+    return doc["episode_id"], len(batch["input_ids"]), doc["held_out"], counts
 
 
 def main():
@@ -52,22 +60,27 @@ def main():
         sets = D.split(docs)
         docs = [d for v in sets.values() for d in v[:args.limit]]
     args.out.mkdir(parents=True, exist_ok=True)
-    jobs = [(d, args.out / f"{d['episode_id']}.npz") for d in docs
-            if not (args.out / f"{d['episode_id']}.npz").exists()]
+    tokens_path = args.out / "tokens.json"
+    previous = json.loads(tokens_path.read_text()) if tokens_path.exists() else None
+    if previous and not previous.get("held_out_excluded"):
+        raise SystemExit(f"{tokens_path} counts held-out episodes; delete it to recount")
+    # tokens.json, not the .npz files, records what has been counted.
+    done = set(previous["windows"]) if previous else set()
+    jobs = [(d, args.out / f"{d['episode_id']}.npz") for d in docs if d["episode_id"] not in done]
     total, windows = Counter(), {}
     with ProcessPoolExecutor(args.workers, initializer=_init,
                              initargs=(str(args.data), args.tokenizer, args.length, args.overlap)) as pool:
-        for i, (episode_id, n, counts) in enumerate(pool.map(_one, jobs, chunksize=4)):
-            total.update(counts)
+        for i, (episode_id, n, held_out, counts) in enumerate(pool.map(_one, jobs, chunksize=4)):
+            if not held_out:
+                total.update(counts)
             windows[episode_id] = n
             if i % 50 == 0:
                 print(f"{i + 1}/{len(jobs)} episodes", flush=True)
-    tokens_path = args.out / "tokens.json"
-    if tokens_path.exists():
-        previous = json.loads(tokens_path.read_text())
+    if previous:
         total.update({int(k): v for k, v in previous["counts"].items()})
         windows = {**previous["windows"], **windows}
     tokens_path.write_text(json.dumps({"tokenizer": args.tokenizer, "length": args.length, "windows": windows,
+                                       "held_out_excluded": True,
                                        "counts": {str(k): v for k, v in total.items()}}))
     print(f"{len(windows)} episodes, {sum(windows.values())} windows, "
           f"{len(total)} distinct tokens -> {args.out}")

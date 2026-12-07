@@ -3,7 +3,7 @@
     python -m structure_model.swift_grade inputs {dev,human32} DIR
     (run app/Tests/StructureHarnessTests with DIR)
     python -m structure_model.swift_grade compare DIR
-    python -m structure_model.swift_grade freeze DIR --source RECEIPT --out OUT
+    python -m structure_model.swift_grade freeze DIR --source RECEIPT --parity DEV/parity.json --out OUT
     python -m structure_model.swift_grade evaluate OUT
 
 ``inputs dev`` takes the 20 dev parity episodes that ``structure_model.fixtures``
@@ -60,6 +60,15 @@ def verify_swift(receipt_path: Path) -> None:
         entry = receipt["inputs"][name]
         if sha256(Path(entry["path"])) != entry["sha256"]:
             raise ValueError(f"{name} changed after freeze")
+    check_bundle(Path(receipt["inputs"]["model_manifest"]["path"]).parent)
+
+
+def check_bundle(directory: Path) -> None:
+    """Every bundled resource is the one the manifest names."""
+    from text_ads.package import swift_resource_sha256
+    for name, entry in json.loads((directory / "manifest.json").read_text())["files"].items():
+        if swift_resource_sha256(directory / entry["path"]) != entry["sha256"]:
+            raise ValueError(f"bundled {name} does not match the manifest")
 
 
 def sha256(path: Path) -> str:
@@ -87,21 +96,24 @@ def dev_inputs(out: Path) -> int:
     return count
 
 
+def human32_input(base: Path, row: dict) -> dict:
+    binding = row["files"]["transcript"]
+    path = (base / binding["path"]).resolve()
+    if base / "transcripts" not in path.parents or sha256(path) != binding["sha256"]:
+        raise ValueError(f"{row['episode_id']}: transcript does not match the manifest")
+    transcript = json.loads(path.read_text())
+    segments = [{"start": s["start"], "end": s["end"], "text": s["text"],
+                 "words": [{k: w[k] for k in ("t", "s", "e", "c") if k in w} for w in s["words"]]}
+                for s in transcript["segments"]]
+    return {"episode_id": row["episode_id"], "duration": row["duration_seconds"],
+            "transcript_sha256": binding["sha256"], "segments": segments}
+
+
 def human32_inputs(out: Path) -> int:
     base = ROOT.resolve() / "human32"
     rows = json.loads((base / "manifest.json").read_text())["records"]
     for row in rows:
-        binding = row["files"]["transcript"]
-        path = (base / binding["path"]).resolve()
-        if base / "transcripts" not in path.parents or sha256(path) != binding["sha256"]:
-            raise ValueError(f"{row['episode_id']}: transcript does not match the manifest")
-        transcript = json.loads(path.read_text())
-        segments = [{"start": s["start"], "end": s["end"], "text": s["text"],
-                     "words": [{k: w[k] for k in ("t", "s", "e", "c") if k in w} for w in s["words"]]}
-                    for s in transcript["segments"]]
-        write_once(out / f"{row['episode_id']}.json",
-                   {"episode_id": row["episode_id"], "duration": row["duration_seconds"],
-                    "transcript_sha256": binding["sha256"], "segments": segments})
+        write_once(out / f"{row['episode_id']}.json", human32_input(base, row))
     return len(rows)
 
 
@@ -121,7 +133,12 @@ def outputs(directory: Path) -> dict[str, dict]:
 def compare(directory: Path) -> dict:
     """Swift against the PyTorch mirror on the dev parity episodes."""
     report = []
-    for eid, swift in outputs(directory).items():
+    results = outputs(directory)
+    identities = {(r["model_identity"], r["runtime"]) for r in results.values()}
+    if len(identities) != 1:
+        raise ValueError(f"mixed model or runtime: {identities}")
+    (identity, runtime), = identities
+    for eid, swift in results.items():
         python = json.loads((PARITY / f"{eid}.json").read_text())
         n = len(python["words"])
         if swift["words"] != n:
@@ -148,7 +165,7 @@ def compare(directory: Path) -> dict:
                        "type_argmax_changed": int(argmax.sum()),
                        "chapters": [len(py_ch), len(sw_ch)], "chapters_match": chapters_match,
                        "ads": [len(py_ads), len(sw_ads)], "ads_match": ads_match})
-    summary = {"episodes": len(report),
+    summary = {"episodes": len(report), "model_identity": identity, "runtime": runtime,
                "type_max_abs": max(r["type_max_abs"] for r in report),
                "start_max_abs": max(r["start_max_abs"] for r in report),
                "within_0_02": all(max(r["type_max_abs"], r["start_max_abs"]) <= 0.02 for r in report),
@@ -160,9 +177,9 @@ def compare(directory: Path) -> dict:
     return summary
 
 
-def freeze(directory: Path, source: Path, out: Path) -> Path:
+def freeze(directory: Path, source: Path, parity: Path, out: Path) -> Path:
     from text_ads.evaluate import verify_frozen_artifacts
-    directory, source, out = directory.resolve(), source.resolve(), out.resolve()
+    directory, source, parity, out = directory.resolve(), source.resolve(), parity.resolve(), out.resolve()
     benchmark = ROOT.resolve() / "human32"
     if out.exists():
         raise FileExistsError(f"grade output already exists: {out}")
@@ -178,16 +195,29 @@ def freeze(directory: Path, source: Path, out: Path) -> Path:
     identities = {(r["model_version"], r["model_identity"], r["runtime"]) for r in results.values()}
     if len(identities) != 1:
         raise ValueError(f"mixed model or runtime: {identities}")
-    manifest = json.loads((APP_MODEL / "manifest.json").read_text())
+    manifest_bytes = (APP_MODEL / "manifest.json").read_bytes()
+    manifest = json.loads(manifest_bytes)
     (version, identity, runtime), = identities
-    if version != manifest["artifactID"]:
+    # The app names a model by its artifact ID plus the manifest digest
+    # (StructureModelStore); match both, and the manifest must come from
+    # the candidate being frozen.
+    if (version != manifest["artifactID"]
+            or identity != f"{version}-{hashlib.sha256(manifest_bytes).hexdigest()[:12]}"):
         raise ValueError("Swift outputs come from a different model than the bundled one")
+    if manifest["provenance"]["candidate_receipt_sha256"] != sha256(source):
+        raise ValueError("the bundled model was not packaged from this candidate")
+    check_bundle(APP_MODEL)
+    proof = json.loads(parity.read_text())["summary"]
+    if not proof["within_0_02"] or (proof.get("model_identity"), proof.get("runtime")) != (identity, runtime):
+        raise ValueError("no passing dev parity run for this model and runtime")
     by_row = {row["episode_id"]: row for row in rows}
     predictions = []
     for eid in sorted(ids):
         transcript = by_row[eid]["files"]["transcript"]["sha256"]
         given = json.loads((directory / "inputs" / f"{eid}.json").read_text())
-        if given["transcript_sha256"] != transcript:
+        # Rebuild rather than trust the copied hash: the Swift output is
+        # bound to this file, so this file must be the transcript.
+        if given != human32_input(benchmark, by_row[eid]):
             raise ValueError(f"{eid}: input built from another transcript")
         predictions.append({"episode_id": eid, "transcript_sha256": transcript,
                             "spans": [{"start": s["start"], "end": s["end"]} for s in results[eid]["ads"]]})
@@ -199,6 +229,7 @@ def freeze(directory: Path, source: Path, out: Path) -> Path:
     frozen["inputs"]["predictions"] = {"path": str(out / "predictions.json"),
                                        "sha256": sha256(out / "predictions.json")}
     frozen["inputs"]["source_candidate_receipt"] = {"path": str(source), "sha256": sha256(source)}
+    frozen["inputs"]["swift_parity"] = {"path": str(parity), "sha256": sha256(parity)}
     frozen["inputs"]["model_manifest"] = {"path": str(APP_MODEL / "manifest.json"),
                                           "sha256": sha256(APP_MODEL / "manifest.json")}
     frozen["inputs"]["model_config"] = {"path": str(APP_MODEL / "structure-config.json"),
@@ -226,6 +257,7 @@ def main():
     f = sub.add_parser("freeze")
     f.add_argument("directory", type=Path)
     f.add_argument("--source", type=Path, required=True)
+    f.add_argument("--parity", type=Path, required=True, help="parity.json from compare on the dev set")
     f.add_argument("--out", type=Path, required=True)
     e = sub.add_parser("evaluate")
     e.add_argument("out", type=Path)
@@ -237,7 +269,7 @@ def main():
     elif args.command == "compare":
         print(json.dumps(compare(args.directory), indent=1))
     elif args.command == "freeze":
-        print(freeze(args.directory, args.source, args.out))
+        print(freeze(args.directory, args.source, args.parity, args.out))
     else:
         from text_ads.grade import grade
         verify_swift(args.out / "candidate-receipt.json")

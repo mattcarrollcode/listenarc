@@ -132,7 +132,21 @@ def main():
     tokenizer = AutoTokenizer.from_pretrained(TOKENIZER)
     table = P.lookup(vocab, vocab["unk"])
 
-    if not args.skip_model:
+    # The graded candidate, its calibration and this run must be one model.
+    candidate = json.loads((args.grade / "candidate-receipt.json").read_text())
+    bound = {"checkpoint": args.run / "params.npz", "vocab": args.run / "vocab.json",
+             "calibration_receipt": args.grade / "calibration.json",
+             "duration_prior": args.grade / "duration-prior.json"}
+    for name, path in bound.items():
+        if candidate["inputs"].get(name, {}).get("sha256") != sha256(path):
+            raise SystemExit(f"{path} is not the {name} the candidate receipt was frozen with")
+    if args.skip_model:
+        # The package already in --out must come from this run.
+        previous = args.out / "manifest.json"
+        if not previous.exists() or json.loads(previous.read_text()).get("provenance", {}).get(
+                "params_sha256") != sha256(args.run / "params.npz"):
+            raise SystemExit("--skip-model needs an existing package exported from this run")
+    else:
         target = args.out / "StructureModel.mlpackage"
         if target.exists():
             shutil.rmtree(target)
@@ -166,7 +180,6 @@ def main():
     files = {name: {"path": path, "sha256": swift_resource_sha256(args.out / path)}
              for name, path in (("model", "StructureModel.mlpackage"), ("vocabulary", "vocabulary.json"),
                                 ("merges", "merges.bin"), ("configuration", "structure-config.json"))}
-    candidate = json.loads((args.grade / "candidate-receipt.json").read_text())
     manifest = {
         "schemaVersion": SCHEMA, "runtime": "t5gemma2-structure",
         "artifactID": f"structure-{sha256(args.run / 'params.npz')[:20]}-fp16",
