@@ -372,6 +372,7 @@ Every run's data and logs are in the repo or on my Mac.
 - [The labeling run](2026-12-05-structure-labeling-run.md)
 - [Training, evaluation and Core ML](2026-12-06-structure-model-first-run.md)
 - [TPU against GPU, and the v6e diagnosis](2026-12-07-runpod-comparison.md)
+- [The whole project in one page, with its numbers](2026-12-07-tpu-to-iphone-summary.md)
 - Code:
   - TPU sessions: `ad-detection-model/structure_labels/session.py`;
   - VM startup: `ad-detection-model/structure_labels/vm_job.sh`;
