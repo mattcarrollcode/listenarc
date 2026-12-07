@@ -288,10 +288,69 @@ around it decided the time spent.
 - It is the only open Google model that does both at phone size.
 
 **No JAX weights are published.**
-- I wrote the text encoder and decoder in JAX, loaded straight from the
-  PyTorch safetensors.
-- I checked the logits against Hugging Face.
-- This is friction to report: a Google model without a first-party JAX path.
+- T5Gemma 2 is released only as PyTorch safetensors for Hugging Face
+  Transformers.
+- Gemma itself has JAX/Flax checkpoints on Kaggle and the `gemma` JAX
+  library. T5Gemma 2 has no JAX checkpoint and no JAX model code.
+- The options:
+  - PyTorch on TPU (PyTorch/XLA or torchax), which gives up JAX;
+  - a converter, which doesn't exist for this architecture;
+  - writing the forward pass in JAX and loading the published weights. I chose
+    this.
+
+**What the JAX model is.** `t5gemma2.py`, 252 lines, text encoder and decoder
+only.
+- **No conversion step.**
+  - Parameters are a flat dict keyed by the PyTorch names, and linear weights
+    keep PyTorch's `[out, in]` layout.
+  - Loading is two renames: the file's `encoder.*` becomes
+    `encoder.text_model.*`, and the decoder reuses the encoder's embeddings.
+- **What had to match Hugging Face exactly:**
+  - norms before and after attention and the MLP, plus a norm on queries and
+    keys;
+  - grouped-query attention;
+  - layers that alternate sliding-window and full attention, each with its own
+    rotary settings;
+  - the encoder's two-sided sliding window;
+  - the decoder's merged attention: self and cross attention in one softmax,
+    with shared key/value projections and no rotary positions on encoder keys;
+  - the tied output layer, and a softcap of 30 on the final logits.
+- **Memory.** Each layer is recomputed in the backward pass
+  (`jax.checkpoint`). Otherwise the attention scores don't fit a v6e-1's 32 GB.
+
+**How it was checked.**
+1. *A tiny random model.* Encoder outputs and logits match Hugging Face to
+   2e-5, with padding, sliding windows, merged attention and the softcap.
+2. *The real weights.* Two details the tiny model couldn't expose made the
+   encoder outputs wrong by orders of magnitude:
+   - the full-attention layers scale rotary positions by a factor of 8;
+   - the checkpoint's embedding scale is rounded to BF16.
+
+   After fixing both, the encoder outputs (magnitudes around 333) were within
+   0.02, and the logits within 1e-4.
+3. *Training checks on the Mac's CPU.* One batch overfits (loss 4.94 to
+   0.005), and real labels beat shuffled ones.
+
+**Why it matters.**
+- **Developer friction.** A Google model on Google's own framework and
+  hardware had no first-party path. The details live only in the Hugging Face
+  source.
+- **The bugs are silent.** Both real-weight bugs gave plausible numbers with no
+  error. Only a parity check against a reference caught them, the same lesson
+  as the v6e prose answers (§3).
+- **The payoff.** The same code then ran unchanged on TPU and an H100, with
+  selection losses 0.003 apart (§4).
+- **Not the last copy.** The Core ML export needed a PyTorch version
+  (`torch_mirror.py`), so the model exists three times: Hugging Face, JAX for
+  training, and PyTorch for export.
+- **The ask.** Release T5Gemma 2 in the `gemma` JAX library and on Kaggle next
+  to Hugging Face, as Gemma is.
+
+**Be ready for.**
+- A search on December 7 found no JAX T5Gemma 2 checkpoint, but check the
+  Kaggle T5Gemma page before saying none exists.
+- How it was written: with Claude Code against the Hugging Face source,
+  checked by the parity tests.
 
 **Compression.**
 - Dropped the vision tower.
@@ -308,8 +367,19 @@ around it decided the time spent.
 - [the first-run report, "Sweep"](2026-12-06-structure-model-first-run.md#sweep)
 - Code: `ad-detection-model/structure_model/t5gemma2.py` (its docstring says
   "No JAX weights are published"), `prune.py`, `train.py`, `sweep.py`.
-- [T5Gemma 2 announcement](https://blog.google/innovation-and-ai/technology/developers-tools/t5gemma-2/)
-- [google/t5gemma-2-270m-270m](https://huggingface.co/google/t5gemma-2-270m-270m)
+- Parity test: `ad-detection-model/tests/test_structure_t5gemma2.py`.
+- Commits:
+  - `87a6fb5`: the JAX model, the tiny-model parity test and the CPU checks;
+  - `e6a1d21`: the real weights, with the rotary-scaling and embedding-scale
+    fixes.
+- The plan's reasoning:
+  [EPISODE-STRUCTURE-MODEL.md §4](../plans/EPISODE-STRUCTURE-MODEL.md#4-training).
+- Upstream:
+  - [T5Gemma 2 announcement](https://blog.google/innovation-and-ai/technology/developers-tools/t5gemma-2/)
+    and [paper](https://arxiv.org/html/2512.14856v1);
+  - [google/t5gemma-2-270m-270m](https://huggingface.co/google/t5gemma-2-270m-270m);
+  - Gemma's own JAX path, for contrast: [fine-tuning Gemma with JAX and
+    Flax](https://ai.google.dev/gemma/docs/jax_finetune).
 
 ## 8. Getting to the phone: Core ML lessons
 
