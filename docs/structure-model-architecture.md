@@ -305,3 +305,66 @@ in the background.
   (channels-first tensors, split-einsum attention). That would allow background inference on it.
 - **Continued pre-training** on spoken English before fine-tuning. It was
   planned and skipped for time.
+
+## Compared with the previous model
+
+Before this model, the app used a fine-tuned ModernBERT-base that marked the
+spans of a single skippable type. Chapters came from a separate path. Both
+models read the same transcripts with the same five timing features, and both
+are full fine-tunes. Almost everything else is different.
+
+| | ModernBERT (previous) | T5Gemma 2 structure model |
+| --- | --- | --- |
+| Shape | Encoder only | Encoder-decoder |
+| Parameters | 149M | about 224M (after pruning) |
+| Layers, hidden size | 22, 768 | 18 + 18, 640 |
+| MLP | GeGLU, 1,152 wide | GeGLU, 2,048 wide |
+| Attention | 12 heads, full multi-head | 4 query heads, 1 key/value head |
+| Layer pattern | Local window 128, global every 3rd layer | Window 512, global every 6th layer |
+| RoPE θ, local / global | 10,000 / 160,000 | 10,000 / 1,000,000 with ×8 scaling |
+| Vocabulary | 50,368, used as is | 262,144 pruned to 37,888 |
+| Window, overlap | 2,048, 512 | 4,096, 1,024 |
+| Timing input | Two-layer MLP (5 → 64 → 768), last layer zero-initialized, 10% timing dropout | One zero-initialized linear layer (5 → 640), no dropout |
+| Output | Three per-token logits: inside the span, span start, span end | Per-token type (7) and start, plus a generated title per chapter |
+| Targets | Hard 0/1 labels from human-adjudicated spans | Vote fractions from eight Gemma 4 samples (soft), plus the hand-labeled spans exactly |
+| Loss | BCE on all three logits, positives weighted about 12.5×, start and end at 0.25 | 7-way cross-entropy, soft-target BCE on starts with positives at 20×, title cross-entropy at 0.3 |
+| Training data | 1,000 episodes, 12,903 windows per epoch | 992 episodes, 6,310 training windows per epoch |
+| Optimizer | AdamW, lr 2e-5, 5% warmup, batch 16 | AdamW, lr 2e-6, 100 warmup steps, batch 4 |
+| Framework, hardware | PyTorch with BF16 autocast on one A40, 0.068 s per window | JAX on one v6e-1, 0.13 s per window (0.53 s per 4-window step) |
+| Campaign | 5 runs, 6.5 hours, about $3 | 15 runs, 6.2 hours, about $20 |
+| Checkpoint kept | Best epoch on selection, early stop after 2 epochs without improvement | Last step |
+| Core ML package | 292 MB FP16, one function | About 540 MB FP16, two functions |
+| On device | GPU in the foreground; Neural Engine in the background (847 of 857 ops placed there) | GPU in the foreground; CPU in the background. The Neural Engine drifts |
+| Time per window (Mac) | 0.25 s per 2K window on the GPU | 0.55 s per 4K window on the GPU |
+
+**What changed, and why.**
+- **A decoder.** Titles needed a generative half, and ModernBERT has none. An
+  encoder-decoder keeps word-level tagging bidirectional and adds titles at
+  the cost of a second 100M-parameter stack.
+- **Fewer, wider attention windows.** ModernBERT's 128-token local window
+  suits span edges, which are local. Chapter types depend on topic, which runs
+  for minutes. T5Gemma 2's 512 window and 4K context gave the encoder room for
+  that, and the sweep showed 4K beating 2K on type loss.
+- **A ten times lower learning rate.** ModernBERT was trained from a
+  general-purpose encoder at 2e-5 on hard labels. T5Gemma 2 started from a
+  larger Gemma 3 base, on soft labels from fewer episodes, and every rate
+  above 2e-6 made every part of the loss worse.
+- **Soft targets.** The old labels were adjudicated by people, so 0/1 was
+  right. The new chapter labels are a model's votes, and the vote fraction
+  tells training how sure the labeler was.
+- **A bigger package on slower units.** The structure model's package is
+  about twice the size, at about the same GPU time per token. Gemma's residual
+  stream needed the FP16 rescaling to run at all. ModernBERT ran on the Neural
+  Engine without it, which the structure model can't do yet.
+
+**What it bought.** On the same 32 hand-labeled episodes:
+- the 95th-percentile error at the start of a skipped span fell from 19.3 s to
+  4.6 s, and at the end from 12.7 s to 1.6 s;
+- content wrongly skipped fell from 0.27% to 0.21% of listening time.
+
+Every chapter type and its title now come from the same pass.
+
+**Two things the old recipe did better**, both worth bringing back:
+- it kept the best epoch on selection, where the new run keeps the last step;
+- its 10% timing dropout trained the model for episodes without trustworthy
+  timing.
