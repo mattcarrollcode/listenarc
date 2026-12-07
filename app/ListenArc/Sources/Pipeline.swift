@@ -545,9 +545,8 @@ final class Pipeline {
                 }
                 episode.processing = .analyzing
 
-                // The engine owns lexical/model fusion and persistence. Keep
-                // this call identical to the redetect path so a first pass
-                // cannot disagree with a later re-run.
+                // Keep this call identical to the redetect path so a first
+                // pass cannot disagree with a later re-run.
                 let analysisEstimator = RateBox()
                 try await withBackgroundStage("detect") { [self] in
                     try self.requireCurrentGeneration(generation, episodeID: guid)
@@ -956,45 +955,6 @@ final class Pipeline {
         let locale = resolved ?? TranscriptLanguagePreference.candidates(
             languageCode: languageCode, deviceLocale: .current).first
         return locale?.language.languageCode == .english
-    }
-
-    struct DetectionExecution: Sendable {
-        let result: AdEngineResult
-        let ranOnMainThread: Bool
-    }
-
-    nonisolated static func modelProvenanceVersion(
-        rawVersion: String?, probabilitiesConsumed: Bool
-    ) -> String {
-        guard probabilitiesConsumed else { return "model-none" }
-        let version = rawVersion?.trimmingCharacters(
-            in: .whitespacesAndNewlines) ?? ""
-        guard !version.isEmpty else { return "model-unknown" }
-        return version.hasPrefix("model-") ? version : "model-\(version)"
-    }
-
-    /// Pure, Sendable detection boundary used by production and performance
-    /// tests. Core ML inference has already run on its actor before this call.
-    nonisolated static func runDetection(
-        transcript: [TranscriptSegment],
-        episodeDuration: Double,
-        modelProbabilities: [Double]?,
-        policy: AdEnginePolicy,
-        modelIsCalibrated: Bool,
-        emitModelOnly: Bool,
-        showTitle: String?,
-        trainedBoundaries: AdDetectionCore.AdSpanDecoder.Scores = .init()
-    ) async -> DetectionExecution {
-        let output = await PreparationStageServices.detect(DetectionStageInput(
-            transcript: transcript,
-            episodeDuration: episodeDuration,
-            modelProbabilities: modelProbabilities,
-            policy: policy,
-            modelIsCalibrated: modelIsCalibrated,
-            emitModelOnly: emitModelOnly,
-            showTitle: showTitle, trainedBoundaries: trainedBoundaries))
-        return DetectionExecution(
-            result: output.result, ranOnMainThread: output.ranOnMainThread)
     }
 
     private func completeDetectionPresentation(_ episode: Episode) {

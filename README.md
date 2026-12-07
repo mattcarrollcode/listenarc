@@ -1,7 +1,8 @@
 # ListenArc
 
 ListenArc is an iPhone and Apple Watch podcast player. It transcribes episodes on
-device, finds ad blocks with an on-device model and lexical rules, and skips them.
+device, finds chapters and ads with an on-device structure model, and skips ads
+(and, if you choose, intros, promos and other parts around the show).
 This repository contains the app, the shared detection and transfer packages,
 the ad-model training code and data, and the project website.
 
@@ -9,7 +10,7 @@ the ad-model training code and data, and the project website.
 
 - macOS with Xcode 27 or later and an iPhone simulator runtime. The app supports iOS 26 and watchOS 26.
 - The watchOS platform (Xcode → Settings → Components); the `ListenArc` scheme embeds the Watch app.
-- [XcodeGen](https://github.com/yonaskolb/XcodeGen) and [Git LFS](https://git-lfs.com) (the bundled ad model is ~290 MB in LFS).
+- [XcodeGen](https://github.com/yonaskolb/XcodeGen) and [Git LFS](https://git-lfs.com) (the bundled structure model is ~480 MB in LFS).
 - Python 3.12. The test tiers need the model environment (`ad-detection-model/.venv`) plus `pytest` from `scripts/requirements-test.txt`.
 - For device work: a connected, unlocked, trusted iPhone. For releases: an App Store Connect API key (see below).
 
@@ -18,7 +19,7 @@ the ad-model training code and data, and the project website.
 | Path | What it is |
 |---|---|
 | `app/project.yml` | Authoritative XcodeGen spec; `app/ListenArc.xcodeproj` is generated. |
-| `app/ListenArc` | iOS app: playback, feeds, transcription, preparation, ad model runtime, UI. |
+| `app/ListenArc` | iOS app: playback, feeds, transcription, preparation, structure model runtime, UI. |
 | `app/Watch`, `app/Widgets`, `app/Shared` | Watch app, widgets, and code/assets they share with the app. |
 | `app/Packages/AdDetectionCore` | Pure detection library (engine, rules, decoder, timing features) and `ad-engine-replay`. |
 | `app/Packages/LibraryTransferCore` | Portable library schema, encrypted archives, sync registers. |

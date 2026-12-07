@@ -4,6 +4,8 @@ import Foundation
 enum StructureModelVersion {
     /// Every structure model artifact ID starts with this.
     static let prefix = "structure-"
+    /// Exports name the detector; the model version is recorded beside it.
+    static let detector = "structure-model"
 }
 
 extension ChapterKind {

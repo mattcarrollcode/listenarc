@@ -118,10 +118,9 @@ enum Estimates {
     /// transcription time before it starts, and as the seed for the live estimator.
     static let transcriptionRealtimeFactor: Double = 39.5
 
-    /// ModernBERT scores overlapping 2,048-token windows, decodes word scores
-    /// into intervals and fuses them with the lexical pass. Every completed
-    /// pass updates this provisional seed through `recordAnalysis`; it is not
-    /// a device benchmark of the bundled model.
+    /// The structure model encodes overlapping 4,096-token windows and decodes
+    /// chapters and ads. Every completed pass updates this provisional seed
+    /// through `recordAnalysis`; it is not a device benchmark of the model.
     static let defaultAnalysisSecondsPerAudioHour: Double = 5
     /// Provisional fixed cost for loading the bundled model.
     static let analysisFixedSeconds: Double = 3

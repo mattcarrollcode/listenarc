@@ -151,9 +151,9 @@ def main():
     parser.add_argument("--calibration", type=Path, required=True)
     parser.add_argument("--training-config", type=Path, required=True)
     parser.add_argument("--destination", type=Path, required=True)
-    parser.add_argument("--policy", type=Path,
-                        default=Path(__file__).resolve().parents[2] /
-                        "app/ListenArc/Resources/AdModel/engine-policy.json")
+    # The app no longer ships engine-policy.json; the ModernBERT-era file is
+    # under the archive/modernbert-and-fm-chapters tag.
+    parser.add_argument("--policy", type=Path, required=True)
     parser.add_argument("--fp16-comparison", type=Path,
                         help="development FP16 vs FP32 decoded-span comparison (FP16 exports)")
     args = parser.parse_args()

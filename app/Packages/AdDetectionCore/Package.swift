@@ -9,17 +9,12 @@ let package = Package(
     ],
     products: [
         .library(name: "AdDetectionCore", targets: ["AdDetectionCore"]),
-        .executable(name: "ad-engine-replay", targets: ["AdEngineReplay"]),
     ],
     targets: [
         .target(name: "AdDetectionCore"),
-        .executableTarget(
-            name: "AdEngineReplay",
-            dependencies: ["AdDetectionCore"]),
         .testTarget(
             name: "AdDetectionCoreTests",
-            dependencies: ["AdDetectionCore", "AdEngineReplay"],
-            // Frozen lexical transcripts and snapshots, and the structure
-            // model parity fixture, read by path.
-            exclude: ["Golden", "Fixtures"]),
+            dependencies: ["AdDetectionCore"],
+            // The structure model parity fixture, read by path.
+            exclude: ["Fixtures"]),
     ])

@@ -1,35 +1,6 @@
 import Foundation
 import Observation
 
-enum AdModelSettings {
-    static let skipModelBlocksKey = "skipModelBlocks"
-    private static let skipModelBlocksStore = LockedPreference<Bool>(
-        boolKey: skipModelBlocksKey)
-
-    /// Must run before anything reads the key — `LockedPreference` snapshots it
-    /// once, and `AppModel` mirrors that snapshot for SwiftUI to observe.
-    static func registerDefaults(_ defaults: UserDefaults = .standard) {
-        defaults.register(defaults: [skipModelBlocksKey: true])
-    }
-
-    static var skipModelBlocks: Bool {
-        get { skipModelBlocksStore.value }
-        set { skipModelBlocksStore.value = newValue }
-    }
-
-    static let usesNeuralEngineKey = "adModelUsesNeuralEngine"
-    private static let usesNeuralEngineStore = LockedPreference<Bool>(
-        boolKey: usesNeuralEngineKey)
-
-    /// Off until a device benchmark shows the Neural Engine is faster and
-    /// survives background preparation (docs/plans/archive/CHAPTERS-AND-CODEBASE-FIXES.md
-    /// §2.2). A release that fails to load this way falls back to CPU-only.
-    static var usesNeuralEngine: Bool {
-        get { usesNeuralEngineStore.value }
-        set { usesNeuralEngineStore.value = newValue }
-    }
-}
-
 enum AppDefaults {
     static let autoPrepareQueuedEpisodesKey = "autoPrepareQueuedEpisodes"
     static let prepareOnlyWhileChargingKey = "prepareOnlyWhileCharging"
@@ -48,7 +19,6 @@ enum AppDefaults {
     /// when the device has power to spare, while requiring external power can
     /// leave a queue idle for someone who does not charge overnight.
     static func register(_ defaults: UserDefaults = .standard) {
-        AdModelSettings.registerDefaults(defaults)
         defaults.register(defaults: [
             autoPrepareQueuedEpisodesKey: true,
             prepareOnlyWhileChargingKey: false,
@@ -109,7 +79,6 @@ final class AppModel {
         autoPrepareQueuedEpisodes = defaults.bool(forKey: AppDefaults.autoPrepareQueuedEpisodesKey)
         prepareOnlyWhileCharging = defaults.bool(forKey: AppDefaults.prepareOnlyWhileChargingKey)
         addsToQueueTop = defaults.bool(forKey: AppDefaults.addToQueueTopKey)
-        skipModelBlocks = defaults.object(forKey: AdModelSettings.skipModelBlocksKey) as? Bool ?? true
         playedRetention = PlayedRetention(rawValue: defaults.string(forKey: PlayedRetention.defaultsKey) ?? "") ?? .threeDays
         hasSeenWelcome = defaults.bool(forKey: AppDefaults.hasSeenWelcomeKey)
     }
@@ -123,20 +92,6 @@ final class AppModel {
             defaults.set(
                 autoPrepareQueuedEpisodes,
                 forKey: AppDefaults.autoPrepareQueuedEpisodesKey)
-        }
-    }
-
-    var skipModelBlocks: Bool {
-        didSet {
-            Diagnostics.emit("settings.changed", fields: ["setting": "skipModelBlocks", "old": "\(oldValue)", "new": "\(skipModelBlocks)"])
-            AdModelSettings.skipModelBlocks = skipModelBlocks
-        }
-    }
-
-    var adModelUsesNeuralEngine: Bool {
-        didSet {
-            Diagnostics.emit("settings.changed", fields: ["setting": "adModelUsesNeuralEngine", "old": "\(oldValue)", "new": "\(adModelUsesNeuralEngine)"])
-            AdModelSettings.usesNeuralEngine = adModelUsesNeuralEngine
         }
     }
 
@@ -175,8 +130,6 @@ final class AppModel {
         self.defaults = defaults
         autoPrepareQueuedEpisodes = defaults.bool(
             forKey: AppDefaults.autoPrepareQueuedEpisodesKey)
-        skipModelBlocks = AdModelSettings.skipModelBlocks
-        adModelUsesNeuralEngine = AdModelSettings.usesNeuralEngine
         playedRetention = PlayedRetention.current
         prepareOnlyWhileCharging = defaults.bool(
             forKey: AppDefaults.prepareOnlyWhileChargingKey)

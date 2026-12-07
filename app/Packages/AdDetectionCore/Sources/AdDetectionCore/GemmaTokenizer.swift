@@ -99,15 +99,15 @@ public final class GemmaTokenizer: Sendable {
     }
 
     /// Token ids (original vocabulary) with Unicode-scalar offsets into `text`.
-    public func tokenize(_ text: String) -> [ModernBERTToken] {
+    public func tokenize(_ text: String) -> [ModelToken] {
         let scalars = text.unicodeScalars.map(\.value)
-        var tokens: [ModernBERTToken] = []
+        var tokens: [ModelToken] = []
         var runStart = 0
         var position = 0
         while position < scalars.count {
             if let match = addedToken(in: scalars, at: position) {
                 if runStart < position { merge(scalars, runStart..<position, into: &tokens) }
-                tokens.append(ModernBERTToken(id: match.id, start: position, end: position + match.length))
+                tokens.append(ModelToken(id: match.id, start: position, end: position + match.length))
                 position += match.length
                 runStart = position
             } else {
@@ -152,7 +152,7 @@ public final class GemmaTokenizer: Sendable {
     }
 
     /// One normalized run, merged as a single BPE word.
-    private func merge(_ scalars: [UInt32], _ range: Range<Int>, into tokens: inout [ModernBERTToken]) {
+    private func merge(_ scalars: [UInt32], _ range: Range<Int>, into tokens: inout [ModelToken]) {
         let space: UInt32 = 0x20, marker: UInt32 = 0x2581
         var symbols: [Symbol] = []
         symbols.reserveCapacity(range.count)
@@ -200,7 +200,7 @@ public final class GemmaTokenizer: Sendable {
         var index = 0
         while index >= 0 {
             let symbol = symbols[index]
-            tokens.append(ModernBERTToken(id: symbol.id, start: symbol.start, end: symbol.end))
+            tokens.append(ModelToken(id: symbol.id, start: symbol.start, end: symbol.end))
             index = symbol.next
         }
     }

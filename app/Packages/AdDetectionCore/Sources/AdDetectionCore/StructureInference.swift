@@ -71,9 +71,9 @@ public struct StructureConfig: Decodable, Sendable {
               chapters.startThreshold > 0, chapters.startThreshold < 1, chapters.toleranceSeconds >= 0,
               titles.length > 1, ChapterKind.allCases.allSatisfy({ (titles.prefixes[$0.name]?.count ?? titles.length) < titles.length }),
               ads.logitClip > 0,
-              timeFeatures.schema == ModernBERTTimeFeatures.schema, timeFeatures.digest == ModernBERTTimeFeatures.digest,
-              timeFeatures.count == ModernBERTTimeFeatures.count else {
-            throw ModernBERTInferenceError.invalidConfiguration
+              timeFeatures.schema == AdDetectionCore.TimeFeatures.schema, timeFeatures.digest == AdDetectionCore.TimeFeatures.digest,
+              timeFeatures.count == AdDetectionCore.TimeFeatures.count else {
+            throw StructureInputError.invalidConfiguration
         }
         try ads.decoder.validate()
         try ads.durationPrior.validate()
@@ -109,24 +109,24 @@ public struct StructureChapter: Codable, Equatable, Sendable {
 /// does it: no special tokens, fixed windows with overlap, and every word
 /// read from the window where its first subword sits most centrally.
 public struct StructurePlan: Sendable {
-    public let words: [ModernBERTWord]
-    public let tokens: [ModernBERTToken]
+    public let words: [ModelWord]
+    public let tokens: [ModelToken]
     public let alignment: [Int?]
-    public let windows: [ModernBERTWindow]
+    public let windows: [ModelWindow]
     /// Per word: the window it is read from and its first subword's position there.
     public let owner: [(window: Int, local: Int)]
     public let length: Int
 
-    public init(text: String, words: [ModernBERTWord], tokenizer: GemmaTokenizer, length: Int, overlap: Int) throws {
-        guard !words.isEmpty else { throw ModernBERTInferenceError.invalidInput }
+    public init(text: String, words: [ModelWord], tokenizer: GemmaTokenizer, length: Int, overlap: Int) throws {
+        guard !words.isEmpty else { throw StructureInputError.invalidInput }
         let tokens = tokenizer.tokenize(text)
-        let alignment = try ModernBERTDenseInference.align(tokens: tokens, words: words, textLength: text.unicodeScalars.count)
+        let alignment = try ModelInput.align(tokens: tokens, words: words, textLength: text.unicodeScalars.count)
         var first = [Int?](repeating: nil, count: words.count)
         for (position, word) in alignment.enumerated() {
             if let word, first[word] == nil { first[word] = position }
         }
-        guard first.allSatisfy({ $0 != nil }) else { throw ModernBERTInferenceError.invalidInput }
-        let windows = try ModernBERTDenseInference.windows(tokenCount: tokens.count, size: length, overlap: overlap)
+        guard first.allSatisfy({ $0 != nil }) else { throw StructureInputError.invalidInput }
+        let windows = try ModelInput.windows(tokenCount: tokens.count, size: length, overlap: overlap)
         var owner: [(window: Int, local: Int)] = []
         owner.reserveCapacity(words.count)
         for position in first.map({ $0! }) {
@@ -136,7 +136,7 @@ public struct StructurePlan: Sendable {
                 // Ties go to the earlier window.
                 if best == nil || score > best!.score { best = (score, index) }
             }
-            guard let best else { throw ModernBERTInferenceError.invalidInput }
+            guard let best else { throw StructureInputError.invalidInput }
             owner.append((best.window, position - windows[best.window].start))
         }
         self.words = words
@@ -149,9 +149,9 @@ public struct StructurePlan: Sendable {
 
     public func input(window index: Int, table: [Int32], pad: Int32, vectors: [[Float]]) throws -> StructureWindowInput {
         let window = windows[index]
-        let count = ModernBERTTimeFeatures.count
+        let count = TimeFeatures.count
         guard vectors.count == words.count, vectors.allSatisfy({ $0.count == count }) else {
-            throw ModernBERTInferenceError.invalidInput
+            throw StructureInputError.invalidInput
         }
         var ids = [Int32](repeating: pad, count: length)
         var mask = [Int32](repeating: 0, count: length)
@@ -159,7 +159,7 @@ public struct StructurePlan: Sendable {
         var wordIndex = [Int](repeating: -1, count: length)
         for local in 0..<window.count {
             let token = tokens[window.start + local]
-            guard table.indices.contains(Int(token.id)) else { throw ModernBERTInferenceError.invalidInput }
+            guard table.indices.contains(Int(token.id)) else { throw StructureInputError.invalidInput }
             ids[local] = table[Int(token.id)]
             mask[local] = 1
             guard let word = alignment[window.start + local] else { continue }
@@ -186,10 +186,10 @@ public enum StructureInference {
 
     /// The semi-Markov decoder's evidence: ad = logit P(ad); ad start = logit
     /// of a chapter starting at the word; ad end = that of the next word.
-    public static func adEvidence(types: [[Double]], starts: [Double], clip: Double) -> ModernBERTLogits {
+    public static func adEvidence(types: [[Double]], starts: [Double], clip: Double) -> AdEvidence {
         let ad = ChapterKind.ad.rawValue
         let following = Array(starts.dropFirst()) + [0.5]
-        return ModernBERTLogits(adness: types.map { logit($0[ad], clip: clip) },
+        return AdEvidence(adness: types.map { logit($0[ad], clip: clip) },
                                 starts: starts.map { logit($0, clip: clip) },
                                 ends: following.map { logit($0, clip: clip) })
     }
@@ -259,7 +259,7 @@ public struct SemiMarkovConfig: Codable, Equatable, Sendable {
         guard mode == "semi_markov", maxWords > 0, temperature.isFinite, temperature > 0,
               [threshold, boundaryWeight, durationWeight, segmentPenalty, minSeconds, maxSeconds, maxGapSeconds].allSatisfy(\.isFinite),
               minSeconds >= 0, maxSeconds > minSeconds, maxGapSeconds >= 0 else {
-            throw ModernBERTInferenceError.invalidConfiguration
+            throw StructureInputError.invalidConfiguration
         }
     }
 }
@@ -272,7 +272,7 @@ public struct AdDurationPrior: Codable, Equatable, Sendable {
     enum CodingKeys: String, CodingKey { case logMean = "log_mean", logSD = "log_sd", count }
 
     public func validate() throws {
-        guard logMean.isFinite, logSD.isFinite, logSD > 0, count > 0 else { throw ModernBERTInferenceError.invalidConfiguration }
+        guard logMean.isFinite, logSD.isFinite, logSD > 0, count > 0 else { throw StructureInputError.invalidConfiguration }
     }
 
     public func score(seconds: Double) -> Double {
@@ -286,15 +286,15 @@ public struct AdDurationPrior: Codable, Equatable, Sendable {
 /// scores zero and every ad interval competes. Ties prefer content, then the
 /// earliest interval.
 public enum SemiMarkovAdDecoder {
-    public static func decode(words: [ModernBERTWord], evidence: ModernBERTLogits, config: SemiMarkovConfig,
-                              prior: AdDurationPrior?) throws -> [ModernBERTDetectedInterval] {
+    public static func decode(words: [ModelWord], evidence: AdEvidence, config: SemiMarkovConfig,
+                              prior: AdDurationPrior?) throws -> [DetectedAdInterval] {
         try config.validate()
         try prior?.validate()
         try evidence.validate(count: words.count)
         var previousStart = -Double.infinity
         for word in words {
             guard word.start.isFinite, word.end.isFinite, word.start >= 0, word.end > word.start,
-                  word.start >= previousStart else { throw ModernBERTInferenceError.invalidInput }
+                  word.start >= previousStart else { throw StructureInputError.invalidInput }
             previousStart = word.start
         }
         let count = words.count
@@ -335,11 +335,11 @@ public enum SemiMarkovAdDecoder {
                 cursor -= 1
             }
         }
-        return spans.reversed().map { (span: (Int, Int)) -> ModernBERTDetectedInterval in
+        return spans.reversed().map { (span: (Int, Int)) -> DetectedAdInterval in
             let (first, last) = span
-            return ModernBERTDetectedInterval(start: words[first].start, end: words[last].end,
-                                       startScore: ModernBERTDenseInference.sigmoid(evidence.starts[first]),
-                                       endScore: ModernBERTDenseInference.sigmoid(evidence.ends[last]),
+            return DetectedAdInterval(start: words[first].start, end: words[last].end,
+                                       startScore: ModelInput.sigmoid(evidence.starts[first]),
+                                       endScore: ModelInput.sigmoid(evidence.ends[last]),
                                        startUncertainty: words[first].end - words[first].start,
                                        endUncertainty: words[last].end - words[last].start)
         }

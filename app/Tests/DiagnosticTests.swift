@@ -132,28 +132,6 @@ final class DiagnosticTests: XCTestCase {
         XCTAssertFalse(try events().contains { $0.event == "late_old_capture" })
     }
 
-    func testEnabledDetectionFixtureCostIsReportedAndOutputsStayIdentical() throws {
-        let input = try XCTUnwrap(SampleData.load(size: .large)).segments
-        var times: [Bool: [Double]] = [false: [], true: []]
-        var counts = Set<Int>()
-        for pass in 0..<6 {
-            let enabled = pass % 2 == 1
-            recorder.setEnabled(enabled); recorder.flush()
-            let began = ProcessInfo.processInfo.systemUptime
-            for _ in 0..<8 {
-                record("detection.fixture_start")
-                let blocks = AdDetector.detect(input)
-                counts.insert(blocks.count)
-                record("detection.fixture_end", fields: ["blocks": "\(blocks.count)"])
-            }
-            recorder.flush()
-            times[enabled, default: []].append(ProcessInfo.processInfo.systemUptime - began)
-        }
-        let off = try XCTUnwrap(times[false]?.sorted()[1])
-        let on = try XCTUnwrap(times[true]?.sorted()[1])
-        print("DIAGNOSTIC_FIXTURE_COST off_seconds=\(off) on_seconds=\(on) percent=\((on / off - 1) * 100)")
-        XCTAssertEqual(counts.count, 1, "Logging must not change detector output")
-    }
     func testDisabledGatePerformance() {
         measure {
             for _ in 0..<10_000 {

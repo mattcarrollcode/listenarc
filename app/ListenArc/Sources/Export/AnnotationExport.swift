@@ -112,7 +112,7 @@ enum AnnotationExport {
                     title: episode.title,
                     duration: episode.duration),
                 detector: DetectionRecord(
-                    detectorVersion: AdDetector.version,
+                    detectorVersion: StructureModelVersion.detector,
                     appVersion: Bundle.main.infoDictionary?["CFBundleShortVersionString"]
                         as? String ?? "0.1",
                     runRevision: episode.analysisRevision,

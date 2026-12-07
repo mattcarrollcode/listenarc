@@ -7,13 +7,13 @@ import UIKit
 /// What one encoder pass over an episode decodes to.
 struct StructureAnalysis: Sendable {
     let textSHA256: String
-    let words: [ModernBERTWord]
+    let words: [ModelWord]
     /// Per word, the probability of each `ChapterKind`.
     let types: [[Double]]
     /// Per word, the probability that a chapter starts there.
     let starts: [Double]
     let chapters: [StructureChapter]
-    let ads: [ModernBERTDetectedInterval]
+    let ads: [DetectedAdInterval]
 }
 
 /// The chapters of an episode's current analysis, stored on the episode
@@ -115,7 +115,7 @@ actor StructureModel {
     func analyze(transcript: [TranscriptSegment], duration: Double?, checkpoint: StructureCheckpointStore?,
                  progress: (@Sendable (Double) -> Void)? = nil) async throws -> StructureAnalysis {
         try Task.checkCancellation()
-        let (text, words) = try ModernBERTTranscriptBuilder.build(transcript)
+        let (text, words) = try ModelTranscript.build(transcript)
         let textHash = SHA256.hash(data: Data(text.utf8)).map { String(format: "%02x", $0) }.joined()
         guard !words.isEmpty else {
             progress?(1)
@@ -123,7 +123,7 @@ actor StructureModel {
         }
         let plan = try StructurePlan(text: text, words: words, tokenizer: tokenizer,
                                      length: config.window.length, overlap: config.window.overlap)
-        let vectors = ModernBERTTimeFeatures.vectors(words: words, duration: duration)
+        let vectors = TimeFeatures.vectors(words: words, duration: duration)
         let key = "\(version)|\(textHash)|\(duration.map { String($0) } ?? "none")"
         let kinds = ChapterKind.allCases.count
         var state = checkpoint?.load(key: key, words: words.count, kinds: kinds)
@@ -155,7 +155,7 @@ actor StructureModel {
         let types = (0..<words.count).map { word in
             StructureInference.softmax(state.types[(word * kinds)..<((word + 1) * kinds)])
         }
-        let starts = state.starts.map { ModernBERTDenseInference.sigmoid(Double($0)) }
+        let starts = state.starts.map { ModelInput.sigmoid(Double($0)) }
         guard types.allSatisfy({ $0.allSatisfy(\.isFinite) }), starts.allSatisfy(\.isFinite) else {
             throw StructureModelError.invalidOutput
         }
@@ -178,12 +178,12 @@ actor StructureModel {
     func titles(transcript: [TranscriptSegment], duration: Double?, record: StructureRecord, pending: [Int],
                 save: @Sendable (Int, String) async throws -> Void) async throws {
         guard !pending.isEmpty else { return }
-        let (text, words) = try ModernBERTTranscriptBuilder.build(transcript)
+        let (text, words) = try ModelTranscript.build(transcript)
         let textHash = SHA256.hash(data: Data(text.utf8)).map { String(format: "%02x", $0) }.joined()
         guard textHash == record.textSHA256 else { throw StructureModelError.invalidOutput }
         let plan = try StructurePlan(text: text, words: words, tokenizer: tokenizer,
                                      length: config.window.length, overlap: config.window.overlap)
-        let vectors = ModernBERTTimeFeatures.vectors(words: words, duration: duration)
+        let vectors = TimeFeatures.vectors(words: words, duration: duration)
         var inputs: [Int: StructureWindowInput] = [:]
         for index in plan.windows.indices {
             inputs[index] = try plan.input(window: index, table: table, pad: config.vocabulary.pad, vectors: vectors)
@@ -242,9 +242,9 @@ actor StructureModel {
 
     private func encodeFeatures(_ input: StructureWindowInput) throws -> [String: MLMultiArray] {
         let length = config.window.length
-        let time = try MLMultiArray(shape: [1, length, ModernBERTTimeFeatures.count].map(NSNumber.init(value:)),
+        let time = try MLMultiArray(shape: [1, length, TimeFeatures.count].map(NSNumber.init(value:)),
                                     dataType: .float32)
-        guard input.time.count == time.count else { throw ModernBERTInferenceError.invalidInput }
+        guard input.time.count == time.count else { throw StructureInputError.invalidInput }
         time.withUnsafeMutableBufferPointer(ofType: Float.self) { buffer, _ in
             _ = buffer.update(fromContentsOf: input.time)
         }
@@ -291,7 +291,7 @@ actor StructureModel {
 
     private func int32Array(_ values: [Int32], shape: [Int]) throws -> MLMultiArray {
         let array = try MLMultiArray(shape: shape.map(NSNumber.init(value:)), dataType: .int32)
-        guard values.count == array.count else { throw ModernBERTInferenceError.invalidInput }
+        guard values.count == array.count else { throw StructureInputError.invalidInput }
         array.withUnsafeMutableBufferPointer(ofType: Int32.self) { buffer, _ in
             _ = buffer.update(fromContentsOf: values)
         }

@@ -28,49 +28,18 @@ final class AdSegmentBehaviorTests: XCTestCase {
     }
 
     func testActiveSegmentsUseOnlyTheDurableUserOverride() {
-        let previous = AdModelSettings.skipModelBlocks
-        defer { AdModelSettings.skipModelBlocks = previous }
-
         let episode = makeEpisode()
-        let lexical = addSegment(to: episode, start: 10, end: 20, source: .detector)
+        let detected = addSegment(to: episode, start: 10, end: 20, source: .detector)
         let user = addSegment(to: episode, start: 30, end: 40, source: .user)
         let model = addSegment(to: episode, start: 50, end: 60, source: .model)
 
-        AdModelSettings.skipModelBlocks = false
         XCTAssertEqual(episode.activeAdSegments.map(\.source), [.detector, .user, .model])
         XCTAssertEqual(episode.activeAdSegments.map(\.start), [
-            lexical.start, user.start, model.start
-        ])
-
-        AdModelSettings.skipModelBlocks = true
-        XCTAssertEqual(
-            episode.activeAdSegments.map(\.source), [.detector, .user, .model])
-        XCTAssertEqual(episode.activeAdSegments.map(\.start), [
-            lexical.start, user.start, model.start
+            detected.start, user.start, model.start
         ])
 
         model.override = .notAnAd
         XCTAssertEqual(episode.activeAdSegments.map(\.source), [.detector, .user])
-    }
-
-    /// The switch ships on. Registration is what makes that true for an
-    /// install that has never touched it, so assert the registration rather
-    /// than the `@AppStorage` literal, which is only a fallback.
-    func testSkipModelBlocksDefaultsToOnForAFreshInstall() throws {
-        let suite = "AdSegmentBehaviorTests.\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
-
-        // No "unregistered reads false" assertion here: these tests are hosted
-        // by the app, so `ListenArcApp.init()` has already registered the key
-        // into the process-wide registration domain that every UserDefaults
-        // instance consults — which is itself the behaviour being relied on.
-        AdModelSettings.registerDefaults(defaults)
-        XCTAssertTrue(defaults.bool(forKey: AdModelSettings.skipModelBlocksKey))
-
-        // An explicit opt-out still wins over the registered default.
-        defaults.set(false, forKey: AdModelSettings.skipModelBlocksKey)
-        XCTAssertFalse(defaults.bool(forKey: AdModelSettings.skipModelBlocksKey))
     }
 
     func testAnnotationExportIncludesModelSource() throws {

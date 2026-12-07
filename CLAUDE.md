@@ -6,7 +6,8 @@ Start with [README.md](README.md) (map, build, release) and [docs/](docs/README.
 ## Where things live
 
 - App: `app/` (XcodeGen spec `app/project.yml`; never edit the generated `.xcodeproj`).
-  Ad model runtime is `app/ListenArc/Sources/AdModel/`; pure detection is
+  The structure model's runtime is `app/ListenArc/Sources/StructureModel/`; its
+  pure inputs (tokenizer, time features, window math) are
   `app/Packages/AdDetectionCore`.
 - Ad model training/grading: `ad-detection-model/` (Python package `text_ads`).
 - Docs: reference docs in `docs/`; active plans at the top of `docs/plans/`
@@ -36,8 +37,6 @@ git-ignored `.secrets/`; `.env` points at them. Never commit or paste secrets.
 ## Conventions
 
 - Detection is English-only by decision.
-- The lexical detector is frozen and covered by the golden replay parity tests
-  (`AdDetectionCoreTests/ReplayParityTests`); don't retune it or add tests for it.
 - Human32 (`ad-detection-model/data/human32`) is graded once and never used for
   fitting, calibration or selection.
 - Model weights and the bundled Core ML model are in Git LFS.

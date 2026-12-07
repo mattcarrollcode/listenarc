@@ -67,7 +67,7 @@ final class StructureParityTests: XCTestCase {
         XCTAssertEqual(fixture.episodes.count, 2)
         for episode in fixture.episodes {
             let words = zip(episode.words, episode.charSpans).enumerated().map { index, pair in
-                ModernBERTWord(text: pair.0.text, start: pair.0.start, end: pair.0.end, charStart: pair.1[0],
+                ModelWord(text: pair.0.text, start: pair.0.start, end: pair.0.end, charStart: pair.1[0],
                                charEnd: pair.1[1], wordID: pair.0.id, segmentIndex: index)
             }
             let plan = try StructurePlan(text: episode.text, words: words, tokenizer: tokenizer,

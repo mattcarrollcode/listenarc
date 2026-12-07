@@ -83,6 +83,15 @@ actor StructureModelStore {
         self.directory = directory
     }
 
+    /// The bundled model's artifact ID, read from its manifest without
+    /// loading the model.
+    nonisolated static func bundledVersion() -> String? {
+        guard let url = Bundle.main.url(forResource: "StructureModel", withExtension: nil)?
+                .appending(path: "manifest.json"),
+              let data = try? Data(contentsOf: url) else { return nil }
+        return (try? JSONDecoder().decode(Manifest.self, from: data))?.artifactID
+    }
+
     func model() throws -> StructureModel {
         if let cached { return cached }
         guard let directory else { throw StructureModelError.invalidModel("it is missing from the app") }

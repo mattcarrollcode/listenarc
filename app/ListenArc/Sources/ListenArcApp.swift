@@ -30,6 +30,7 @@ struct ListenArcApp: App {
         DiagnosticContext.snapshot(reason: "process_launch")
         DiagnosticContext.updateObservers()
         ArtworkCache.configure()
+        Task.detached(priority: .utility) { RetiredModels.removeIfPresent() }
 
         let schema = LibrarySchema.current
         do {
@@ -49,7 +50,6 @@ struct ListenArcApp: App {
             try EpisodeRepository(context: context).migrateIdentities()
             try LibraryTransferStore.replayPreferences(context: context)
             try LibrarySyncStore.replaySharedPreferences(in: context)
-            AdModelSettings.skipModelBlocks = UserDefaults.standard.bool(forKey: AdModelSettings.skipModelBlocksKey)
             PlayedRetention.current = PlayedRetention(rawValue: UserDefaults.standard.string(forKey: PlayedRetention.defaultsKey) ?? "") ?? .threeDays
             player.reloadPreferencesAfterImport()
             container = openedContainer

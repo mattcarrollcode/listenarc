@@ -9,8 +9,8 @@ settings:
   base:
     SWIFT_VERSION: "6.0"
     SWIFT_APPROACHABLE_CONCURRENCY: YES
-    # The bundled ModernBERT package (below) is loaded at runtime through
-    # AdModelStore, so Xcode needs no generated model interface.
+    # The bundled structure model (below) is loaded at runtime through
+    # StructureModelStore, so Xcode needs no generated model interface.
     COREML_CODEGEN_LANGUAGE: None
     # Xcode's recommended settings, applied here rather than through the
     # "Update to recommended settings" sheet, which would edit the generated
@@ -46,13 +46,6 @@ schemes:
     test:
       targets:
         - ListenArcTests
-      environmentVariables:
-        LISTENARC_MODERNBERT_SMOKE_MODEL_PATH: $(LISTENARC_MODERNBERT_SMOKE_MODEL_PATH)
-        LISTENARC_MODERNBERT_SMOKE_TOKENIZER_PATH: $(LISTENARC_MODERNBERT_SMOKE_TOKENIZER_PATH)
-        LISTENARC_MODERNBERT_CANDIDATE_PATH: $(LISTENARC_MODERNBERT_CANDIDATE_PATH)
-        LISTENARC_MODERNBERT_SOURCE_RECEIPT_PATH: $(LISTENARC_MODERNBERT_SOURCE_RECEIPT_PATH)
-        LISTENARC_MODERNBERT_HUMAN32_MANIFEST_PATH: $(LISTENARC_MODERNBERT_HUMAN32_MANIFEST_PATH)
-        LISTENARC_MODERNBERT_RUNS_PATH: $(LISTENARC_MODERNBERT_RUNS_PATH)
   ListenArcWatch:
     build:
       targets:
@@ -64,17 +57,11 @@ targets:
     sources:
       - path: ListenArc
         excludes:
-          - Resources/AdModel/ModernBERT
-          - Resources/AdModel/ModernBERT/**
           - Resources/StructureModel
           - Resources/StructureModel/**
-      # Bundled ModernBERT release, copied verbatim as a folder so Xcode does
-      # not compile or rename model.mlpackage (the manifest hashes its bytes).
-      - path: ListenArc/Resources/AdModel/ModernBERT
-        type: folder
-        buildPhase: resources
-      # The structure model, copied the same way: StructureModelStore checks
-      # the manifest's hashes, and the app compiles the package at first use.
+      # The structure model, copied verbatim as a folder so Xcode does not
+      # compile or rename the .mlpackage: StructureModelStore checks the
+      # manifest's hashes, and the app compiles the package at first use.
       - path: ListenArc/Resources/StructureModel
         type: folder
         buildPhase: resources

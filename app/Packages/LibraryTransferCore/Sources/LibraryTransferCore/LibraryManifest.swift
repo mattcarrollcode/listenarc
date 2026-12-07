@@ -55,8 +55,8 @@ public struct PortablePreferences: Codable, Equatable, Sendable {
         "autoPrepareQueuedEpisodes", "prepareOnlyWhileCharging", "addToQueueTop",
         "skipAds", "skipModelBlocks", "transcriptChapterIndexExpanded", "hasSeenWelcome"
     ]
-    /// `selectedTab` is no longer written but stays allowed so older archives
-    /// still validate. Playlists travel as JSON text.
+    /// `selectedTab` (and `skipModelBlocks` above) are no longer written but
+    /// stay allowed so older archives still validate. Playlists travel as JSON text.
     public static let stringKeys: Set<String> = ["playedRetention", "selectedTab", "playlists.v1", "pinnedPlaylist"]
     public static let numberKeys: Set<String> = ["defaultRate"]
     public func validate() throws {

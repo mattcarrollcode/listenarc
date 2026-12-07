@@ -195,28 +195,20 @@ struct AdvancedSettingsView: View {
     @State private var exportSummary = ""
     @State private var message = ""
     @State private var showingMessage = false
-    @State private var adModelAvailability: AdModelAvailability = .absent
-    @State private var adEnginePolicyVersion: String?
     @State private var lastReadiness = PreparationScheduler.lastReadiness()
     @AppStorage(AppDefaults.prepareWhilePlayingKey) private var prepareWhilePlaying = true
 
     var body: some View {
         Form {
             Section {
-                Toggle("Skip ads found only by the model", isOn: Binding(
-                    get: { app.skipModelBlocks },
-                    set: { app.skipModelBlocks = $0 }))
-                Toggle("Use the Neural Engine in the foreground too", isOn: Binding(
-                    get: { app.adModelUsesNeuralEngine },
-                    set: { app.adModelUsesNeuralEngine = $0 }))
-                LabeledContent("Detector") { Text(AdDetector.version).font(.meta(.footnote)) }
-                LabeledContent("Ad model") {
-                    Text(adModelStatus).font(.meta(.footnote)).multilineTextAlignment(.trailing)
+                LabeledContent("Model") {
+                    Text(StructureModelStore.bundledVersion() ?? "Missing from app")
+                        .font(.meta(.footnote)).multilineTextAlignment(.trailing)
                 }
             } header: {
-                Text("Ad detection")
+                Text("Chapters and ads")
             } footer: {
-                Text("Takes effect when an episode is prepared or its ads are found again.")
+                Text("One on-device model finds each episode's chapters, their types and titles, and its ads.")
             }
 
             Section {
@@ -253,7 +245,6 @@ struct AdvancedSettingsView: View {
         .navigationTitle("Advanced")
         .navigationBarTitleDisplayMode(.inline)
         .task {
-            await refreshAdModelStatus()
             lastReadiness = PreparationScheduler.lastReadiness()
         }
         .sheet(isPresented: $showingShare) {
@@ -282,19 +273,6 @@ struct AdvancedSettingsView: View {
         Set(annotations.compactMap { $0.episode?.episodeID }).count
     }
 
-    private var adModelStatus: String {
-        switch adModelAvailability {
-        case .absent:
-            return "Missing from app"
-        case .ready(let version):
-            // The store only selects calibrated releases.
-            let policy = adEnginePolicyVersion.map { " · policy \($0)" } ?? ""
-            return "\(version) · calibrated\(policy)"
-        case .failed(let reason):
-            return "Failed: \(reason)"
-        }
-    }
-
     private func prepareExport() {
         let episodes = (try? context.fetch(FetchDescriptor<Episode>())) ?? []
         let annotated = episodes.filter { !$0.annotations.isEmpty }
@@ -309,13 +287,6 @@ struct AdvancedSettingsView: View {
             message = "The export failed. \(error.localizedDescription)"
             showingMessage = true
         }
-    }
-
-    private func refreshAdModelStatus() async {
-        adModelAvailability = await AdModelStore.shared.availability()
-        // The same snapshot detection uses: the installed release's policy, or
-        // the bundled fallback when no model release is selectable.
-        adEnginePolicyVersion = try? await AdModelStore.shared.detectionReleaseSnapshot().policy.policyVersion
     }
 }
 
@@ -370,7 +341,7 @@ struct AppIconPicker: View {
 }
 
 /// Licenses for what ships inside the app: the Literata font and the
-/// ModernBERT weights the ad model is fine-tuned from.
+/// Gemma model the chapter and ad model is derived from.
 struct AcknowledgementsView: View {
     private static func bundled(_ name: String, fallback: String) -> String {
         Bundle.main.url(forResource: name, withExtension: "txt")
@@ -386,10 +357,12 @@ struct AcknowledgementsView: View {
                     summary: "ListenArc's titles and transcripts are set in Literata, by the Literata Project Authors, used under the SIL Open Font License.",
                     texts: [Self.bundled("Literata-OFL", fallback: "SIL Open Font License, Version 1.1")])
                 Acknowledgement(
-                    title: "ModernBERT",
-                    summary: "The ad model is fine-tuned from ModernBERT-base, by Answer.AI, LightOn and contributors, used under the Apache License 2.0.",
-                    texts: [Self.bundled("ModernBERT-NOTICE", fallback: ""),
-                            Self.bundled("ModernBERT-LICENSE", fallback: "Apache License, Version 2.0")])
+                    title: "Gemma",
+                    summary: "The chapter and ad model is derived from T5Gemma 2, by Google, used under the Gemma Terms of Use.",
+                    texts: [Self.bundled("Gemma-NOTICE", fallback: ""),
+                            Self.bundled("Gemma-Terms", fallback: "")])
+                Link("Gemma Terms of Use", destination: URL(string: "https://ai.google.dev/gemma/terms")!)
+                    .font(.subheadline.weight(.semibold))
             }
             .padding(20)
         }

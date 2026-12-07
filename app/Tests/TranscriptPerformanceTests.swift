@@ -91,10 +91,10 @@ final class TranscriptPerformanceTests: XCTestCase {
         let lineCount = payload.segments.count
         XCTAssertGreaterThan(lineCount, 1_000, "wrong fixture — this is the small one")
 
-        // The ad spans the plan's scenario implies: detector output over a real
-        // episode, plus a captured playhead partway through.
-        let adSpans = AdDetector.detect(payload.segments).map {
-            TranscriptDocument.AdSpan(start: $0.startSec, end: $0.endSec)
+        // A minute of ads every ten minutes, plus a captured playhead partway
+        // through.
+        let adSpans = stride(from: 300.0, to: payload.durationSec, by: 600).map {
+            TranscriptDocument.AdSpan(start: $0, end: $0 + 60)
         }
         let playhead = payload.durationSec * 0.5
 
