@@ -1,6 +1,9 @@
 # Next step: train the structure model on the 822 labeled episodes
 
-Status: proposed, December 6, 2026. This continues
+Status: §2–5 done, December 6, 2026: the first trained model beats
+timing-v1 on human32 ads except complete breaks; results in
+[the first-run report](../ad-model/2026-12-06-structure-model-first-run.md).
+Next: the app integration (`encode` FP16 on the GPU) and the report's "Next" list. This continues
 [One episode-structure model](EPISODE-STRUCTURE-MODEL.md) from where the
 [full labeling run](../ad-model/2026-12-05-structure-labeling-run.md) left
 it: 822 episodes have voted chapters and no more labeling is planned. Owner

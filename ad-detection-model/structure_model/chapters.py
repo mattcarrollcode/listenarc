@@ -28,7 +28,7 @@ from structure_model import data as D
 from structure_model.grade import CORPUS, Predictor
 
 TOLERANCE = 30.0
-THRESHOLDS = (0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7)
+THRESHOLDS = (0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 0.95)
 PUBLISHER = Path("runs/structure/publisher-chapters.json")
 
 
