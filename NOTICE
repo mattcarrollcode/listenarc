@@ -1,3 +1,24 @@
+ListenArc
+Copyright 2026 Matt Carroll
+
+ListenArc's source code is licensed under the Apache License, Version 2.0
+(LICENSE). That licence does not cover:
+
+- The structure model: the files in app/ListenArc/Resources/StructureModel/
+  and the release asset scripts/fetch-model.sh downloads into it. They are a
+  model derivative of Gemma and are provided under the Gemma Terms of Use
+  (LICENSES/Gemma-Terms.txt), including the Gemma Prohibited Use Policy
+  (LICENSES/Gemma-Prohibited-Use-Policy.txt). See the notice below.
+- Fonts: Literata (app/ListenArc/Resources/Fonts) and Manrope and DM Mono
+  (brand/website/assets/fonts), under the SIL Open Font License 1.1; each
+  licence is beside its fonts.
+- The ListenArc name, logo, app icons and brand art (brand/identity,
+  brand/app-store, brand/mockups, brand/website/assets, and the icon and
+  glyph sets in app/*/Assets.xcassets and app/Shared/Brand.xcassets). All
+  rights reserved; see TRADEMARKS.md.
+
+------------------------------------------------------------------------
+
 Gemma is provided under and subject to the Gemma Terms of Use found at
 ai.google.dev/gemma/terms.
 

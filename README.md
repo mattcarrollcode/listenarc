@@ -10,9 +10,9 @@ the ad-model training code and data, and the project website.
 
 - macOS with Xcode 27 or later and an iPhone simulator runtime. The app supports iOS 26 and watchOS 26.
 - The watchOS platform (Xcode → Settings → Components); the `ListenArc` scheme embeds the Watch app.
-- [XcodeGen](https://github.com/yonaskolb/XcodeGen) and [Git LFS](https://git-lfs.com) (the bundled structure model is ~480 MB in LFS).
+- [XcodeGen](https://github.com/yonaskolb/XcodeGen). The bundled structure model (~500 MB) is not in Git: `scripts/fetch-model.sh` downloads it from a GitHub Release.
 - Python 3.12. The test tiers need the model environment (`ad-detection-model/.venv`) plus `pytest` from `scripts/requirements-test.txt`.
-- For device work: a connected, unlocked, trusted iPhone. For releases: an App Store Connect API key (see below).
+- For device work: a connected, unlocked, trusted iPhone, and your own team and identifiers in `app/Config/Local.xcconfig` (copy `Local.xcconfig.example`). Releases are made by the maintainer with the project's App Store Connect key.
 
 ## Repository map
 
@@ -27,11 +27,13 @@ the ad-model training code and data, and the project website.
 | `ad-detection-model` | Ad-model training, grading and export, with its corpus and results ([README](ad-detection-model/README.md)). |
 | `brand` | Brand identity (icon and color generators), App Store screenshots, mockups, and the project website ([README](brand/README.md)). |
 | `docs` | Reference documentation and plans ([index](docs/README.md)); active plans in `docs/plans/`, finished ones in `docs/plans/archive/`. |
-| `scripts` | Build number, install, release, verification, and the diagnostics reader. |
+| `scripts` | Model download, build number, install, release, verification, and the diagnostics reader. |
+| `app/Config` | Signing team, bundle ID, App Group and iCloud container (`ListenArc.xcconfig`; override in the git-ignored `Local.xcconfig`). |
 
 ## Build and test
 
 ```bash
+scripts/fetch-model.sh
 xcodegen generate --spec app/project.yml --project app
 xcodebuild -project app/ListenArc.xcodeproj -scheme ListenArc \
   -configuration Debug -destination 'generic/platform=iOS Simulator' \
@@ -45,7 +47,7 @@ Tiers, the pre-merge receipt and Watch installs are in
 [docs/testing.md](docs/testing.md). Install on a phone with
 `scripts/install_listenarc.sh <device-id>`.
 
-## Release to TestFlight
+## Release to TestFlight (maintainer)
 
 ```bash
 scripts/release.sh               # archive, export, upload, assign to the beta group
@@ -56,6 +58,20 @@ The full runbook (App Store Connect, screenshots, the website) is [docs/release.
 `.p8` key, kept in the git-ignored `.secrets/`) and `ASC_BETA_GROUP_ID` from the
 repo-root `.env`. The build number is derived from the source
 (`scripts/build-number.sh`), so the same source always gets the same number.
+
+## Contributing and licence
+
+Issues and pull requests are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md),
+the [code of conduct](CODE_OF_CONDUCT.md) and [SECURITY.md](SECURITY.md).
+
+The code is licensed under [Apache-2.0](LICENSE). The structure model is a
+model derivative of Google's T5Gemma 2 and is provided under the
+[Gemma Terms of Use](LICENSES/Gemma-Terms.txt); the fonts are under the SIL
+Open Font License; the ListenArc name, icon and brand art are not licensed
+([NOTICE](NOTICE), [TRADEMARKS.md](TRADEMARKS.md)). The training corpus is
+transcripts of other people's podcasts and is not published; its labels and
+the human32 benchmark's labels are
+([corpus archives](ad-detection-model/corpus-backups/README.md)).
 
 ## Learn more
 

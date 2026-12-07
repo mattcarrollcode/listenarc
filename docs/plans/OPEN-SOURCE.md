@@ -17,7 +17,7 @@ be public too.
 - **The history is kept, but it cannot go public as it is.** It carries full
   ASR transcripts of about 1,000 third-party podcast episodes, Xcode build
   products with a provisioning profile listing two of the owner's device
-  UDIDs, and absolute `~` paths. Rewrite it with `git filter-repo`
+  UDIDs, and absolute paths into the owner's home folder. Rewrite it with `git filter-repo`
   in a separate mirror clone and push the result to a **new** public
   repository (§1.4); the current private repository stays as the archive.
 - **The model weights can be redistributed only under the Gemma Terms of
@@ -26,6 +26,52 @@ be public too.
 - **Size:** the current tree is 423 MB of ordinary Git objects (396 MB of it
   the corpus backups) plus 498 MB in LFS. GitHub's free LFS quota is 10 GiB
   of bandwidth a month, about 20 clones; the model should move out of LFS.
+
+## Progress (December 7, 2026)
+
+Done on `main` (this repository is still private):
+
+- §4: team, bundle ID, App Group and iCloud container in
+  `app/Config/ListenArc.xcconfig`, overridable in the git-ignored
+  `Local.xcconfig`; scripts read them through `scripts/app-identity.sh`.
+- §3: the model's two large files left Git LFS (`.gitattributes` has no LFS
+  rule); `scripts/fetch-model.sh` downloads them from a release and checks
+  them against `scripts/structure-model.json`; `scripts/package-model.sh`
+  makes the asset.
+- §2.3: the transcript archives are untracked and git-ignored (still on disk
+  and in this repository's history); `human32-labels.tar.gz` added; the two
+  sample transcripts are now synthetic.
+- §1.1: home paths, the TestFlight group ID and the GCP project/bucket
+  (now `LISTENARC_GCP_PROJECT`/`LISTENARC_GCP_BUCKET`) are out of the tree.
+- §2, §5: `LICENSE` (Apache-2.0), `NOTICE`, `LICENSES/` (Gemma Terms and
+  Prohibited Use Policy, copied December 7, 2026), `TRADEMARKS.md`,
+  `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, `SECURITY.md`, `AGENTS.md`;
+  README, CLAUDE.md and the model docs updated.
+- §6: `.github/workflows/verify.yml` (fast and simulator tiers on macOS
+  runners; skipped while the repository is private) and Dependabot. The
+  corpus tier skips without the private data.
+- §1.4: `scripts/open-source/rewrite_history.py` makes and checks the
+  rewritten mirror.
+
+Done on branch `open-source/website` (not merged: Vercel deploys `main`):
+§7, a `/source` link on every page, and GitHub, website-hosting and
+other-builds sections in the privacy policy.
+
+Left, in order (owner):
+
+1. Decide D8, D10 and D11 below.
+2. Rename this GitHub repository (for example to `listenarc-archive`) and
+   create the empty public `mattcarrollcode/listenarc`, the URL that
+   `scripts/structure-model.json` and `brand/website/vercel.json` assume.
+3. Create its release `structure-7da1ba84a66e5199e5c4-fp16` and upload the
+   asset from `scripts/package-model.sh`.
+4. Run the rewrite on the then-current `main` and push its `main` and
+   `archive/*` tags to the new repository; turn on secret scanning, push
+   protection and private vulnerability reporting.
+5. Merge `open-source/website`, so the site deploys with the source link,
+   and re-clone (copying `.env`, `.secrets/` and `ad-detection-model/data/`).
+6. Add the Gemma Terms to the app's Acknowledgements and the App Store
+   custom licence agreement (already in `STRUCTURE-MODEL-APP.md`).
 
 ## 0. Decisions
 
@@ -50,6 +96,7 @@ Still open, only the owner can decide:
 | --- | --- | --- |
 | D8 | **Name and brand** | Register the ListenArc trademark (or check it is clear) before publishing; license code but **not** the name, icon or brand art (§8). |
 | D10 | **Seller** | The launch plan's open individual-or-LLC choice also decides who holds the copyright line (`brand/app-store/metadata/copyright.txt`, LICENSE) and who is liable for the ad-skipping product. |
+| D11 | **Contact aliases** | `CODE_OF_CONDUCT.md` and `TRADEMARKS.md` use `hello@listenarc.app`, `SECURITY.md` uses `support@listenarc.app` (and GitHub's private reporting). Add `security@` and `conduct@` aliases if you want them separate. |
 
 ## 1. Secrets, personal data and history
 
@@ -58,7 +105,7 @@ Still open, only the owner can decide:
 | Mark | Finding | Action |
 | --- | --- | --- |
 | Must | `.secrets/` (App Store Connect `.p8`, `runpod-api-key.txt`, `s3-api-key.txt`) and `.env` are ignored (`.gitignore`) and untracked. The three key files are mode `644` inside a `700` folder. | Never committed (§1.2), so a rewrite of the history cannot carry them. Optionally `chmod 600` the keys. |
-| Must | `~` appears in 9 tracked files: `ad-detection-model/results/timing-v1-final/{finalize-result.json, finalize.log, grade.log}`, `…/human32-grade/{candidate-receipt.json (24×), errors.md}`, and five archived plans (`APP-AUDIT-FIXES.md`, `AD-DETECTION-MODERNBERT-RUNPOD.md`, `FEEDBACK.md`, `DATA-TRANSFER-AND-SYNC-IMPLEMENTATION.md`). | Make the paths repo-relative, or drop the results (§3). |
+| Must | The owner's home path appears in 9 tracked files: `ad-detection-model/results/timing-v1-final/{finalize-result.json, finalize.log, grade.log}`, `…/human32-grade/{candidate-receipt.json (24×), errors.md}`, and five archived plans (`APP-AUDIT-FIXES.md`, `AD-DETECTION-MODERNBERT-RUNPOD.md`, `FEEDBACK.md`, `DATA-TRANSFER-AND-SYNC-IMPLEMENTATION.md`). | Make the paths repo-relative, or drop the results (§3). |
 | Should | The TestFlight external group ID ("Family") is written out in `docs/plans/archive/PERFORMANCE-AUDIT.md` (added in `b85a7f4`). Not a secret, but it identifies a private tester group. | Remove it from the published copy. |
 | Should | `docs/plans/archive/LIVE-SYNC-IMPLEMENTATION.md:136` and four scripts name the Apple team ID (see §4). | See §4. |
 | Should | GCP project and bucket are hard-coded: `ad-detection-model/structure_labels/session.py:38-40` (`PROJECT`, `BUCKET`). Not secrets, but they name your billing project. | Read them from the environment, with no default. |
@@ -77,7 +124,7 @@ patterns, and every path ever committed.
 | OK | `scripts/release.sh:31-32` shows an example key ID and issuer ID; they are not yours. | |
 | Must | Xcode build output was committed: `app/.build-device/` (incl. `ListenArc.app` and the pre-rename `Dop.app`, each with `embedded.mobileprovision`) and `app/Packages/*/build/`. The profile names your team and lists **two device UDIDs**; the same UDIDs are in two `XCBuildData/…/build-request.json` files. | `9ea0113`, `216d29e` … removed `dce4ba6` |
 | Must | Third-party transcripts: `ad-detection-model/corpus-backups/text-corpus-v1.tar.gz.part-a[a–e]` (5 files, 388 MB), `human32-text.tar.gz` (7 MB); earlier `benchmarks/data/transcripts/*` and `data/browser-inbox/*.json` (one holds a podcast's contact address). | from `8f10aba`; corpus from `bfe0e37`; in `main` today |
-| Must | `~` in 137 historical paths (manifests, reports, release metadata). | many |
+| Must | The owner's home path in 137 historical paths (manifests, reports, release metadata). | many |
 | Should | `benchmarks/devicebench/build.sh` held your personal email; commit author emails are a personal address (208 commits) and a Gmail address (17). | `archive/benchmarks` |
 
 ### 1.3 Refs that exist only here
@@ -117,7 +164,7 @@ fresh `git clone --mirror` of this repository, never in a working checkout:
      after `scripts/fetch-model.sh` (§3);
    - `.env`, `.env.example` (placeholders only, but nothing to keep).
 3. **Text replaced in every blob** (`--replace-text`, rules generated at run
-   time so no value is written into the script): `~/` → a
+   time so no value is written into the script): the home path → a
    neutral path, device UDIDs (regex) → `<device>`, the TestFlight group ID
    from `.env` → `<beta-group>`, personal email addresses → the noreply
    address.
@@ -244,17 +291,5 @@ repository before the first push.
 
 ## 9. Order of work
 
-1. In this private repository, on `main`: §4 (configurable team, bundle,
-   group, container), §3 (model fetch script; the model leaves LFS tracking),
-   §2.3 (corpus transcripts out; label archives in; synthetic sample
-   transcripts), §1.1 (paths, group ID), §2 licences, §5 docs, §6 CI, §7
-   website. Run `scripts/verify.sh` and commit.
-2. Rewrite the history in a mirror clone (§1.4) and check it.
-3. Owner: D8 and D10; create the empty public repository; upload the model
-   Release asset; push the rewritten `main` and tags; turn on secret
-   scanning, push protection, private vulnerability reporting and
-   Dependabot.
-4. Point local checkouts at the public repository (re-clone; copy `.env`,
-   `.secrets/` and `ad-detection-model/data/` across), keep the old one
-   private and frozen.
-5. Website (§7) deploy and the store listing (§8) the same day.
+See [Progress](#progress-december-7-2026): the work in this repository is
+done; what is left is the owner's, in that order.

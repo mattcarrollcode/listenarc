@@ -1,0 +1,64 @@
+# The verify tiers from scripts/verify.sh on every pull request and push to
+# main. No secrets are used: forks' pull requests run the same jobs, and the
+# release (scripts/release.sh) is never run here. Public repository only:
+# macOS minutes are not free on a private one, and the model's release asset
+# is public.
+name: Verify
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: verify-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Where scripts/fetch-model.sh puts the model; cached by its pinned hashes.
+  MODEL_PATHS: |
+    app/ListenArc/Resources/StructureModel/StructureModel.mlpackage/Data/com.apple.CoreML/weights
+    app/ListenArc/Resources/StructureModel/merges.bin
+
+jobs:
+  fast:
+    if: ${{ !github.event.repository.private }}
+    # Needs Xcode 27 (iOS 26 SDK) on the runner image.
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            ad-detection-model/requirements.txt
+            scripts/requirements-test.txt
+      - run: python -m pip install -r ad-detection-model/requirements.txt -r scripts/requirements-test.txt
+      - uses: actions/cache@v4
+        with:
+          path: ${{ env.MODEL_PATHS }}
+          key: structure-model-${{ hashFiles('scripts/structure-model.json') }}
+      - run: scripts/fetch-model.sh
+      - run: scripts/verify.sh fast
+
+  simulator:
+    if: ${{ !github.event.repository.private }}
+    runs-on: macos-26
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: brew install xcodegen
+      - uses: actions/cache@v4
+        with:
+          path: ${{ env.MODEL_PATHS }}
+          key: structure-model-${{ hashFiles('scripts/structure-model.json') }}
+      - run: scripts/fetch-model.sh
+      - run: scripts/verify.sh simulator

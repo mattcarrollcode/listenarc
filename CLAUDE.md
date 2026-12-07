@@ -19,6 +19,7 @@ Start with [README.md](README.md) (map, build, release) and [docs/](docs/README.
 ## Build and test
 
 ```sh
+scripts/fetch-model.sh   # the structure model's weights, from a GitHub Release
 xcodegen generate --spec app/project.yml --project app
 PATH="$PWD/ad-detection-model/.venv/bin:$PATH" scripts/verify.sh all
 ```
@@ -39,6 +40,11 @@ git-ignored `.secrets/`; `.env` points at them. Never commit or paste secrets.
 - Detection is English-only by decision.
 - Human32 (`ad-detection-model/data/human32`) is graded once and never used for
   fitting, calibration or selection.
-- Model weights and the bundled Core ML model are in Git LFS.
+- The bundled model's large files are not in Git: `scripts/fetch-model.sh`
+  downloads them (pinned in `scripts/structure-model.json`). They are under the
+  Gemma Terms (`NOTICE`, `LICENSES/`); the code is Apache-2.0.
+- Never commit transcripts of real podcasts; fixtures use synthetic text.
+- Signing team and app identifiers live in `app/Config/ListenArc.xcconfig`
+  (override in the git-ignored `Local.xcconfig`), never in `project.yml`.
 - Code comments explain why, briefly. Match the surrounding style.
 - Commit one coherent change at a time; run the relevant tier before committing.
