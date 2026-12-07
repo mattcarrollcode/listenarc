@@ -1,6 +1,8 @@
 # Ad model: what's next
 
-Status: active, September 30, 2026.
+Status: superseded December 6, 2026. The structure model replaced ModernBERT
+([STRUCTURE-MODEL-APP.md](../STRUCTURE-MODEL-APP.md)); the code is under the
+`archive/modernbert-and-fm-chapters` tag. Links below are as written.
 
 The timed ModernBERT model (seed 20260926 epoch 5, the lowest development
 false-skip rate; decoder threshold +0.5, temperature 0.75) runs in every build,
