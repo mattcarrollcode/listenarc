@@ -17,6 +17,9 @@ no dependencies.
 `vercel.json` redirects. It goes to `/support#beta` until the public TestFlight
 link exists; then set the redirect's `destination` to that link.
 
+**Source**: every footer links to `/source`, which `vercel.json` redirects to
+the GitHub repository; change the repository URL there only.
+
 **Deploying**: Vercel deploys this folder on every push to `main` (see
 [docs/release.md](../../docs/release.md#website)). `.vercelignore` keeps this
 README, the tests and the image script off the site.

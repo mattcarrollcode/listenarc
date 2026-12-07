@@ -209,3 +209,14 @@ test('every page shares the site chrome and sends Join the beta through /beta', 
   assert.ok(vercel.redirects.some((redirect) => redirect.source === '/beta'));
   assert.doesNotMatch(css, /fonts\.googleapis/);
 });
+
+test('every page links to the source through /source', () => {
+  const pages = ['index.html', 'privacy.html', 'support.html', 'press.html', '404.html'];
+  for (const name of pages) {
+    const page = fs.readFileSync(path.join(websiteRoot, name), 'utf8');
+    assert.match(page, /<a href="\/source">Source<\/a>/, name);
+  }
+  const vercel = JSON.parse(fs.readFileSync(path.join(websiteRoot, 'vercel.json'), 'utf8'));
+  const source = vercel.redirects.find((redirect) => redirect.source === '/source');
+  assert.match(source.destination, /^https:\/\/github\.com\//);
+});
