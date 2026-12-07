@@ -17,8 +17,8 @@ The app is ListenArc, my podcast player. The small model splits an episode
 into chapters, gives each one a type (ad, intro, content and so on) and a
 title.
 
-**Key:** 🟢 delightful · 🟡 frustrating · 🔴 I would have quit here if I didn't
-need this working
+**Key:** 🟢 delightful · 🟡 frustrating · 🟠 serious, cost real time or money ·
+🔴 I would have quit here if I didn't need this working
 
 ## Summary
 
@@ -36,11 +36,11 @@ need this working
 - 🔴 Getting a TPU and keeping it burned the better part of a day. It took
   far more effort than renting a GPU on RunPod. This is the main point of
   this log, so it has [its own section](#the-biggest-problem-getting-and-holding-a-tpu).
-- 🔴 On v6e, every prompt over about 31K tokens came back as fluent prose. I
+- 🟠 On v6e, every prompt over about 31K tokens came back as fluent prose. I
   asked for JSON. No error, no warning. 139 episodes and about $9 went to it. It
   matches a kernel bug that was fixed in June 2026, but the image named after
   Gemma 4 still had it.
-- 🔴 T5Gemma 2 has no JAX checkpoint or JAX model code. I had to port the model
+- 🟠 T5Gemma 2 has no JAX checkpoint or JAX model code. I had to port the model
   from the Hugging Face source to train it in JAX.
 - 🟡 Getting vLLM TPU to serve took five fixes, at 11–13 minutes per try
   before the server answered.
@@ -195,7 +195,7 @@ vllm serve google/gemma-4-31B-it --tensor-parallel-size $N \
   dropped. The TPU went ACTIVE and started billing anyway. It happened once in
   us-central1-b and twice more during the retry. I ended up writing code that
   resends the delete every minute until the request is really gone.
-- 🔴 The prose answers. A v6e-4 in europe-west4-a took 155 of the longer
+- 🟠 The prose answers. A v6e-4 in europe-west4-a took 155 of the longer
   prompts, and 137 came back as prose. One started "This episode features
   astronomer Chris Lintott…". I asked for JSON. Every sample and every greedy
   retry for those episodes was prose. vLLM logged nothing wrong.
@@ -238,7 +238,7 @@ fit.
 T5Gemma 2 270M-270M fits what I need: a bidirectional encoder to label every
 word, a decoder to write titles, and it's small enough for a phone.
 
-- 🔴 There's no JAX checkpoint and no JAX model code for it. Gemma has Flax
+- 🟠 There's no JAX checkpoint and no JAX model code for it. Gemma has Flax
   checkpoints on Kaggle and the `gemma` JAX library. T5Gemma 2 ships only as
   PyTorch safetensors for Hugging Face Transformers. My options were PyTorch on
   TPU or porting the model. I ported it.
@@ -335,7 +335,7 @@ on June 12, 2026. The `gemma4` tag is vLLM 0.17.2 from Gemma 4's launch.
 
 - 🟢 The issue was well written. It named the conditions, measured the effect on
   Gemma 3 and Gemma 4, and linked the fix.
-- 🔴 I pinned an image tag named after the model I was serving, and it froze me
+- 🟠 I pinned an image tag named after the model I was serving, and it froze me
   on launch-day bugs. Nothing told me a newer image existed or that this one had
   a known correctness bug.
 
