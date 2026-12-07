@@ -5,4 +5,4 @@ transformers==4.56.2
 tokenizers==0.22.2
 safetensors==0.8.0
 numpy==2.2.6
-huggingface-hub==0.35.3
+huggingface-hub==2.6.0
