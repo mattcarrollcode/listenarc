@@ -5,6 +5,7 @@ Reference docs describe how things work today; `plans/` holds work still to do.
 | Document | What it covers |
 | --- | --- |
 | [app.md](app.md) | How the app behaves: preparation, background work, ad detection, chapters, backup and sync, Apple Watch, export compatibility. |
+| [structure-model.md](structure-model.md) | The episode-structure model: the pipeline, task framing, base model, labels, training, decoding, the iPhone, results, and what to explore next. |
 | [design-system.md](design-system.md) | Brand, colors, type, components, widgets, screenshot launch arguments. |
 | [testing.md](testing.md) | Verification tiers, pre-merge receipt, Watch development installs, limits of automation. |
 | [diagnostics.md](diagnostics.md) | Opt-in diagnostic logging: privacy, capture, offline reader. |
