@@ -91,6 +91,9 @@ actor StructureModel {
     /// and ads. `duration` must be the transcribed asset's (or nil).
     func analyze(transcript: [TranscriptSegment], duration: Double?, checkpoint: StructureCheckpointStore?,
                  progress: (@Sendable (Double) -> Void)? = nil) async throws -> StructureAnalysis {
+        // Also when cancelled: the store keeps this actor, and the GPU copy
+        // holds the weights a second time.
+        defer { releaseGPU() }
         try Task.checkCancellation()
         let (text, words) = try ModelTranscript.build(transcript)
         let textHash = SHA256.hash(data: Data(text.utf8)).map { String(format: "%02x", $0) }.joined()
@@ -101,7 +104,15 @@ actor StructureModel {
         let plan = try StructurePlan(text: text, words: words, tokenizer: tokenizer,
                                      length: config.window.length, overlap: config.window.overlap)
         let vectors = TimeFeatures.vectors(words: words, duration: duration)
-        let key = "\(version)|\(textHash)|\(duration.map { String($0) } ?? "none")"
+        // Everything the windows are computed from: the same words with other
+        // timings (a new transcription) give other time features.
+        var timing = SHA256()
+        for word in words {
+            withUnsafeBytes(of: word.start) { timing.update(bufferPointer: $0) }
+            withUnsafeBytes(of: word.end) { timing.update(bufferPointer: $0) }
+        }
+        let timingHash = timing.finalize().prefix(8).map { String(format: "%02x", $0) }.joined()
+        let key = "\(version)+\(StructureModelVersion.input)|\(textHash)|\(timingHash)|\(duration.map { String($0) } ?? "none")"
         let kinds = ChapterKind.allCases.count
         var state = checkpoint?.load(key: key, words: words.count, kinds: kinds)
             ?? StructureCheckpoint(key: key, windows: 0, words: words.count, kinds: kinds)
@@ -122,7 +133,6 @@ actor StructureModel {
             checkpoint?.save(state)
             progress?(Double(index + 1) / Double(plan.windows.count))
         }
-        releaseGPU()
         let elapsed = started.duration(to: .now)
         Diagnostics.emit("structure.encode", outcome: "succeeded", fields: [
             "windows": "\(plan.windows.count)", "gpu_windows": "\(gpuWindows)",
@@ -154,6 +164,7 @@ actor StructureModel {
     /// share one encoder pass.
     func titles(transcript: [TranscriptSegment], duration: Double?, record: StructureRecord, pending: [Int],
                 save: @Sendable (Int, String) async throws -> Void) async throws {
+        defer { releaseGPU() }
         guard !pending.isEmpty else { return }
         let (text, words) = try ModelTranscript.build(transcript)
         let textHash = SHA256.hash(data: Data(text.utf8)).map { String(format: "%02x", $0) }.joined()
@@ -194,7 +205,6 @@ actor StructureModel {
                 try await save(chapter, String(title.prefix(80)))
             }
         }
-        releaseGPU()
     }
 
     /// Greedy decoding without a cache, as `structure_model.chapters.title`:

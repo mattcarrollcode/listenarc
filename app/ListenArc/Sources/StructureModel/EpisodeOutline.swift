@@ -37,6 +37,7 @@ struct EpisodeOutline: Equatable {
                      skipped: skipsAds && active.contains(ad.persistentModelID)
                         && !isHeard(ad.start, ad.end, heard))
             }
+        let skipsChapters = episode.chapterTypesMatchAudio
         let chapters = episode.chapters
             .map { (start: $0.start, kind: $0.typeRaw) }
             .filter { $0.start.isFinite }
@@ -47,7 +48,8 @@ struct EpisodeOutline: Equatable {
             let end = index + 1 < chapters.count ? chapters[index + 1].start : episode.duration
             guard end > chapter.start else { continue }
             spans.append(Span(start: chapter.start, end: end, kind: kind,
-                              skipped: types.contains(kind: kind) && !isHeard(chapter.start, end, heard)))
+                              skipped: skipsChapters && types.contains(kind: kind)
+                                && !isHeard(chapter.start, end, heard)))
         }
         spans.sort { $0.start < $1.start }
         let skipped = PlaybackSkipPolicy.merged(spans.filter(\.skipped).map {

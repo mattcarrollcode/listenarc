@@ -106,13 +106,19 @@ struct WatchAdCorrection: Codable, Equatable, Sendable {
     var episodeID: String
     var assetIdentity: String
     var ads: [WatchEpisode.Ad]
+    /// The chapters now, when they changed since the episode was sent (titles
+    /// are written after an episode can already be on the watch). Nil from
+    /// older builds, and when only the ads changed.
+    var chapters: [WatchEpisode.Chapter]? = nil
 
     func applying(to episode: WatchEpisode) -> WatchEpisode? {
         guard episode.id == episodeID, !assetIdentity.isEmpty,
               episode.assetIdentity == assetIdentity,
-              ads.allSatisfy({ $0.start.isFinite && $0.end.isFinite && $0.start >= 0 && $0.end > $0.start }) else { return nil }
+              ads.allSatisfy({ $0.start.isFinite && $0.end.isFinite && $0.start >= 0 && $0.end > $0.start }),
+              (chapters ?? []).allSatisfy({ $0.start.isFinite && $0.start >= 0 }) else { return nil }
         var result = episode
         result.ads = ads
+        if let chapters { result.chapters = chapters }
         return result
     }
 }

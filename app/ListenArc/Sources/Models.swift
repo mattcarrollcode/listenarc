@@ -261,6 +261,17 @@ enum UserOverride: Int, Codable, Sendable { case none = 0, notAnAd, adjusted }
             .sorted { $0.start < $1.start }
     }
 
+    /// Chapter starts and types for skipping by type. Like the ads, empty
+    /// once a different recording replaced the analyzed one: a dynamic
+    /// enclosure can move every chapter.
+    var skippableChapters: [(start: Double, kind: Int?)] {
+        chapterTypesMatchAudio ? chapters.map { (start: $0.start, kind: $0.typeRaw) } : []
+    }
+
+    var chapterTypesMatchAudio: Bool {
+        analysisAssetIdentity == nil || analysisAssetIdentity == currentAssetIdentity
+    }
+
     init(guid: String, title: String, subtitle: String = "", pubDate: Date,
          duration: Double, enclosureURL: String, enclosureLength: Int64 = 0) {
         self.guid = guid

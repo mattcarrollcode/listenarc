@@ -55,6 +55,8 @@ final class WatchSync: NSObject {
         var assetIdentity: String?
         var modifiedAt: Date?
         var selection: Double?
+        /// Nil for copies recorded before chapters were tracked.
+        var chapters: [WatchEpisode.Chapter]?
     }
 
     /// The file and ads each episode went to the watch with, so an ad
@@ -255,12 +257,17 @@ final class WatchSync: NSObject {
                   (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate == modifiedAt
             else { continue }
             let ads = WatchEpisode.flatten(watchAds(episode))
-            guard ads != copy.ads else { continue }
+            let chapters = watchChapters(episode)
+            // A copy recorded before chapters were tracked gets them once.
+            let chaptersChanged = copy.chapters != chapters
+            guard ads != copy.ads || chaptersChanged else { continue }
             let correction = WatchAdCorrection(episodeID: id,
-                assetIdentity: episode.currentAssetIdentity, ads: watchAds(episode))
+                assetIdentity: episode.currentAssetIdentity, ads: watchAds(episode),
+                chapters: chaptersChanged ? chapters : nil)
             guard channel.enqueue(correction, kind: "ads", key: "ads:\(id)") else { continue }
             corrected += 1
             copy.ads = ads
+            copy.chapters = chapters
             sent[id] = copy
         }
         let sending = sendingIDs
@@ -275,9 +282,15 @@ final class WatchSync: NSObject {
         let types = episode.skipTypes
         let ads = types.contains(.ad) ? PlaybackSkipPolicy.validSegments(episode.activeAdSegments) : []
         let chapters = PlaybackSkipPolicy.chapterSegments(
-            episode.chapters.map { (start: $0.start, kind: $0.typeRaw) },
+            episode.skippableChapters,
             duration: episode.duration > 0 ? episode.duration : nil, types: types)
         return PlaybackSkipPolicy.merged(ads + chapters).map { WatchEpisode.Ad(start: $0.start, end: $0.end) }
+    }
+
+    private func watchChapters(_ episode: Episode) -> [WatchEpisode.Chapter] {
+        episode.chapters
+            .sorted { $0.start < $1.start }
+            .map { WatchEpisode.Chapter(start: $0.start, title: $0.displayTitle, type: $0.typeRaw) }
     }
 
     private func fileSize(_ url: URL) -> Int? {
@@ -350,9 +363,7 @@ final class WatchSync: NSObject {
             duration: episode.duration,
             published: episode.pubDate,
             ads: watchAds(episode),
-            chapters: episode.chapters
-                .sorted { $0.start < $1.start }
-                .map { WatchEpisode.Chapter(start: $0.start, title: $0.displayTitle, type: $0.typeRaw) },
+            chapters: watchChapters(episode),
             position: episode.playPosition,
             played: episode.isPlayed,
             managed: managed,
@@ -377,7 +388,8 @@ final class WatchSync: NSObject {
             sent[episode.episodeID] = SentCopy(bytes: bytes, ads: WatchEpisode.flatten(payload.ads),
                 assetIdentity: episode.currentAssetIdentity,
                 modifiedAt: (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate,
-                selection: episode.watchRequestedAt?.timeIntervalSince1970)
+                selection: episode.watchRequestedAt?.timeIntervalSince1970,
+                chapters: payload.chapters)
         }
         persist()
         Diagnostics.emit("watch.send", outcome: "started", episode: episode.episodeID,

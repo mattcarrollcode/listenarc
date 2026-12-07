@@ -440,13 +440,15 @@ final class PlayerService: NSObject {
         refreshChapterSkips(for: episode)
     }
 
-    /// Rebuilt when the chapters or the episode's skip types change.
+    /// Rebuilt when the chapters or the episode's skip types change. Kept one
+    /// per chapter, unmerged, so "Don't skip this one" and tapping a chapter
+    /// act on that chapter and not on its skipped neighbors.
     private func refreshChapterSkips(for episode: Episode) {
         let types = episode.skipTypes
         chapterSkipTypes = types.rawValue
-        chapterSkipSegments = PlaybackSkipPolicy.merged(PlaybackSkipPolicy.chapterSegments(
-            episode.chapters.map { (start: $0.start, kind: $0.typeRaw) },
-            duration: assetDuration ?? Self.validDuration(episode.duration), types: types))
+        chapterSkipSegments = PlaybackSkipPolicy.chapterSegments(
+            episode.skippableChapters,
+            duration: assetDuration ?? Self.validDuration(episode.duration), types: types)
     }
 
     /// What to skip now: ads (with the global switch) and skipped chapters.
@@ -460,7 +462,7 @@ final class PlayerService: NSObject {
             ads.removeAll { EpisodeOutline.isHeard($0.start, $0.end, heardSpans) }
             chapters.removeAll { EpisodeOutline.isHeard($0.start, $0.end, heardSpans) }
         }
-        return chapters.isEmpty ? ads : PlaybackSkipPolicy.merged(ads + chapters)
+        return PlaybackSkipPolicy.merged(ads + chapters)
     }
 
     private func refreshChapters() {

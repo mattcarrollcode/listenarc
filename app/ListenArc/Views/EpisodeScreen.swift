@@ -505,7 +505,9 @@ struct EpisodeScreen: View {
                 let skipped = outline.skips(row.start, row.end)
                 Button {
                     if !isCurrent { guard player.load(episode) else { return } }
-                    player.seek(to: row.start)
+                    // A skipped row plays to its end, ads included (the player's own
+                    // lookup knows only chapter skips).
+                    player.seek(to: row.start, suppressSkippingUntil: skipped ? row.end : nil)
                 } label: {
                     outlineRowLabel(row, playing: playing, skipped: skipped)
                 }

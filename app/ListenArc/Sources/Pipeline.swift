@@ -902,7 +902,11 @@ final class Pipeline {
         var degradation: String?
         // Detection is English-only by decision: other transcripts get
         // publisher and embedded chapters and no ads.
-        if await Self.transcriptIsEnglish(languageCode: episode.podcast?.transcriptLanguageCode) {
+        let english = await Self.transcriptIsEnglish(languageCode: episode.podcast?.transcriptLanguageCode)
+        // The episode may have been deleted while the locale resolved.
+        try Task.checkCancellation()
+        try ensureLive(episodeID)
+        if english {
             let span = Self.analysisEncoded - Self.analysisModelReady
             let analysis = try await model.analyze(
                 transcript: transcript, duration: episode.transcriptTimingDuration,
