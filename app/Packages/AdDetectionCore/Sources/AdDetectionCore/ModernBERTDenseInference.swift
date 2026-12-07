@@ -96,6 +96,11 @@ public struct ModernBERTDetectedInterval: Codable, Equatable, Sendable {
         case start, end, startScore = "start_score", endScore = "end_score"
         case startUncertainty = "start_uncertainty", endUncertainty = "end_uncertainty"
     }
+    public init(start: Double, end: Double, startScore: Double, endScore: Double,
+                startUncertainty: Double, endUncertainty: Double) {
+        self.start = start; self.end = end; self.startScore = startScore; self.endScore = endScore
+        self.startUncertainty = startUncertainty; self.endUncertainty = endUncertainty
+    }
 }
 
 /// The arithmetic shared by the app's Core ML adapter and parity replay.

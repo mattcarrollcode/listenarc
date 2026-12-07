@@ -19,6 +19,7 @@ let package = Package(
         .testTarget(
             name: "AdDetectionCoreTests",
             dependencies: ["AdDetectionCore", "AdEngineReplay"],
-            // Frozen lexical transcripts and snapshots, read by path.
-            exclude: ["Golden"]),
+            // Frozen lexical transcripts and snapshots, and the structure
+            // model parity fixture, read by path.
+            exclude: ["Golden", "Fixtures"]),
     ])
