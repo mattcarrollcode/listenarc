@@ -87,13 +87,24 @@ struct PlaybackInterruptionPolicy: Equatable, Sendable {
     mutating func reset() { shouldResume = false }
 }
 
-/// The skip rule itself is shared with Apple Watch (Shared/SkipPolicy.swift);
-/// only reading the store's segments is iPhone-specific.
-extension PlaybackSkipPolicy {
-    static func validSegments(_ segments: [AdSegment]) -> [Segment] {
-        merged(segments.compactMap { segment in
-            segment.override == .notAnAd ? nil : Segment(start: segment.start, end: segment.end)
-        })
+extension SkipTypes {
+    /// Where the app's own choice is kept. A string so it syncs with the
+    /// other portable preferences.
+    static let appKey = "skipTypes"
+
+    /// What every show skips unless it or an episode chooses otherwise.
+    static var app: SkipTypes { app(UserDefaults.standard) }
+
+    static func app(_ defaults: UserDefaults) -> SkipTypes {
+        if let raw = defaults.string(forKey: appKey).flatMap(Int.init) { return SkipTypes(rawValue: raw) }
+        // Before skip types the app had one "Skip ads" switch.
+        return defaults.object(forKey: "skipAds") as? Bool == false ? [] : .adsOnly
+    }
+
+    static func setApp(_ types: SkipTypes, _ defaults: UserDefaults = .standard) {
+        defaults.set(String(types.rawValue), forKey: appKey)
+        // Older versions on the listener's other devices read this one.
+        defaults.set(types.contains(.ad), forKey: "skipAds")
     }
 }
 

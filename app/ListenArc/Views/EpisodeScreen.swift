@@ -55,7 +55,7 @@ struct EpisodeScreen: View {
 
     /// What changes which spans are skipped.
     private var outlineKey: String {
-        [episode?.episodeID ?? "", "\(episode?.skipTypes.rawValue ?? 0)", "\(player.skipAdsEnabled)",
+        [episode?.episodeID ?? "", "\(episode?.skipTypes.rawValue ?? 0)", "\(player.skipTypes.rawValue)",
          "\(isCurrent ? player.heardSpans.count : -1)", "\(sortedChapters.count)"].joined(separator: ":")
     }
 
@@ -188,7 +188,7 @@ struct EpisodeScreen: View {
             }
 
             ArcTimeline(duration: max(player.duration, episode.duration),
-                        chapterStarts: sortedChapters.map(\.start),
+                        chapterStarts: outlineRows(episode).map(\.start),
                         spans: outline.spans) { time in
                 // This fires at 4 Hz; assign only on a real change so
                 // the screen is not rebuilt with every tick.
@@ -196,8 +196,9 @@ struct EpisodeScreen: View {
                 if next !== currentChapter { currentChapter = next }
             }
 
-            if let chapter = currentChapter {
-                currentChapterRow(chapter, proxy: proxy)
+            if let chapter = currentChapter,
+               let row = outlineRows(episode).first(where: { $0.chapters.contains { $0 === chapter } }) {
+                currentChapterRow(row, proxy: proxy)
                     .padding(.top, -6)
             }
 
@@ -207,8 +208,8 @@ struct EpisodeScreen: View {
         .frame(maxWidth: .infinity)
     }
 
-    /// The chapter playing, with its type, between previous and next.
-    private func currentChapterRow(_ chapter: Chapter, proxy: ScrollViewProxy) -> some View {
+    /// The row playing, as the chapter list names it, between previous and next.
+    private func currentChapterRow(_ row: OutlineRow, proxy: ScrollViewProxy) -> some View {
         HStack(spacing: 4) {
             Button { player.seekToPreviousChapter() } label: {
                 Image(systemName: "chevron.backward").frame(width: 32, height: 32)
@@ -219,11 +220,11 @@ struct EpisodeScreen: View {
                 withAnimation { proxy.scrollTo(Anchor.chapters, anchor: .top) }
             } label: {
                 HStack(spacing: 6) {
-                    Text(chapter.displayTitle)
+                    Text(row.title)
                         .font(.footnote.weight(.semibold))
                         .foregroundStyle(Palette.secondary)
                         .lineLimit(1)
-                    if chapter.kind != .content { ChapterKindBadge(kind: chapter.kind) }
+                    if row.kind != .content, row.kind != .ad { ChapterKindBadge(kind: row.kind) }
                 }
             }
             .accessibilityHint("Shows all chapters")
@@ -458,41 +459,8 @@ struct EpisodeScreen: View {
         }
     }
 
-    /// One row of the outline: a chapter, or back-to-back ads as one break.
-    private struct OutlineRow: Identifiable {
-        let chapters: [Chapter]
-        let start: Double
-        let end: Double
-        var id: Double { start }
-        var kind: ChapterKind { chapters[0].kind }
-
-        /// An ad break is named by its sponsors: "Ad · U.S. Bank, AT&T".
-        var title: String {
-            guard kind == .ad else { return chapters[0].displayTitle }
-            var seen = Set<String>()
-            // An ad whose title is not written yet reads as its type.
-            let names = chapters.map(\.title).filter {
-                !$0.isEmpty && $0 != ChapterKind.ad.displayName && seen.insert($0).inserted
-            }
-            return names.isEmpty ? "Ad break" : "Ad · " + names.joined(separator: ", ")
-        }
-    }
-
     private func outlineRows(_ episode: Episode) -> [OutlineRow] {
-        var groups: [[Chapter]] = []
-        for chapter in sortedChapters {
-            if chapter.kind == .ad, let last = groups.last?.last, last.kind == .ad {
-                groups[groups.count - 1].append(chapter)
-            } else {
-                groups.append([chapter])
-            }
-        }
-        let duration = max(player.duration, episode.duration)
-        return groups.indices.map { index in
-            let end = index + 1 < groups.count ? groups[index + 1][0].start : duration
-            return OutlineRow(chapters: groups[index], start: groups[index][0].start,
-                              end: max(groups[index][0].start, end))
-        }
+        OutlineRow.rows(sortedChapters, duration: max(player.duration, episode.duration))
     }
 
     private func chapterList(_ episode: Episode) -> some View {
@@ -505,8 +473,8 @@ struct EpisodeScreen: View {
                 let skipped = outline.skips(row.start, row.end)
                 Button {
                     if !isCurrent { guard player.load(episode) else { return } }
-                    // A skipped row plays to its end, ads included (the player's own
-                    // lookup knows only chapter skips).
+                    // A skipped row plays to its end, then skipping resumes. (An
+                    // episode just loaded has no skip plan yet to look this up in.)
                     player.seek(to: row.start, suppressSkippingUntil: skipped ? row.end : nil)
                 } label: {
                     outlineRowLabel(row, playing: playing, skipped: skipped)
@@ -715,7 +683,7 @@ struct EpisodeScreen: View {
             outline = .empty
             return
         }
-        outline = EpisodeOutline.of(episode, skipAdsEnabled: player.skipAdsEnabled,
+        outline = EpisodeOutline.of(episode, duration: max(player.duration, episode.duration),
                                     heard: isCurrent ? player.heardSpans : [])
     }
 

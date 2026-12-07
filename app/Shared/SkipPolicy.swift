@@ -67,20 +67,6 @@ enum PlaybackSkipPolicy {
         var duration: Double { to - from }
     }
 
-    /// Chapters of the types in `types` (ads aside: those are the detected
-    /// ad segments), each running to the next chapter or the end.
-    static func chapterSegments(_ chapters: [(start: Double, kind: Int?)], duration: Double?,
-                                types: SkipTypes) -> [Segment] {
-        let sorted = chapters.filter { $0.start.isFinite && $0.start >= 0 }.sorted { $0.start < $1.start }
-        return sorted.indices.compactMap { index in
-            let chapter = sorted[index]
-            guard chapter.kind != 6, types.contains(kind: chapter.kind) else { return nil }
-            let end = index + 1 < sorted.count ? sorted[index + 1].start : duration
-            guard let end, end.isFinite, end > chapter.start else { return nil }
-            return Segment(start: chapter.start, end: end, kind: chapter.kind)
-        }
-    }
-
     /// Valid segments, sorted, with tiny seams merged.
     static func merged(_ segments: [Segment]) -> [Segment] {
         let sorted = segments

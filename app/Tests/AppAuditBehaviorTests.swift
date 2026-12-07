@@ -4,16 +4,34 @@ import SwiftData
 
 @MainActor
 final class AppAuditBehaviorTests: XCTestCase {
-    func testPlaybackSegmentsRejectInvalidRowsAndCoalesceSmallSeams() {
-        let first = AdSegment(start: 10, end: 20)
-        let tail = AdSegment(start: 20.5, end: 31)
-        let rejected = AdSegment(start: 40, end: 60)
-        rejected.override = .notAnAd
-        let invalid = AdSegment(start: 80, end: 70)
+    /// The model's chapters skip whole ad breaks, edge to edge, rather than
+    /// the detector's tighter segments with audio playing between them.
+    func testSkipsFollowTheChapterRows() throws {
+        let container = try ModelContainer(
+            for: Schema([Podcast.self, Episode.self, AdSegment.self, Chapter.self, Annotation.self]),
+            configurations: ModelConfiguration(isStoredInMemoryOnly: true, cloudKitDatabase: .none))
+        let context = container.mainContext
+        let episode = Episode(guid: "rows", title: "Rows", pubDate: .now, duration: 300,
+                              enclosureURL: "https://example.com/rows.mp3")
+        context.insert(episode)
+        episode.setSkipTypes([.ad, .outro])
+        episode.chapters = [Chapter(start: 0, title: "Show", kind: .content),
+                            Chapter(start: 100, title: "U.S. Bank", kind: .ad),
+                            Chapter(start: 130, title: "Hotels.com", kind: .ad),
+                            Chapter(start: 200, title: "More show", kind: .content),
+                            Chapter(start: 280, title: "Bye", kind: .outro)]
+        let notAnAd = AdSegment(start: 160, end: 170)
+        notAnAd.override = .notAnAd
+        episode.adSegments = [AdSegment(start: 104, end: 125), AdSegment(start: 133, end: 195), notAnAd]
+        try context.save()
 
-        XCTAssertEqual(
-            PlaybackSkipPolicy.validSegments([tail, rejected, invalid, first]),
-            [PlaybackSkipPolicy.Segment(start: 10, end: 31)])
+        let skipped = EpisodeOutline.plan(episode, duration: 300).filter(\.skipped)
+        XCTAssertEqual(skipped.map { [$0.start, $0.end] }, [[100, 160], [170, 200], [280, 300]])
+
+        // Publisher chapters carry no ad breaks: the detected ads are skipped.
+        for chapter in episode.chapters { chapter.source = .publisher }
+        let detected = EpisodeOutline.plan(episode, duration: 300).filter(\.skipped)
+        XCTAssertEqual(detected.map { [$0.start, $0.end] }, [[104, 125], [133, 195], [280, 300]])
     }
 
     func testUndoSuppressionCoversTheRestOfTheSkippedSegment() {

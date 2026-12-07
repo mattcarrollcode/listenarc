@@ -26,13 +26,19 @@ struct SettingsView: View {
                         Text(SpeedSheet.label($0)).tag($0)
                     }
                 }
-                Toggle("Skip ads", isOn: Binding(
-                    get: { player.skipAdsEnabled },
-                    set: { player.skipAdsEnabled = $0 }))
             } header: {
                 Text("Playback")
+            }
+
+            Section {
+                SkipChoiceRows(types: player.skipTypes) { types in
+                    player.skipTypes = types
+                    WatchSync.shared.sync()
+                }
+            } header: {
+                Text("Skip")
             } footer: {
-                Text("Skipped ads show on the timeline and in the transcript, and every skip can be undone. To skip intros, outros, promos and more, open a show's settings.")
+                Text("For every show. A show's settings can choose differently, and so can an episode. Skips show on the timeline and in the chapters, and every skip can be undone.")
             }
 
             Section {

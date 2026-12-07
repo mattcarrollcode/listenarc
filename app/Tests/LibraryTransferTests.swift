@@ -65,10 +65,10 @@ import LibraryTransferCore
         XCTAssertEqual(episode.annotations.count, 1)
         XCTAssertNil(episode.audioSHA256)
         XCTAssertNil(episode.annotations.first?.transferID)
-        // Structure-model fields arrive empty: no record, and ads-only skipping.
+        // Structure-model fields arrive empty: no record, and the app's skip choices.
         XCTAssertNil(episode.structureJSON)
         XCTAssertNil(episode.skipTypesRaw)
-        XCTAssertEqual(episode.skipTypes, .adsOnly)
+        XCTAssertEqual(episode.skipTypes, .app)
     }
     private func container(at url: URL? = nil) throws -> ModelContainer {
         let schema = LibrarySchema.current

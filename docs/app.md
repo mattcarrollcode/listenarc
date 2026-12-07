@@ -62,14 +62,21 @@ gets publisher and embedded chapters only, and no ads.
   show are muted blocks, ads are solid. The chapter list shows each chapter's
   time, title, duration and a badge for any type but content; back-to-back ad
   chapters collapse into one "Ad break" row.
-- **Skipping:** a show's settings have a Skip section with a toggle per type
-  (`Podcast.skipTypes`, `SkipTypes` in `app/Shared/SkipPolicy.swift`); only ads
-  are on by default. An episode's ⋯ → **Skip in this episode…** overrides the
-  show for that episode (`Episode.skipTypes`). Settings keeps one **Skip ads**
-  switch for every show. Ads skip by their detected segments; every other type
-  skips from its chapter's start to the next. A chapter's context menu has
-  **Don't skip this one** (for the current playback) and **Skip <type> in this
-  show**. The toast names what it skipped, and Undo plays it.
+- **Skipping:** Settings has a Skip section with a toggle per type
+  (`SkipTypes.app`, `SkipTypes` in `app/Shared/SkipPolicy.swift`); only ads
+  are on by default. A show's settings can use the app's choices or their own
+  (`Podcast.skipTypes`), and an episode's ⋯ → **Skip in this episode…** can
+  override both (`Episode.skipTypes`).
+- **What is skipped is what the chapter list shows** (`EpisodeOutline.plan`,
+  read by the player, the timeline, the transcript and the Watch). With the
+  model's chapters, each skipped row goes from its start to the next row's,
+  and back-to-back ads are one row, so no audio plays between ads and none of
+  an ad's edges is heard. The detector's segments then add only the
+  listener's own marks, and a part marked "Not an ad" plays. Without the
+  model's chapters (publisher chapters, other languages, older analyses), ads
+  skip by their detected segments. A row's context menu has **Don't skip this
+  one** (for the current playback) and **Skip <type> in this show**. The toast
+  names what it skipped, and Undo plays it.
 - **Compute:** the compiled model is cached in Caches, keyed by model hash and
   OS build. The foreground uses the GPU and the background the CPU; never the
   Neural Engine. The Simulator cannot load the multifunction model on the GPU

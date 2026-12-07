@@ -56,8 +56,10 @@ public struct PortablePreferences: Codable, Equatable, Sendable {
         "skipAds", "skipModelBlocks", "transcriptChapterIndexExpanded", "hasSeenWelcome"
     ]
     /// `selectedTab` (and `skipModelBlocks` above) are no longer written but
-    /// stay allowed so older archives still validate. Playlists travel as JSON text.
-    public static let stringKeys: Set<String> = ["playedRetention", "selectedTab", "playlists.v1", "pinnedPlaylist"]
+    /// stay allowed so older archives still validate. Playlists travel as JSON
+    /// text, the app's skip types as their bit set in text.
+    public static let stringKeys: Set<String> = [
+        "playedRetention", "selectedTab", "playlists.v1", "pinnedPlaylist", "skipTypes"]
     public static let numberKeys: Set<String> = ["defaultRate"]
     public func validate() throws {
         guard Set(booleans.keys).isSubset(of: Self.boolKeys),

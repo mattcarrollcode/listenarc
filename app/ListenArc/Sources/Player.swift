@@ -1,3 +1,4 @@
+import AdDetectionCore
 import Foundation
 import Observation
 import SwiftData
@@ -55,8 +56,13 @@ final class PlayerService: NSObject {
             if isPlaying { transport.setRate(Self.validRate(rate)) }
         }
     }
-    var skipAdsEnabled: Bool = true {
-        didSet { UserDefaults.standard.set(skipAdsEnabled, forKey: "skipAds") }
+    /// The app's skip types, for shows and episodes without their own.
+    var skipTypes: SkipTypes = .adsOnly {
+        didSet {
+            guard !restoringPreferences, oldValue != skipTypes else { return }
+            Diagnostics.emit("settings.app_skip", fields: ["types": "\(skipTypes.rawValue)"])
+            SkipTypes.setApp(skipTypes)
+        }
     }
 
     /// Pauses at a moment, or when the episode ends instead of advancing.
@@ -78,14 +84,14 @@ final class PlayerService: NSObject {
     private let queueStore: PlaybackQueueStore
     private var eventGate = PlaybackEventGate()
     private var interruptionPolicy = PlaybackInterruptionPolicy()
-    /// The current episode's ads.
-    private var playbackSegments: [PlaybackSegment] = []
-    /// Chapters of the types skipped in the current episode, and the
-    /// `SkipTypes` they were built for.
-    private var chapterSkipSegments: [PlaybackSegment] = []
-    private var chapterSkipTypes: Int?
-    /// Sorted chapter starts of the current episode, for chapter stepping and
-    /// Now Playing. Refreshed on load and when the episode's chapters change.
+    /// What the current episode skips, one span per chapter row as the list
+    /// shows it (`EpisodeOutline.plan`), and the `SkipTypes` it was built for.
+    /// Nil types: the loaded file is not the analyzed one, so nothing is.
+    private var skipPlan: [PlaybackSegment] = []
+    private var skipPlanTypes: Int?
+    /// Sorted starts of the current episode's chapter rows (an ad break is
+    /// one), for chapter stepping and Now Playing. Refreshed on load and
+    /// when the episode's chapters change.
     private var chapterStarts: [Double] = []
     private var loadedAssetIdentity: String?
     private var publishedChapterIndex: Int?
@@ -134,7 +140,7 @@ final class PlayerService: NSObject {
         restoringPreferences = true
         let defaults = UserDefaults.standard
         rate = Self.validRate(defaults.object(forKey: "defaultRate") as? Double ?? 1)
-        skipAdsEnabled = defaults.object(forKey: "skipAds") as? Bool ?? true
+        skipTypes = SkipTypes.app(defaults)
         restoringPreferences = false
 
         transport.eventHandler = { [weak self] event in self?.handle(event) }
@@ -277,7 +283,7 @@ final class PlayerService: NSObject {
         loadedAssetIdentity = nil
         lastSkip = nil
         heardSpans = []
-        playbackSegments = []
+        skipPlan = []
         chapterStarts = []
         publishedChapterIndex = nil
         assetDuration = nil
@@ -289,7 +295,9 @@ final class PlayerService: NSObject {
 
     func reloadPreferencesAfterImport() {
         rate = Self.validRate(UserDefaults.standard.object(forKey: "defaultRate") as? Double ?? 1)
-        skipAdsEnabled = UserDefaults.standard.object(forKey: "skipAds") as? Bool ?? true
+        restoringPreferences = true
+        skipTypes = SkipTypes.app
+        restoringPreferences = false
     }
 
     func play() {
@@ -357,8 +365,8 @@ final class PlayerService: NSObject {
         ownsPosition = true
         let clamped = PlaybackPositionPolicy.validTime(
             max(0, seconds), measuredDuration: assetDuration)
-        // Seeking into a skipped chapter (tapping it in the list) plays it.
-        let chosen = chapterSkipSegments.first { clamped >= $0.start && clamped < $0.end }
+        // Seeking into a skipped row (tapping it in the list) plays it.
+        let chosen = skipPlan.first { clamped >= $0.start && clamped < $0.end }
         skipSuppressedUntil = suppressionBoundary ?? chosen?.end ?? (clamped + 1)
         transport.seek(to: clamped)
         time = clamped
@@ -430,44 +438,41 @@ final class PlayerService: NSObject {
         let loaded = loadedAssetIdentity == Self.progressiveIdentity(episode.episodeID)
             && ProgressiveDownloads.shared.completedFiles[episode.episodeID] == episode.localFileName
             ? episode.currentAssetIdentity : loadedAssetIdentity
-        chapterSkipTypes = nil
+        skipPlanTypes = nil
         guard loaded == episode.currentAssetIdentity else {
-            playbackSegments = []
-            chapterSkipSegments = []
+            skipPlan = []
             return
         }
-        playbackSegments = PlaybackSkipPolicy.validSegments(episode.activeAdSegments)
-        refreshChapterSkips(for: episode)
+        refreshSkipPlan(for: episode)
     }
 
-    /// Rebuilt when the chapters or the episode's skip types change. Kept one
-    /// per chapter, unmerged, so "Don't skip this one" and tapping a chapter
-    /// act on that chapter and not on its skipped neighbors.
-    private func refreshChapterSkips(for episode: Episode) {
-        let types = episode.skipTypes
-        chapterSkipTypes = types.rawValue
-        chapterSkipSegments = PlaybackSkipPolicy.chapterSegments(
-            episode.skippableChapters,
-            duration: assetDuration ?? Self.validDuration(episode.duration), types: types)
+    /// Rebuilt when the ads, chapters or skip types change. Kept one span per
+    /// row, unmerged, so "Don't skip this one" and tapping a row act on that
+    /// row and not on its skipped neighbors.
+    private func refreshSkipPlan(for episode: Episode) {
+        skipPlanTypes = episode.skipTypes.rawValue
+        skipPlan = EpisodeOutline.plan(
+            episode, duration: assetDuration ?? Self.validDuration(episode.duration))
+            .filter(\.skipped)
+            .map { PlaybackSegment(start: $0.start, end: $0.end,
+                                   kind: $0.kind == ChapterKind.ad.rawValue ? nil : $0.kind) }
     }
 
-    /// What to skip now: ads (with the global switch) and skipped chapters.
+    /// What to skip now: the plan's spans, less those chosen to be heard,
+    /// with back-to-back spans joined so they go in one jump.
     private func skipSegments(for episode: Episode) -> [PlaybackSegment] {
-        let types = episode.skipTypes
-        // Nil while the loaded file is not the analyzed one.
-        if let built = chapterSkipTypes, built != types.rawValue { refreshChapterSkips(for: episode) }
-        var ads = skipAdsEnabled && types.contains(.ad) ? playbackSegments : []
-        var chapters = chapterSkipSegments
+        if let built = skipPlanTypes, built != episode.skipTypes.rawValue { refreshSkipPlan(for: episode) }
+        var spans = skipPlan
         if !heardSpans.isEmpty {
-            ads.removeAll { EpisodeOutline.isHeard($0.start, $0.end, heardSpans) }
-            chapters.removeAll { EpisodeOutline.isHeard($0.start, $0.end, heardSpans) }
+            spans.removeAll { EpisodeOutline.isHeard($0.start, $0.end, heardSpans) }
         }
-        return PlaybackSkipPolicy.merged(ads + chapters)
+        return PlaybackSkipPolicy.merged(spans)
     }
 
     private func refreshChapters() {
-        chapterStarts = current?.chapters.map(\.start).sorted() ?? []
-        if let current, chapterSkipTypes != nil { refreshChapterSkips(for: current) }
+        let sorted = current?.chapters.sorted { $0.start < $1.start } ?? []
+        chapterStarts = OutlineRow.rows(sorted, duration: .infinity).map(\.start)
+        if let current, skipPlanTypes != nil { refreshSkipPlan(for: current) }
         publishedChapterIndex = ChapterNavigation.index(at: time, starts: chapterStarts)
     }
 

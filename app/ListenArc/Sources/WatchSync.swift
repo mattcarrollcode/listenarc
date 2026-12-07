@@ -275,16 +275,12 @@ final class WatchSync: NSObject {
         if corrected > 0 { Diagnostics.emit("watch.ads_corrected", fields: ["episodes": "\(corrected)"]) }
     }
 
-    /// What the watch skips: the episode's ads where its skip types include
-    /// ads, and chapters of its other skipped types. A later change reaches
-    /// copies already on the watch as an ad correction.
+    /// What the watch skips: what the iPhone would (`EpisodeOutline.plan`).
+    /// A later change reaches copies already on the watch as an ad correction.
     private func watchAds(_ episode: Episode) -> [WatchEpisode.Ad] {
-        let types = episode.skipTypes
-        let ads = types.contains(.ad) ? PlaybackSkipPolicy.validSegments(episode.activeAdSegments) : []
-        let chapters = PlaybackSkipPolicy.chapterSegments(
-            episode.skippableChapters,
-            duration: episode.duration > 0 ? episode.duration : nil, types: types)
-        return PlaybackSkipPolicy.merged(ads + chapters).map { WatchEpisode.Ad(start: $0.start, end: $0.end) }
+        let spans = EpisodeOutline.plan(episode, duration: episode.duration).filter(\.skipped)
+        return PlaybackSkipPolicy.merged(spans.map { PlaybackSkipPolicy.Segment(start: $0.start, end: $0.end) })
+            .map { WatchEpisode.Ad(start: $0.start, end: $0.end) }
     }
 
     private func watchChapters(_ episode: Episode) -> [WatchEpisode.Chapter] {

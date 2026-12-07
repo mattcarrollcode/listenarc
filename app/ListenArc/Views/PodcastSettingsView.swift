@@ -65,14 +65,16 @@ struct PodcastSettingsView: View {
             }
 
             Section {
-                SkipChoiceRows(types: podcast.skipTypes) { types in
-                    guard save({ podcast.skipTypes = types }) else { return }
-                    WatchSync.shared.sync()
+                Toggle("Use the app's choices", isOn: Binding(
+                    get: { !podcast.hasOwnSkipTypes },
+                    set: { follows in setSkipTypes(follows ? nil : podcast.skipTypes) }))
+                SkipChoiceRows(types: podcast.skipTypes, disabled: !podcast.hasOwnSkipTypes) {
+                    setSkipTypes($0)
                 }
             } header: {
                 Text("Skip")
             } footer: {
-                Text("Applies to every episode of this show unless an episode has its own choices. What is not skipped is still marked in the chapters and transcript.")
+                Text("Applies to every episode of this show unless an episode has its own choices. Change the app's choices in Settings. What is not skipped is still marked in the chapters and transcript.")
             }
 
             Section {
@@ -125,6 +127,11 @@ struct PodcastSettingsView: View {
         .navigationTitle("Show settings")
         .navigationBarTitleDisplayMode(.inline)
         .task { refreshEpisodeCount() }
+    }
+
+    private func setSkipTypes(_ types: SkipTypes?) {
+        guard save({ podcast.setSkipTypes(types) }) else { return }
+        WatchSync.shared.sync()
     }
 
     @discardableResult private func save(_ mutate: () -> Void) -> Bool {

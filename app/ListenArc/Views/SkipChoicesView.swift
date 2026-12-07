@@ -60,7 +60,6 @@ struct EpisodeSkipSheet: View {
     @Environment(\.modelContext) private var context
     @Environment(\.dismiss) private var dismiss
     @Environment(Pipeline.self) private var pipeline
-    @Environment(PlayerService.self) private var player
 
     var body: some View {
         NavigationStack {
@@ -78,10 +77,6 @@ struct EpisodeSkipSheet: View {
                     SkipChoiceRows(types: episode.skipTypes, disabled: !episode.hasOwnSkipTypes) { save($0) }
                 } header: {
                     Text("Skip in this episode")
-                } footer: {
-                    if !player.skipAdsEnabled {
-                        Text("Skip ads is off in Settings, so ads play everywhere.")
-                    }
                 }
             }
             .scrollContentBackground(.hidden)

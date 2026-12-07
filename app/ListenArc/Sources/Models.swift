@@ -58,7 +58,7 @@ enum UserOverride: Int, Codable, Sendable { case none = 0, notAnAd, adjusted }
     /// Per-show ad skipping, before skip types. Nil (every existing show)
     /// means on; false reads as "skip nothing" when `skipTypesRaw` is nil.
     var skipsAds: Bool?
-    /// `SkipTypes` for this show. Nil means ads only.
+    /// `SkipTypes` for this show. Nil follows the app's choice.
     var skipTypesRaw: Int?
     /// Explicit BCP-47 transcription language. Nil means the device locale
     /// with the existing English fallback.
@@ -84,12 +84,20 @@ enum UserOverride: Int, Codable, Sendable { case none = 0, notAnAd, adjusted }
     }
 
     var queuesNewEpisodes: Bool { autoQueueNewEpisodes ?? false }
+    /// The show's own choice, else the app's.
     var skipTypes: SkipTypes {
-        get { skipTypesRaw.map(SkipTypes.init(rawValue:)) ?? (skipsAds == false ? [] : .adsOnly) }
-        set {
-            skipTypesRaw = newValue == .adsOnly ? nil : newValue.rawValue
-            skipsAds = nil
-        }
+        get { ownSkipTypes ?? .app }
+        set { setSkipTypes(newValue) }
+    }
+    /// Nil follows the app's choice.
+    var ownSkipTypes: SkipTypes? {
+        skipTypesRaw.map(SkipTypes.init(rawValue:)) ?? (skipsAds == false ? [] : nil)
+    }
+    var hasOwnSkipTypes: Bool { ownSkipTypes != nil }
+    /// Sets the show's own choice; nil follows the app again.
+    func setSkipTypes(_ types: SkipTypes?) {
+        skipTypesRaw = types?.rawValue
+        skipsAds = nil
     }
     var skipsAdsEnabled: Bool { skipTypes.contains(.ad) }
     var preparesLatestCount: Int { max(0, autoPrepareEpisodeCount ?? 0) }
@@ -261,13 +269,8 @@ enum UserOverride: Int, Codable, Sendable { case none = 0, notAnAd, adjusted }
             .sorted { $0.start < $1.start }
     }
 
-    /// Chapter starts and types for skipping by type. Like the ads, empty
-    /// once a different recording replaced the analyzed one: a dynamic
-    /// enclosure can move every chapter.
-    var skippableChapters: [(start: Double, kind: Int?)] {
-        chapterTypesMatchAudio ? chapters.map { (start: $0.start, kind: $0.typeRaw) } : []
-    }
-
+    /// Chapter types may be skipped only in the analyzed recording: a
+    /// dynamic enclosure can move every chapter.
     var chapterTypesMatchAudio: Bool {
         analysisAssetIdentity == nil || analysisAssetIdentity == currentAssetIdentity
     }
@@ -381,11 +384,11 @@ enum UserOverride: Int, Codable, Sendable { case none = 0, notAnAd, adjusted }
     /// A durable played flag wins once it has been set. The position fallback
     /// keeps feed ordering correct even before the next checkpoint backfills
     /// older listening history.
-    /// The episode's own choice, else its show's.
+    /// The episode's own choice, else its show's, else the app's.
     var skipTypes: SkipTypes {
         if let skipTypesRaw { return SkipTypes(rawValue: skipTypesRaw) }
         if skipsAds == false { return [] }
-        return podcast?.skipTypes ?? .adsOnly
+        return podcast?.skipTypes ?? .app
     }
 
     var hasOwnSkipTypes: Bool { skipTypesRaw != nil || skipsAds == false }

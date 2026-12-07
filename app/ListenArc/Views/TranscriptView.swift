@@ -187,7 +187,7 @@ struct TranscriptView: View {
                         lineRow(line).id(TranscriptScrollID.line(line.id))
                     case .band(let band):
                         AdBandRow(band: band, expanded: expandedBands.contains(band.id),
-                                  skipping: player.skipAdsEnabled && episode.skipsAdsEnabled) {
+                                  skipping: episode.skipsAdsEnabled) {
                             if expandedBands.contains(band.id) {
                                 expandedBands.remove(band.id)
                             } else {
@@ -342,7 +342,8 @@ struct TranscriptView: View {
     private func rebuild() {
         sortedSegments = episode.adSegments.sorted { $0.start < $1.start }
         outline = EpisodeOutline.of(
-            episode, skipAdsEnabled: player.skipAdsEnabled,
+            episode, duration: max(player.current?.episodeID == episode.episodeID ? player.duration : 0,
+                                   episode.duration),
             heard: player.current?.episodeID == episode.episodeID ? player.heardSpans : [])
         var buckets = Array(repeating: [TranscriptDocument.Line](),
                             count: sortedChapters.count + 1)

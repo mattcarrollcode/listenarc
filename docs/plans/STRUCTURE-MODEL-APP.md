@@ -189,6 +189,9 @@ plan needs.
   leave out inserted ads, and the publisher evaluation showed their times can
   be shifted.
 - **Skip settings** (decision 4).
+  - Changed December 7: Settings has a toggle per type instead of one "Skip
+    ads" switch; a show's choices override the app's and an episode's
+    override both. Skips follow the chapter rows (see `docs/app.md`).
   - The global "Skip ads" switch stays, on by default. It is the only global
     one.
   - `Podcast.skipTypesRaw: Int?` holds a show's types as a bit set. Nil means
