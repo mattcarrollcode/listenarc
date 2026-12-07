@@ -1,3 +1,4 @@
+import AdDetectionCore
 import SwiftData
 import XCTest
 @testable import ListenArc
@@ -45,11 +46,13 @@ final class UnsubscribeTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: audio) }
         episode.localFileName = name
         episode.analysisAssetIdentity = episode.currentAssetIdentity
+        episode.structureJSON = try StructureRecord(
+            modelVersion: "structure-fixture", textSHA256: "fixture",
+            chapters: [StructureChapter(first: 0, last: 47, start: 0, kind: .content)]).encoded()
         try context.save()
 
         let pipeline = Pipeline(
             context: context,
-            chapterGenerator: ScriptedChapterGenerator(delay: .milliseconds(50)),
             chapterAdmitted: { _ in true })
         let player = PlayerService(transport: SilentTransport(), publisher: SilentPublisher())
         player.attach(modelContext: context)

@@ -161,29 +161,6 @@ final class PreparationSchedulerTests: XCTestCase {
                        .suspended)
     }
 
-    /// Foundation Models is rate limited in the background on battery. That
-    /// is a wait for the next window, not a failure that spends retries.
-    func testRateLimitOutsideTheForegroundHoldsWithoutCountingAFailure() async throws {
-        let context = try makeContext()
-        let episode = try insertReadyChapterEpisode(into: context)
-        let generator = ScriptedChapterGenerator(reply: { _ in .fault(.retryLater("rate_limited")) })
-        let pipeline = Pipeline(
-            context: context, chapterGenerator: generator, chapterAdmitted: { _ in true })
-        BackgroundRuntime.resetForTesting()
-        BackgroundRuntime.windowOverride = .processingOnBattery
-        defer { BackgroundRuntime.resetForTesting() }
-
-        pipeline.chapterWork.enqueue(episode, priority: 0)
-        await pipeline.chapterWork.waitUntilIdle()
-
-        XCTAssertNil(episode.chapterFailureCount)
-        XCTAssertNotEqual(episode.chapterOutcome, ChapterOutcome.retryLater.rawValue)
-        XCTAssertEqual(pipeline.chapterWork.statuses[episode.episodeID], .paused)
-        XCTAssertTrue(pipeline.chapterWork.hasPendingWork, "held for the next window")
-        let calls = await generator.calls
-        XCTAssertEqual(calls, 1, "nothing more is attempted in this window")
-    }
-
     /// Prepare now moves an episode already waiting ahead of the queue.
     func testMoreUrgentRequestMovesUpTheWaitingLine() {
         var admission = PreparationCoordinator()

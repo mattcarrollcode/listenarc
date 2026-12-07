@@ -11,12 +11,11 @@ final class PerformanceLogicTests: XCTestCase {
         let container = try makeChapterFixtureContainer()
         let episode = try insertReadyChapterEpisode(into: container.mainContext)
         episode.chapterInputRevision = episode.analysisRevision
-        episode.chapterAttemptRevision = ChapterService.attemptKey(transcriptRevision: episode.transcriptRevision)
+        episode.chapterAttemptRevision = StructureTitles.attemptKey(analysisRevision: episode.analysisRevision)
         episode.chapterOutcome = ChapterOutcome.empty.rawValue
         let chapters = (0..<10_000).map { ExternalChapter(start: Double($0), title: "Candidate \($0)") }
         episode.chapterLedgerJSON = ChapterLedger.external(.publisher, inputKey: "fixture", chapters: chapters).encoded()
-        let pipeline = Pipeline(context: container.mainContext,
-                                chapterGenerator: ScriptedChapterGenerator(), chapterAdmitted: { _ in false })
+        let pipeline = Pipeline(context: container.mainContext, chapterAdmitted: { _ in false })
         let baselineStart = Date.now
         for _ in 0..<20 { XCTAssertNotNil(ChapterLedger.decode(episode.chapterLedgerJSON)) }
         let fullDecodeAverage = Date.now.timeIntervalSince(baselineStart) / 20
@@ -43,8 +42,8 @@ final class PerformanceLogicTests: XCTestCase {
         let container = try makeChapterFixtureContainer()
         let episode = try insertReadyChapterEpisode(into: container.mainContext)
         episode.chapterInputRevision = episode.analysisRevision
-        var ledger = ChapterLedger(origin: .generated, generatorVersion: ChapterService.generatorVersion,
-                                   inputKey: episode.transcriptRevision ?? "legacy", chunkCount: 10, nextChunk: 10,
+        var ledger = ChapterLedger(origin: .generated, generatorVersion: StructureTitles.generatorVersion,
+                                   inputKey: episode.analysisRevision ?? "", chunkCount: 10, nextChunk: 10,
                                    candidates: (0..<10_000).map { ChapterCandidate(start: Double($0), title: "Candidate \($0)", sourceChunk: 0) },
                                    stats: ChapterRunStats())
         episode.chapterLedgerJSON = ledger.encoded()
@@ -70,8 +69,7 @@ final class PerformanceLogicTests: XCTestCase {
     func testChapterProgressOnlyInvalidatesItsOwnEpisodeObserver() throws {
         let container = try makeChapterFixtureContainer()
         let episode = try insertReadyChapterEpisode(into: container.mainContext)
-        let pipeline = Pipeline(context: container.mainContext,
-                                chapterGenerator: ScriptedChapterGenerator(), chapterAdmitted: { _ in false })
+        let pipeline = Pipeline(context: container.mainContext, chapterAdmitted: { _ in false })
         let own = OSAllocatedUnfairLock(initialState: 0)
         let other = OSAllocatedUnfairLock(initialState: 0)
         withObservationTracking {
@@ -194,7 +192,7 @@ final class PerformanceLogicTests: XCTestCase {
         XCTAssertTrue(readyForecast.analyze.isDone)
         XCTAssertFalse(readyForecast.isComplete, "Ads alone do not finish preparation")
         XCTAssertEqual(readyForecast.chapters.phase, .waiting)
-        ready.chapterAttemptRevision = ChapterService.attemptKey(transcriptRevision: nil)
+        ready.chapterAttemptRevision = StructureTitles.attemptKey(analysisRevision: nil)
         ready.chapterOutcome = ChapterOutcome.empty.rawValue
         XCTAssertTrue(Pipeline.forecast(for: ready).isComplete)
         XCTAssertNil(readyForecast.totalETA)

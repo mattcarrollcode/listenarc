@@ -1,7 +1,7 @@
 import Foundation
 
-/// The fourth preparation stage, reconstructed from durable results and the
-/// same worker that owns chapter execution and resumable checkpoints.
+/// The chapter part of preparation, reconstructed from durable results and
+/// the same worker that owns titles and their checkpoints.
 @MainActor
 enum ChapterPreparation {
     static func state(for episode: Episode, status: ChapterWorkStatus? = nil) -> StageState {
@@ -31,10 +31,16 @@ enum ChapterPreparation {
            episode.analysisRevision == nil || episode.artifactState.chaptersAreCurrent {
             state.phase = .done
             state.fraction = 1
+            if let cursor = episode.chapterLedgerSummary, cursor.origin == .generated, !cursor.isFinished {
+                state.message = "Titles coming"
+            }
             return state
         }
-        guard episode.chapterAttemptRevision == ChapterService.attemptKey(
-            transcriptRevision: episode.transcriptRevision) else {
+        // An attempt speaks for the analysis it ran on, and only while that
+        // analysis is the transcript's.
+        guard episode.analysisRevision == nil || episode.artifactState.analysisIsCurrent,
+              episode.chapterAttemptRevision == StructureTitles.attemptKey(
+            analysisRevision: episode.analysisRevision) else {
                 state.fraction = savedFraction(for: episode)
                 return state
             }

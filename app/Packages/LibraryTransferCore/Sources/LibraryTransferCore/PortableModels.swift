@@ -19,6 +19,7 @@ public struct PortablePodcast: Codable, Equatable, Sendable {
     public var autoPrepareEpisodeCount: Int? = nil
     public var transcriptLanguageCode: String? = nil
     public var skipsAds: Bool? = nil
+    public var skipTypesRaw: Int? = nil
     public init(feedURL: String, isFollowed: Bool, title: String, author: String, summary: String, addedAt: Date) {
         self.feedURL = feedURL
         self.isFollowed = isFollowed
@@ -49,6 +50,7 @@ public struct PortableEpisode: Codable, Equatable, Sendable {
     public var playedAt: Date? = nil
     public var addedToQueueAt: Date? = nil
     public var skipsAds: Bool? = nil
+    public var skipTypesRaw: Int? = nil
     public var processingRaw: Int
     public var lastFailedAt: Date? = nil
     public var preparationFailureCount: Int? = nil
@@ -81,6 +83,7 @@ public struct PortableEpisode: Codable, Equatable, Sendable {
     public var analysisGeneratedAt: Date? = nil
     public var chapterInputRevision: String? = nil
     public var chapterLedgerJSON: Data? = nil
+    public var structureJSON: Data? = nil
     public var publisherChaptersURL: String? = nil
     public var publisherChaptersJSON: Data? = nil
     public var adSegments: [PortableAdSegment] = []
@@ -122,6 +125,7 @@ public struct PortableChapter: Codable, Equatable, Sendable {
     public var start: Double
     public var title: String
     public var sourceRaw: Int? = nil
+    public var typeRaw: Int? = nil
     public init(start: Double, title: String) {
         self.start = start
         self.title = title

@@ -2,14 +2,13 @@
 import Foundation
 import SwiftData
 
-/// Loads a real `SpeechAnalyzer` transcript captured during benchmarking and
-/// runs the real ported detector over it.
+/// Loads a real `SpeechAnalyzer` transcript captured during benchmarking, for
+/// the structure model to analyze (`Pipeline.redetect`).
 ///
 /// This exists because the iOS Simulator ships no on-device speech models, so
 /// the transcribe step cannot run there. Nothing here is synthetic: the
-/// transcript is genuine SpeechAnalyzer output and the ad segments are
-/// produced by the same `AdDetector` the app uses in production. Only the
-/// audio is absent.
+/// transcript is genuine SpeechAnalyzer output, and its chapters and ads come
+/// from the model the app ships. Only the audio is absent.
 enum SampleData {
     static let showTitle = "Sample — Indicator (benchmark)"
     static let episodeTitle = "Sample episode — benchmark transcript"
@@ -69,7 +68,7 @@ enum SampleData {
         } else {
             episode = Episode(
                 guid: guid, title: title,
-                subtitle: "Ad segments below come from the shipping detector running on a real on-device transcript.",
+                subtitle: "Chapters and ads below come from the shipping model running on a real on-device transcript.",
                 pubDate: .now, duration: payload.durationSec, enclosureURL: "")
             episode.podcast = podcast
             context.insert(episode)
@@ -78,23 +77,11 @@ enum SampleData {
         episode.title = title
         episode.duration = payload.durationSec
         episode.transcriptJSON = try? JSONEncoder().encode(payload.segments)
-        for block in AdDetector.detect(payload.segments) {
-            let segment = AdSegment(start: block.startSec, end: block.endSec,
-                                    evidence: block.evidence)
-            segment.episode = episode
-            context.insert(segment)
-        }
-        let chapterStarts: [(Double, String)] = [
-            (0, "Introduction"),
-            (payload.durationSec * 0.34, "The funding question"),
-            (payload.durationSec * 0.68, "What the numbers mean")
-        ]
-        for (start, title) in chapterStarts {
-            let chapter = Chapter(start: start, title: title)
-            chapter.episode = episode
-            context.insert(chapter)
-        }
-        episode.processing = .ready
+        episode.transcriptRevision = UUID().uuidString
+        episode.transcriptTimebaseVersion = 2
+        episode.analysisRevision = nil
+        episode.chapterLedgerJSON = nil
+        episode.structureJSON = nil
         Persistence.save(context, operation: "Install sample episode")
         return episode
     }

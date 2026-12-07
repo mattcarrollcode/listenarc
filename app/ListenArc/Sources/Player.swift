@@ -75,7 +75,12 @@ final class PlayerService: NSObject {
     private let queueStore: PlaybackQueueStore
     private var eventGate = PlaybackEventGate()
     private var interruptionPolicy = PlaybackInterruptionPolicy()
+    /// The current episode's ads.
     private var playbackSegments: [PlaybackSegment] = []
+    /// Chapters of the types skipped in the current episode, and the
+    /// `SkipTypes` they were built for.
+    private var chapterSkipSegments: [PlaybackSegment] = []
+    private var chapterSkipTypes: Int?
     /// Sorted chapter starts of the current episode, for chapter stepping and
     /// Now Playing. Refreshed on load and when the episode's chapters change.
     private var chapterStarts: [Double] = []
@@ -347,7 +352,9 @@ final class PlayerService: NSObject {
         ownsPosition = true
         let clamped = PlaybackPositionPolicy.validTime(
             max(0, seconds), measuredDuration: assetDuration)
-        skipSuppressedUntil = suppressionBoundary ?? (clamped + 1)
+        // Seeking into a skipped chapter (tapping it in the list) plays it.
+        let chosen = chapterSkipSegments.first { clamped >= $0.start && clamped < $0.end }
+        skipSuppressedUntil = suppressionBoundary ?? chosen?.end ?? (clamped + 1)
         transport.seek(to: clamped)
         time = clamped
         persistPosition(force: true, reopening: true)
@@ -412,12 +419,37 @@ final class PlayerService: NSObject {
         let loaded = loadedAssetIdentity == Self.progressiveIdentity(episode.episodeID)
             && ProgressiveDownloads.shared.completedFiles[episode.episodeID] == episode.localFileName
             ? episode.currentAssetIdentity : loadedAssetIdentity
-        guard loaded == episode.currentAssetIdentity else { playbackSegments = []; return }
+        chapterSkipTypes = nil
+        guard loaded == episode.currentAssetIdentity else {
+            playbackSegments = []
+            chapterSkipSegments = []
+            return
+        }
         playbackSegments = PlaybackSkipPolicy.validSegments(episode.activeAdSegments)
+        refreshChapterSkips(for: episode)
+    }
+
+    /// Rebuilt when the chapters or the episode's skip types change.
+    private func refreshChapterSkips(for episode: Episode) {
+        let types = episode.skipTypes
+        chapterSkipTypes = types.rawValue
+        chapterSkipSegments = PlaybackSkipPolicy.merged(PlaybackSkipPolicy.chapterSegments(
+            episode.chapters.map { (start: $0.start, kind: $0.typeRaw) },
+            duration: assetDuration ?? Self.validDuration(episode.duration), types: types))
+    }
+
+    /// What to skip now: ads (with the global switch) and skipped chapters.
+    private func skipSegments(for episode: Episode) -> [PlaybackSegment] {
+        let types = episode.skipTypes
+        // Nil while the loaded file is not the analyzed one.
+        if let built = chapterSkipTypes, built != types.rawValue { refreshChapterSkips(for: episode) }
+        let ads = skipAdsEnabled && types.contains(.ad) ? playbackSegments : []
+        return chapterSkipSegments.isEmpty ? ads : PlaybackSkipPolicy.merged(ads + chapterSkipSegments)
     }
 
     private func refreshChapters() {
         chapterStarts = current?.chapters.map(\.start).sorted() ?? []
+        if let current, chapterSkipTypes != nil { refreshChapterSkips(for: current) }
         publishedChapterIndex = ChapterNavigation.index(at: time, starts: chapterStarts)
     }
 
@@ -496,17 +528,19 @@ final class PlayerService: NSObject {
             publishNowPlaying()
         }
 
-        guard skipAdsEnabled, current?.skipsAdsEnabled ?? true, current != nil,
-              let target = PlaybackSkipPolicy.target(
+        guard let episode = current,
+              let segment = PlaybackSkipPolicy.segment(
                 at: safeTime,
-                segments: playbackSegments,
+                segments: skipSegments(for: episode),
                 suppressedUntil: skipSuppressedUntil) else { return }
 
-        let event = SkipEvent(from: safeTime, to: target)
+        let target = segment.end
+        let event = SkipEvent(from: safeTime, to: target, kind: segment.kind)
         PlaybackStats.record(skipped: target - safeTime)
         ReviewPrompt.recordSkip()
         Diagnostics.emit("playback.ad_skip", episode: current?.episodeID,
-                         fields: ["from_seconds": "\(safeTime)", "to_seconds": "\(target)"])
+                         fields: ["from_seconds": "\(safeTime)", "to_seconds": "\(target)",
+                                  "kind": SkipTypes.noun(segment.kind)])
         skipSuppressedUntil = target
         transport.seek(to: target)
         time = target

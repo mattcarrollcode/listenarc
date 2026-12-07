@@ -268,13 +268,16 @@ final class WatchSync: NSObject {
         if corrected > 0 { Diagnostics.emit("watch.ads_corrected", fields: ["episodes": "\(corrected)"]) }
     }
 
+    /// What the watch skips: the episode's ads where its skip types include
+    /// ads, and chapters of its other skipped types. A later change reaches
+    /// copies already on the watch as an ad correction.
     private func watchAds(_ episode: Episode) -> [WatchEpisode.Ad] {
-        // A show or episode with ad skipping off sends none; turning it off
-        // later reaches copies already on the watch as an ad correction.
-        guard episode.skipsAdsEnabled else { return [] }
-        return episode.activeAdSegments
-            .map { WatchEpisode.Ad(start: $0.start, end: $0.end) }
-            .sorted { $0.start < $1.start }
+        let types = episode.skipTypes
+        let ads = types.contains(.ad) ? PlaybackSkipPolicy.validSegments(episode.activeAdSegments) : []
+        let chapters = PlaybackSkipPolicy.chapterSegments(
+            episode.chapters.map { (start: $0.start, kind: $0.typeRaw) },
+            duration: episode.duration > 0 ? episode.duration : nil, types: types)
+        return PlaybackSkipPolicy.merged(ads + chapters).map { WatchEpisode.Ad(start: $0.start, end: $0.end) }
     }
 
     private func fileSize(_ url: URL) -> Int? {
@@ -349,7 +352,7 @@ final class WatchSync: NSObject {
             ads: watchAds(episode),
             chapters: episode.chapters
                 .sorted { $0.start < $1.start }
-                .map { WatchEpisode.Chapter(start: $0.start, title: $0.title) },
+                .map { WatchEpisode.Chapter(start: $0.start, title: $0.displayTitle, type: $0.typeRaw) },
             position: episode.playPosition,
             played: episode.isPlayed,
             managed: managed,

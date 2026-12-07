@@ -1,26 +1,29 @@
 import Foundation
 
-/// Durable chapter state: the resumable generation ledger, and the reducers
-/// that turn its candidates into chapters (excluding ad spans).
+/// Durable chapter state: the resumable title ledger, and the reducer that
+/// turns publisher and embedded candidates into chapters.
 
 struct ChapterCandidate: Equatable, Codable, Sendable {
     var start: Double
     var title: String
     var sourceChunk: Int
+    /// `ChapterKind` raw value: the model's type, or for publisher and
+    /// embedded chapters the type covering most of their time.
+    var kind: Int? = nil
 }
 
+/// Kept so ledgers written by Foundation Models chapters still decode.
 struct ChapterRunStats: Codable, Equatable, Sendable {
-    /// Chunks with usable output from either pass, including "no topic".
     var produced = 0
     var filtered = 0
     var malformed = 0
-    /// The subset of `produced` answered by the plain-text retry.
     var recovered = 0
 }
 
-/// The durable, model-free input to an episode's chapter list. It lets a
-/// re-detection re-apply ad exclusions without another model run, and lets an
-/// interrupted generation resume at its next chunk instead of chunk 0.
+/// The durable input to an episode's chapter list. For publisher and
+/// embedded chapters it lets a re-detection re-apply ad exclusions and types
+/// without fetching again; for the model's chapters it is the title
+/// checkpoint, where `nextChunk` counts finished titles.
 struct ChapterLedger: Codable, Equatable, Sendable {
     enum Origin: String, Codable, Sendable {
         case generated, publisher, embedded
@@ -55,22 +58,6 @@ struct ChapterLedger: Codable, Equatable, Sendable {
                 ChapterCandidate(start: $0.start, title: $0.title, sourceChunk: -1)
             },
             stats: ChapterRunStats())
-    }
-
-    mutating func record(_ result: ChapterChunkResult) {
-        switch result {
-        case .produced(let found):
-            candidates += found
-            stats.produced += 1
-        case .recovered(let found):
-            candidates += found
-            stats.produced += 1
-            stats.recovered += 1
-        case .filtered:
-            stats.filtered += 1
-        case .malformed:
-            stats.malformed += 1
-        }
     }
 
     static func decode(_ data: Data?) -> ChapterLedger? {
@@ -152,110 +139,6 @@ extension Episode {
         }
         if let url = publisherChaptersURL, !url.isEmpty { return "json:" + url }
         return nil
-    }
-}
-
-enum ChapterStitcher {
-    static func merge(_ input: [ChapterCandidate],
-                      minGapSec: Double) -> [ChapterCandidate] {
-        var output: [ChapterCandidate] = []
-        for candidate in input.sorted(by: { $0.start < $1.start }) {
-            if let last = output.last,
-               candidate.start - last.start < minGapSec {
-                continue
-            }
-            output.append(candidate)
-        }
-        return output
-    }
-}
-
-/// Turns generated candidates into navigation: no chapter inside a skipped
-/// ad, none shorter than two minutes except the last, and one at t=0.
-enum ChapterReducer {
-    /// At most this many generated chapters per hour of episode.
-    static let maximumPerHour: Double = 12
-
-    static func reduce(_ input: [ChapterCandidate],
-                       excluding adSpans: [(start: Double, end: Double)],
-                       duration: Double? = nil)
-        -> [ChapterCandidate] {
-        var chapters = input
-            .sorted { $0.start < $1.start }
-            .filter { $0.start.isFinite && $0.start >= 0 }
-
-        // Remove chapters in known ad spans, and move a chapter immediately
-        // after a span to the exact end so the navigation boundary is stable.
-        chapters = chapters.compactMap { chapter in
-            var chapter = chapter
-            for ad in adSpans where ad.start.isFinite && ad.end.isFinite && ad.end > ad.start {
-                if chapter.start >= ad.start && chapter.start < ad.end {
-                    return nil
-                }
-                if chapter.start >= ad.end && chapter.start <= ad.end + 5 {
-                    chapter.start = ad.end
-                }
-            }
-            return chapter
-        }
-
-        chapters = ChapterStitcher.merge(chapters, minGapSec: 45)
-
-        // A short chapter is a local topic change, not a useful navigation
-        // destination. Keep the predecessor's title and absorb it into that
-        // predecessor; the final chapter is allowed to be short.
-        var reduced: [ChapterCandidate] = []
-        for (index, chapter) in chapters.enumerated() {
-            if let previous = reduced.last,
-               chapter.start - previous.start < 120,
-               index < chapters.count - 1 {
-                continue
-            }
-            reduced.append(chapter)
-        }
-
-        // No real candidate means no chapters: a synthetic Introduction alone
-        // is not a result.
-        guard let first = reduced.first else { return [] }
-        if first.start <= 120 {
-            // A first topic within two minutes of the start is the opening.
-            // Give it t=0 and keep its real title.
-            reduced[0].start = 0
-        } else {
-            reduced.insert(ChapterCandidate(start: 0, title: "Introduction",
-                                            sourceChunk: -1), at: 0)
-        }
-
-        if let duration { reduced = capDensity(reduced, duration: duration) }
-
-        return reduced.map { chapter in
-            var chapter = chapter
-            let trimmed = chapter.title.trimmingCharacters(in: .whitespacesAndNewlines)
-            chapter.title = String((trimmed.isEmpty ? "Untitled" : trimmed).prefix(80))
-            return chapter
-        }
-    }
-
-    /// The 8–12 per hour target's upper bound: merge the shortest section into
-    /// its predecessor (keeping the predecessor's title) until few enough
-    /// remain. Nothing is split to reach the lower bound.
-    static func capDensity(_ chapters: [ChapterCandidate], duration: Double) -> [ChapterCandidate] {
-        guard duration.isFinite, duration > 0 else { return chapters }
-        // A publisher-supplied duration may exceed Int even when finite.
-        // A cap above the candidate count cannot remove any chapters.
-        let desiredLimit = (duration / 3_600 * maximumPerHour).rounded(.up)
-        guard desiredLimit < Double(chapters.count) else { return chapters }
-        let limit = max(1, Int(desiredLimit))
-        var chapters = chapters
-        while chapters.count > limit {
-            let lengths = chapters.indices.map { index in
-                (index + 1 < chapters.count ? chapters[index + 1].start : duration) - chapters[index].start
-            }
-            // The opening chapter at 0 absorbs its successor rather than vanishing.
-            let shortest = lengths.indices.min { lengths[$0] < lengths[$1] } ?? 0
-            chapters.remove(at: max(1, shortest))
-        }
-        return chapters
     }
 }
 

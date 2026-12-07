@@ -158,18 +158,4 @@ final class AppAuditBehaviorTests: XCTestCase {
         XCTAssertFalse(current.adSegments.isEmpty)
         XCTAssertFalse(current.chapters.isEmpty)
     }
-
-    func testChapterReducerExcludesAdsAndSnapsNearbyBoundaries() {
-        let chapters = [
-            ChapterCandidate(start: 0, title: "Opening", sourceChunk: 0),
-            ChapterCandidate(start: 80, title: "Advertisement", sourceChunk: 0),
-            ChapterCandidate(start: 205, title: "First topic", sourceChunk: 1),
-            ChapterCandidate(start: 400, title: "Second topic", sourceChunk: 1)
-        ]
-
-        let reduced = ChapterReducer.reduce(
-            chapters, excluding: [(start: 50, end: 200)])
-        XCTAssertEqual(reduced.map(\.start), [0, 200, 400])
-        XCTAssertEqual(reduced.map(\.title), ["Opening", "First topic", "Second topic"])
-    }
 }

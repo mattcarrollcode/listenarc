@@ -1,3 +1,4 @@
+import AdDetectionCore
 import Foundation
 import SwiftData
 import UIKit
@@ -15,7 +16,7 @@ enum ChapterWork: Equatable, Sendable {
     case publisher(inputKey: String)
     /// The chapter input is final but the ad spans it excludes changed.
     case reapply
-    /// Generate (or resume generating) from the transcript.
+    /// Write the structure model's chapters, then their titles (or resume).
     case generate
 }
 
@@ -47,16 +48,21 @@ enum ChapterPlanner {
 
         guard analysisReady else { return .none }
         if retry { return .generate }
+        // Generated chapters come from the analysis itself, so a finished
+        // ledger for this analysis is current.
         if let ledger, ledger.origin == .generated,
-           ledger.generatorVersion == ChapterService.generatorVersion,
-           ledger.inputKey == (episode.transcriptRevision ?? "legacy"),
+           ledger.generatorVersion == StructureTitles.generatorVersion,
+           ledger.inputKey == episode.analysisRevision,
            ledger.isFinished {
-            return adsChanged ? .reapply : .none
+            return .none
         }
         if episode.chapterAttemptRevision
-            == ChapterService.attemptKey(transcriptRevision: episode.transcriptRevision) {
+            == StructureTitles.attemptKey(analysisRevision: episode.analysisRevision) {
             switch episode.chapterOutcomeValue {
-            case .unavailable?, .retryLater?:
+            case .unavailable?:
+                // No English analysis: a new analysis is a new attempt.
+                return .none
+            case .retryLater?:
                 if (episode.chapterRetryAfter ?? .distantPast) > now { return .none }
                 if (episode.chapterFailureCount ?? 0) >= maximumTransientFailures {
                     return .none
@@ -69,11 +75,12 @@ enum ChapterPlanner {
     }
 }
 
-/// The single owner of chapter work. It runs one episode at a time — one
-/// Foundation Models session at a time — checkpoints after every chunk, and
-/// starts a chunk only in a window that admits chapters: the foreground or a
-/// processing task. Callers request work and observe status; nothing awaits
-/// a run, so leaving a screen cannot cancel it.
+/// The single owner of chapter work. It applies publisher and embedded
+/// chapters, or the structure model's typed chapters and then their titles,
+/// one episode at a time, checkpointing after every title, and starts only in
+/// a window that admits chapters: the foreground or a processing task.
+/// Callers request work and observe status; nothing awaits a run, so leaving
+/// a screen cannot cancel it.
 @MainActor
 @Observable
 final class ChapterWorker {
@@ -91,14 +98,11 @@ final class ChapterWorker {
         statuses[id] = value
         if let observed = statusValues[id], observed.value != value { observed.value = value }
     }
-    /// Provisional chapters from the chunks finished so far.
-    private(set) var previews: [String: [ChapterCandidate]] = [:]
     /// Why the most recent run for an episode could not continue.
     private(set) var notices: [String: String] = [:]
 
     @ObservationIgnored weak var pipeline: Pipeline?
     @ObservationIgnored private let context: ModelContext
-    @ObservationIgnored private let generator: any ChapterGenerating
     @ObservationIgnored private let fetchPublisherChapters:
         @Sendable (URL) async throws -> [ExternalChapter]
     @ObservationIgnored private let readEmbeddedChapters:
@@ -111,9 +115,6 @@ final class ChapterWorker {
     @ObservationIgnored private var retryRequested: Set<String> = []
     @ObservationIgnored private var running: (id: String, task: Task<Void, Never>)?
     @ObservationIgnored private var paused = false
-    /// Rate limited outside the foreground. Held, without counting a
-    /// failure, until the next window calls `resume`.
-    @ObservationIgnored private var held = false
     /// Episodes whose running task was cancelled on purpose rather than paused.
     @ObservationIgnored private var dropped: Set<String> = []
     /// Episodes being deleted. Their delayed results are discarded unread.
@@ -125,7 +126,6 @@ final class ChapterWorker {
 
     init(
         context: ModelContext,
-        generator: any ChapterGenerating,
         fetchPublisherChapters: @escaping @Sendable (URL) async throws -> [ExternalChapter]
             = { try await PublisherChapters.fetch($0) },
         readEmbeddedChapters: @escaping @MainActor (URL) async -> [ExternalChapter]
@@ -134,7 +134,6 @@ final class ChapterWorker {
             = { BackgroundRuntime.admitsNew(.chapters, episode: $0) }
     ) {
         self.context = context
-        self.generator = generator
         self.fetchPublisherChapters = fetchPublisherChapters
         self.readEmbeddedChapters = readEmbeddedChapters
         self.mayStart = mayStart
@@ -191,7 +190,6 @@ final class ChapterWorker {
 
     func resume() {
         paused = false
-        held = false
         for id in queue { setStatus(.queued, for: id) }
         startIfNeeded()
     }
@@ -249,13 +247,13 @@ final class ChapterWorker {
         let index = priority == .min
             ? 0 : queue.firstIndex { (priorities[$0] ?? .max) > priority } ?? queue.count
         queue.insert(id, at: index)
-        setStatus(paused || held ? .paused : .queued, for: id)
+        setStatus(paused ? .paused : .queued, for: id)
         startIfNeeded()
     }
 
     private func startIfNeeded() {
         guard pipeline?.libraryTransferSuspended != true else { return }
-        guard running == nil, !paused, !held, !queue.isEmpty else { return }
+        guard running == nil, !paused, !queue.isEmpty else { return }
         // Outside the foreground, ads come first: chapters wait for the
         // pipeline, which calls `pipelineDidAdvance` as it finishes.
         if BackgroundRuntime.currentWindow() != .foreground,
@@ -298,7 +296,7 @@ final class ChapterWorker {
     }
 
     /// Cancellation from `pause`, backgrounding, `cancel`, or `forget`.
-    /// Completed chunks are already checkpointed.
+    /// Finished titles are already checkpointed.
     private func interrupted(_ id: String) {
         Diagnostics.emit("chapters.run", outcome: "canceled", episode: id)
         if dropped.remove(id) != nil || forgotten.contains(id) {
@@ -309,20 +307,8 @@ final class ChapterWorker {
         setStatus(.paused, for: id)
     }
 
-    /// A rate limit outside the foreground is not a failure: Foundation
-    /// Models limits background use on battery. Keep the checkpoint and wait
-    /// for the next window without spending the retry budget.
-    private func hold(_ id: String) {
-        held = true
-        if !queue.contains(id) { queue.insert(id, at: 0) }
-        setStatus(.paused, for: id)
-        Diagnostics.emit("chapters.run", outcome: "paused", episode: id, fields: [
-            "reason": "rate_limited", "window": BackgroundRuntime.currentWindow().rawValue])
-    }
-
     private func clear(_ id: String) {
         setStatus(nil, for: id)
-        previews[id] = nil
         priorities[id] = nil
     }
 
@@ -371,40 +357,22 @@ final class ChapterWorker {
                          fields: ["chapters": "\(chapters.count)"])
     }
 
+    /// Embedded chapters if the audio has them; otherwise the structure
+    /// model's chapters, committed at once with their types, then a title
+    /// for each, checkpointed one at a time.
     private func generate(_ episode: Episode, id: String, fresh: Bool) async {
-        let transcriptKey = episode.transcriptRevision ?? "legacy"
-        let attemptKey = ChapterService.attemptKey(transcriptRevision: episode.transcriptRevision)
-        let data = episode.transcriptJSON, ledgerData = episode.chapterLedgerJSON
-        let ads = adSpans(episode)
-        let generator = self.generator
-        let preparation = Task.detached(priority: .utility) { () async -> ([TranscriptSegment], [ChapterChunk], ChapterLedger?) in
-            let transcript = data.flatMap { try? JSONDecoder().decode([TranscriptSegment].self, from: $0) } ?? []
-            let lines = ChapterInput.lines(transcript, excluding: ads)
-            let ratio = await generator.charactersPerToken(in: ChapterInput.rendered(lines))
-            let chunker = ChapterService.chunker(charsPerToken: ratio ?? ChapterService.worstCaseCharsPerToken)
-            return (lines, chunker.plan(lines), ChapterLedger.decode(ledgerData))
-        }
-        let (segments, plan, savedLedger) = await withTaskCancellationHandler {
-            await preparation.value
-        } onCancel: { preparation.cancel() }
-        guard isCurrent(episode, id: id, transcriptKey: transcriptKey) else {
-            clear(id)
-            return
-        }
-        if Task.isCancelled { interrupted(id); return }
-        guard !plan.isEmpty else { clear(id); return }
-
+        guard let analysisKey = episode.analysisRevision else { clear(id); return }
+        let attemptKey = StructureTitles.attemptKey(analysisRevision: analysisKey)
         var ledger: ChapterLedger
-        if !fresh, let saved = savedLedger, saved.origin == .generated,
-           saved.generatorVersion == ChapterService.generatorVersion,
-           saved.inputKey == transcriptKey, saved.chunkCount == plan.count,
-           !saved.isFinished {
+        if !fresh, let saved = episode.chapterLedger, saved.origin == .generated,
+           saved.generatorVersion == StructureTitles.generatorVersion,
+           saved.inputKey == analysisKey, !saved.isFinished {
             ledger = saved
         } else {
             // Chapters muxed into the audio beat inference and cost nothing.
             if let url = episode.verifiedLocalURL {
                 let embedded = await readEmbeddedChapters(url)
-                guard isCurrent(episode, id: id, transcriptKey: transcriptKey) else {
+                guard isCurrent(episode, id: id, analysisKey: analysisKey) else {
                     clear(id)
                     return
                 }
@@ -419,92 +387,94 @@ final class ChapterWorker {
                     return
                 }
             }
+            guard let record = episode.structureRecord else {
+                // The model only reads English transcripts.
+                stop(episode, id: id, attemptKey: attemptKey, outcome: .unavailable,
+                     notice: "Chapters need an English transcript.")
+                return
+            }
             ledger = ChapterLedger(
-                origin: .generated, generatorVersion: ChapterService.generatorVersion,
-                inputKey: transcriptKey, chunkCount: plan.count, nextChunk: 0,
-                candidates: [], stats: ChapterRunStats())
+                origin: .generated, generatorVersion: StructureTitles.generatorVersion,
+                inputKey: analysisKey, chunkCount: record.chapters.count, nextChunk: 0,
+                candidates: record.chapters.enumerated().map {
+                    ChapterCandidate(start: $0.element.start, title: "", sourceChunk: $0.offset,
+                                     kind: $0.element.kind.rawValue)
+                },
+                stats: ChapterRunStats())
+            // Typed chapters are useful before their titles: show them now.
+            guard commit(episode, id: id, ledger: ledger) else {
+                stop(episode, id: id, attemptKey: attemptKey, outcome: .retryLater, notice: nil)
+                return
+            }
+            if ledger.isFinished { clear(id); return }
         }
-
-        let unavailable = await generator.unavailableReason()
-        guard isCurrent(episode, id: id, transcriptKey: transcriptKey) else {
+        guard let record = episode.structureRecord, record.chapters.count == ledger.chunkCount else {
             clear(id)
             return
         }
-        if let unavailable {
-            stop(episode, id: id, attemptKey: attemptKey, outcome: .unavailable,
-                 notice: unavailable)
-            return
-        }
-
-        generator.prewarm()
-        setStatus(.running(completed: ledger.nextChunk, total: plan.count), for: id)
+        let pending = ledger.candidates.indices.filter { ledger.candidates[$0].title.isEmpty }
+        let data = episode.transcriptJSON
+        let duration = episode.transcriptTimingDuration
+        setStatus(.running(completed: ledger.nextChunk, total: ledger.chunkCount), for: id)
         Diagnostics.emit("chapters.run", outcome: "started", episode: id, fields: [
-            "chunks": "\(plan.count)", "resume_chunk": "\(ledger.nextChunk)",
-            "segments": "\(segments.count)", "generator": "\(ChapterService.generatorVersion)"])
-
-        for index in ledger.nextChunk..<plan.count {
-            let result: ChapterChunkResult
-            do {
-                guard mayStart(id) else { throw CancellationError() }
-                try Task.checkCancellation()
-                let chunk = plan[index]
-                let generator = self.generator
-                // Each chunk holds a UIKit assertion and is cancelled when the
-                // window stops admitting chapters; the checkpoint below is
-                // what the next window resumes from (G1).
-                result = try await withBackgroundStage("chapters", episodeID: id) {
-                    try await ChapterService.process(
-                        chunk, segments: segments, generator: generator)
+            "chapters": "\(ledger.chunkCount)", "pending": "\(pending.count)"])
+        do {
+            guard mayStart(id) else { throw CancellationError() }
+            let model = try await StructureModelStore.shared.model()
+            let transcript = try await PreparationStageServices.decodeTranscript(data ?? Data())
+            // One UIKit assertion for the run; each title is checkpointed, so
+            // the next window resumes after the last one saved (G1).
+            try await withBackgroundStage("chapters", episodeID: id) { [self] in
+                try await model.titles(transcript: transcript, duration: duration, record: record,
+                                       pending: pending) { index, title in
+                    try await self.recordTitle(title, index: index, id: id, analysisKey: analysisKey)
                 }
-            } catch {
-                if error is CancellationError || Task.isCancelled {
-                    interrupted(id)
-                    return
-                }
-                guard isCurrent(episode, id: id, transcriptKey: transcriptKey) else {
-                    clear(id)
-                    return
-                }
-                if case .unavailable(let reason)? = error as? ChapterGenerationFault {
-                    stop(episode, id: id, attemptKey: attemptKey, outcome: .unavailable,
-                         notice: reason)
-                } else if case .retryLater("rate_limited")? = error as? ChapterGenerationFault,
-                          BackgroundRuntime.currentWindow() != .foreground {
-                    hold(id)
-                } else {
-                    Diagnostics.emit("chapters.chunk", outcome: "failed", episode: id,
-                                     fields: ["index": "\(index)"], error: error)
-                    stop(episode, id: id, attemptKey: attemptKey, outcome: .retryLater,
-                         notice: nil)
-                }
+            }
+        } catch {
+            if error is CancellationError || Task.isCancelled {
+                interrupted(id)
                 return
             }
-            guard isCurrent(episode, id: id, transcriptKey: transcriptKey) else {
+            guard isCurrent(episode, id: id, analysisKey: analysisKey) else {
                 clear(id)
                 return
             }
-            ledger.record(result)
-            ledger.nextChunk = index + 1
-            episode.chapterLedgerJSON = ledger.encoded()
-            episode.chapterAttemptRevision = attemptKey
-            Persistence.save(context, operation: "Checkpoint chapters", pipeline: pipeline)
-            previews[id] = ChapterReducer.reduce(ledger.candidates, excluding: adSpans(episode),
-                                                 duration: chapterDuration(episode))
-            setStatus(.running(completed: index + 1, total: plan.count), for: id)
-            Diagnostics.emit("chapters.chunk", outcome: result.diagnosticOutcome, episode: id,
-                             fields: ["index": "\(index)", "count": "\(plan.count)"])
+            Diagnostics.emit("chapters.titles", outcome: "failed", episode: id, error: error)
+            stop(episode, id: id, attemptKey: attemptKey, outcome: .retryLater, notice: nil)
+            return
         }
-
-        commit(episode, id: id, ledger: ledger)
+        guard isCurrent(episode, id: id, analysisKey: analysisKey),
+              let finished = episode.chapterLedger, finished.inputKey == analysisKey else {
+            clear(id)
+            return
+        }
+        commit(episode, id: id, ledger: finished)
         clear(id)
-        WatchSync.shared.sync()
-        UpNextSnapshot.publish(from: context)
         Diagnostics.emit("chapters.run", outcome: "succeeded", episode: id, fields: [
-            "chunks": "\(plan.count)", "produced": "\(ledger.stats.produced)",
-            "filtered": "\(ledger.stats.filtered)", "malformed": "\(ledger.stats.malformed)",
-            "recovered": "\(ledger.stats.recovered)",
-            "candidates": "\(ledger.candidates.count)",
-            "outcome": episode.chapterOutcome ?? "none"])
+            "chapters": "\(finished.chunkCount)", "outcome": episode.chapterOutcome ?? "none"])
+    }
+
+    /// Saves one title into the ledger and the chapter it names. An empty
+    /// title falls back to the chapter's type.
+    private func recordTitle(_ title: String, index: Int, id: String, analysisKey: String) throws {
+        guard let episode = resolve(id), episode.analysisRevision == analysisKey,
+              var ledger = episode.chapterLedger, ledger.inputKey == analysisKey,
+              ledger.candidates.indices.contains(index), ledger.candidates[index].title.isEmpty else {
+            throw CancellationError()
+        }
+        let kind = ledger.candidates[index].kind.flatMap(ChapterKind.init(rawValue:)) ?? .content
+        let text = title.isEmpty ? kind.displayName : title
+        ledger.candidates[index].title = text
+        ledger.nextChunk += 1
+        episode.chapterLedgerJSON = ledger.encoded()
+        episode.chapterAttemptRevision = StructureTitles.attemptKey(analysisRevision: analysisKey)
+        let start = ledger.candidates[index].start
+        if let chapter = episode.chapters.first(where: { $0.source == .generated && $0.start == start }) {
+            chapter.title = text
+        }
+        Persistence.save(context, operation: "Checkpoint chapter title", pipeline: pipeline)
+        setStatus(.running(completed: ledger.nextChunk, total: ledger.chunkCount), for: id)
+        NotificationCenter.default.post(name: .listenArcEpisodeChaptersDidChange, object: id)
     }
 
     // MARK: Durable state
@@ -516,20 +486,29 @@ final class ChapterWorker {
         _ episode: Episode, id: String, ledger: ChapterLedger,
         outcome: ChapterOutcome? = nil
     ) -> Bool {
-        let ads = adSpans(episode)
-        let chapters = ledger.origin == .generated
-            ? ChapterReducer.reduce(ledger.candidates, excluding: ads, duration: chapterDuration(episode))
-            : ExternalChapterReducer.reduce(ledger.candidates, excluding: ads)
-        let resolved = outcome ?? {
-            if !chapters.isEmpty { return .complete }
-            return ledger.origin == .generated && ledger.stats.produced == 0 ? .failed : .empty
-        }()
+        let chapters: [ChapterCandidate]
+        if ledger.origin == .generated {
+            chapters = ledger.candidates
+        } else {
+            // Exact chapters keep their starts and titles and take the type
+            // covering most of their time in the model's chapters.
+            let reduced = ExternalChapterReducer.reduce(ledger.candidates, excluding: adSpans(episode))
+            let record = episode.structureRecord
+            let duration = chapterDuration(episode) ?? (reduced.last?.start ?? 0)
+            chapters = reduced.enumerated().map { index, chapter in
+                var chapter = chapter
+                let end = index + 1 < reduced.count ? reduced[index + 1].start : duration
+                chapter.kind = record?.kind(covering: chapter.start, to: max(end, chapter.start), duration: duration)?.rawValue
+                return chapter
+            }
+        }
+        let resolved = outcome ?? (chapters.isEmpty ? .empty : .complete)
         do {
             try EpisodeRepository(context: context, pipeline: pipeline).replaceChapters(
                 episode, with: chapters, source: ledger.origin.source, ledger: ledger,
                 outcome: resolved,
                 attemptRevision: ledger.origin == .generated
-                    ? ChapterService.attemptKey(transcriptRevision: episode.transcriptRevision)
+                    ? StructureTitles.attemptKey(analysisRevision: episode.analysisRevision)
                     : episode.chapterAttemptRevision)
         } catch {
             Diagnostics.emit("chapters.commit", outcome: "failed", episode: id, error: error)
@@ -570,10 +549,10 @@ final class ChapterWorker {
     }
 
     /// The run's inputs are still the episode's: not deleted, not forgotten,
-    /// same transcript.
-    private func isCurrent(_ episode: Episode, id: String, transcriptKey: String) -> Bool {
+    /// same analysis.
+    private func isCurrent(_ episode: Episode, id: String, analysisKey: String) -> Bool {
         guard let current = resolve(id), current === episode else { return false }
-        return (episode.transcriptRevision ?? "legacy") == transcriptKey
+        return episode.analysisRevision == analysisKey
     }
 
     private func resolve(_ id: String) -> Episode? {
@@ -603,13 +582,13 @@ final class ChapterWorker {
     }
 }
 
-private extension ChapterChunkResult {
-    var diagnosticOutcome: String {
-        switch self {
-        case .produced: "succeeded"
-        case .recovered: "recovered"
-        case .filtered: "filtered"
-        case .malformed: "malformed"
-        }
+/// Versions of the structure model's chapter titles.
+enum StructureTitles {
+    /// Bumped when titles change meaning; 1 and 2 were Foundation Models.
+    static let generatorVersion = 3
+
+    /// One attempt per analysis: a new analysis brings new chapters.
+    static func attemptKey(analysisRevision: String?) -> String {
+        "structure-\(generatorVersion):\(analysisRevision ?? "none")"
     }
 }

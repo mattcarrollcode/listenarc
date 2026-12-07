@@ -85,13 +85,11 @@ final class Pipeline {
 
     init(
         context: ModelContext,
-        chapterGenerator: any ChapterGenerating = FoundationModelsChapterGenerator(),
         chapterAdmitted: @escaping @MainActor (String) -> Bool
             = { BackgroundRuntime.admitsNew(.chapters, episode: $0) }
     ) {
         self.context = context
-        chapterWork = ChapterWorker(
-            context: context, generator: chapterGenerator, mayStart: chapterAdmitted)
+        chapterWork = ChapterWorker(context: context, mayStart: chapterAdmitted)
         chapterWork.pipeline = self
     }
 
@@ -859,22 +857,15 @@ final class Pipeline {
 
     // MARK: - Ad detection
 
-    /// Where the ad stage's bar stands after each part of the pass finishes.
-    /// Weighted by measured cost: the per-window Core ML pass dominates, so it
-    /// owns the widest span, and the engine's lexical/fusion pass — which has
-    /// no checkpoints of its own — gets the remainder rather than a fabricated
-    /// creep. An episode with no calibrated model skips straight from
-    /// `analysisModelReady` to `analysisFusionStart`.
-    private static let analysisPolicyLoaded: Double = 0.05
-    private static let analysisModelReady: Double = 0.20
-    private static let analysisFusionStart: Double = 0.80
-    private static let analysisFusionDone: Double = 0.97
+    /// Where the stage's bar stands: loading (and on first use compiling)
+    /// the model, then one step per encoder window.
+    private static let analysisModelReady: Double = 0.10
+    private static let analysisEncoded: Double = 0.97
 
-    /// Runs one complete, policy-driven detection pass and persists only the
-    /// engine's final blocks. Model loading and inference are best effort: a
-    /// missing/broken release must not prevent lexical detection from
-    /// producing a result. The policy itself is required because it defines
-    /// the engine's gates and fusion behaviour.
+    /// Runs the structure model over the transcript and persists its ads and
+    /// typed chapters in one save. Titles follow in `ChapterWorker`. If the
+    /// model cannot load or run, the stage fails and is retried like any
+    /// other, and the episode plays without skipping meanwhile.
     ///
     /// `episodeID` is captured by the caller before any suspension. After each
     /// one, a deleted episode ends the pass before its model is read again.
@@ -887,129 +878,67 @@ final class Pipeline {
     ) async throws {
         try Task.checkCancellation()
         let started = ProcessInfo.processInfo.systemUptime
-        let release: AdDetectionReleaseSnapshot
+        let model: StructureModel
         do {
-            // This single actor call binds policy, model/tokenizer/config and
-            // provenance to one release for the whole run. Activation cannot
-            // interleave and produce a mixed-release result. The first run
-            // after installing a build also installs and compiles the model,
-            // which can take a while with no window progress, so say so.
-            mutate(episodeID) { $0.analyze.message = "Preparing ad model" }
-            release = try await AdModelStore.shared.detectionReleaseSnapshot()
-            mutate(episodeID) { $0.analyze.message = nil }
-            Diagnostics.emit("detection.model_prepare", outcome: "succeeded", episode: episodeID, fields: [
+            // The first run after installing a build verifies and compiles
+            // the model, which takes a while with no window progress.
+            mutate(episodeID) { $0.analyze.message = "Preparing the model" }
+            defer { mutate(episodeID) { $0.analyze.message = nil } }
+            model = try await StructureModelStore.shared.model()
+            Diagnostics.emit("structure.model_prepare", outcome: "succeeded", episode: episodeID, fields: [
                 "seconds": String(format: "%.2f", ProcessInfo.processInfo.systemUptime - started),
-                "model": release.adapter?.version ?? "none"])
+                "model": model.version])
         } catch is CancellationError {
-            mutate(episodeID) { $0.analyze.message = nil }
             throw CancellationError()
         } catch {
-            mutate(episodeID) { $0.analyze.message = nil }
             try ensureLive(episodeID)
-            Diagnostics.emit("Pipeline.error", outcome: "failed", error: error)
-            Diagnostics.emit("detection.release", outcome: "failed", episode: episodeID, error: error)
-            throw PipelineError.missingDetectionPolicy
+            Diagnostics.emit("structure.model_load", outcome: "failed", episode: episodeID, error: error)
+            throw error
         }
         try ensureLive(episodeID)
-        let policy = release.policy
-        Diagnostics.emit("detection.release", outcome: "succeeded", episode: episodeID,
-                         fields: ["release": release.identity, "segment_count": "\(transcript.count)"])
-        try Task.checkCancellation()
-        progress(Self.analysisPolicyLoaded)
-
-        // A qualified text model owns the dense word intervals. Lexical
-        // detection remains available when the model cannot be used.
-        let adapter = release.adapter
-        let modelReleaseIdentity = release.identity
-        // Compiling or loading the Core ML release is the one part of this
-        // stage the first episode after launch pays for and later ones don't.
         progress(Self.analysisModelReady)
 
-        var denseDetectionResult: AdEngineResult?
+        var committed: [DetectionSegmentCommit] = []
+        var structure: Data?
         var degradation: String?
-        if let adapter {
-            if adapter.isCalibrated {
-                do {
-                    // Inference is the long pole; the detector reports one
-                    // step per window and this maps that onto the stage's
-                    // share of the bar. The callback arrives on the model
-                    // actor, so hop before touching progress state.
-                    let span = Self.analysisFusionStart - Self.analysisModelReady
-                    let reportProgress: @Sendable (Double) -> Void = { window in
-                        Task { @MainActor in
-                            progress(Self.analysisModelReady + window * span)
-                        }
-                    }
-                    guard let densePrediction = try await adapter.densePredictionIfAvailable(
-                        for: transcript, episodeDuration: episode.transcriptTimingDuration,
-                        progress: reportProgress) else { throw ModernBERTInferenceError.invalidOutput }
-                    denseDetectionResult = try ModernBERTPipelineIntegration
-                        .detectionResult(from: densePrediction)
-                    try ensureLive(episodeID)
-                } catch is CancellationError {
-                    throw CancellationError()
-                } catch {
-                    try ensureLive(episodeID)
-                    degradation = "inference_failed"
-                    // Ignore the failed model pass and run lexical detection.
-                    Diagnostics.emit("detection.inference", outcome: "failed", episode: episodeID, error: error)
-                    denseDetectionResult = nil
-                }
-            } else {
-                degradation = "uncalibrated_release"
+        // Detection is English-only by decision: other transcripts get
+        // publisher and embedded chapters and no ads.
+        if await Self.transcriptIsEnglish(languageCode: episode.podcast?.transcriptLanguageCode) {
+            let span = Self.analysisEncoded - Self.analysisModelReady
+            let analysis = try await model.analyze(
+                transcript: transcript, duration: episode.transcriptTimingDuration,
+                checkpoint: StructureCheckpointStore(episodeID: episodeID)
+            ) { fraction in
+                Task { @MainActor in progress(Self.analysisModelReady + fraction * span) }
             }
-        } else {
-            degradation = release.modelLoadFailure == nil ? "model_unavailable" : "model_load_failed"
-            if let failure = release.modelLoadFailure {
-                Diagnostics.emit("detection.model_load", outcome: "failed", episode: episodeID,
-                                 fields: ["reason": failure])
+            try ensureLive(episodeID)
+            committed = analysis.ads.map {
+                DetectionSegmentCommit(start: $0.start, end: $0.end,
+                                       evidence: ["structure:semi-markov"], source: .model)
             }
-        }
-
-        progress(Self.analysisFusionStart)
-
-        let duration = max(episode.duration, transcript.last?.end ?? 0)
-        let showTitle = episode.podcast?.title
-        let detection: DetectionExecution
-        if let denseDetectionResult {
-            detection = DetectionExecution(result: denseDetectionResult, ranOnMainThread: false)
+            structure = try StructureRecord(modelVersion: model.version, textSHA256: analysis.textSHA256,
+                                            chapters: analysis.chapters).encoded()
+            Diagnostics.emit("structure.decode", outcome: "succeeded", episode: episodeID, fields: [
+                "words": "\(analysis.words.count)", "chapters": "\(analysis.chapters.count)",
+                "ads": "\(analysis.ads.count)"])
         } else {
-            detection = await Self.runDetection(
-                transcript: transcript,
-                episodeDuration: duration,
-                modelProbabilities: nil,
-                policy: policy,
-                modelIsCalibrated: false,
-                emitModelOnly: false,
-                showTitle: showTitle)
+            degradation = "unsupported_language"
         }
-        try ensureLive(episodeID)
         try Task.checkCancellation()
-        let result = detection.result
-        Diagnostics.emit("detection.fusion", outcome: "succeeded", episode: episodeID,
-                         fields: ["blocks": "\(result.blocks.count)", "calibrated": "\(adapter?.isCalibrated == true)", "model_consumed": "\(denseDetectionResult != nil)"])
-        progress(Self.analysisFusionDone)
+        progress(Self.analysisEncoded)
         if let generation {
             try requireCurrentGeneration(generation, episodeID: episodeID)
         }
 
-        var committedSegments: [DetectionSegmentCommit] = []
-        for block in AdBlockCleanup.apply(result.blocks, duration: duration) {
-            guard block.source != .model || denseDetectionResult != nil else { continue }
-
-            committedSegments.append(DetectionSegmentCommit(
-                start: block.start, end: block.end,
-                evidence: block.evidence, source: block.source))
-        }
-
+        let duration = max(episode.duration, transcript.last?.end ?? 0)
         try EpisodeRepository(context: context, pipeline: self)
             .replaceDetectionResults(
-                episode, segments: committedSegments,
-                policyVersion: policy.policyVersion,
-                modelVersion: denseDetectionResult == nil
-                    ? "model-none" : (adapter?.version ?? "model-unknown"),
+                episode, segments: committed,
+                policyVersion: model.version,
+                modelVersion: model.version,
                 buildIdentity: AppVersion.sourceHash,
-                releaseIdentity: modelReleaseIdentity, degradation: degradation)
+                releaseIdentity: model.identity, degradation: degradation,
+                structure: structure)
         Estimates.recordAnalysis(
             seconds: ProcessInfo.processInfo.systemUptime - started,
             audioDuration: duration)
@@ -1017,7 +946,16 @@ final class Pipeline {
         // A foreground Send request must not wait for the app to background.
         WatchSync.shared.sync()
         Diagnostics.emit("detection.persist", outcome: "succeeded", episode: episodeID,
-            fields: ["revision": episode.analysisRevision ?? "unknown", "transcript_revision": episode.analysisTranscriptRevision ?? "unknown", "state": "\(episode.processing)", "blocks": "\(committedSegments.count)"])
+            fields: ["revision": episode.analysisRevision ?? "unknown", "transcript_revision": episode.analysisTranscriptRevision ?? "unknown", "state": "\(episode.processing)", "blocks": "\(committed.count)"])
+    }
+
+    /// The transcription locale, resolved as transcription resolves it.
+    nonisolated static func transcriptIsEnglish(languageCode: String?) async -> Bool {
+        let resolved = await TranscriptionService.resolveLocale(languageCode: languageCode)
+        // Without speech models (the simulator) the preference stands in.
+        let locale = resolved ?? TranscriptLanguagePreference.candidates(
+            languageCode: languageCode, deviceLocale: .current).first
+        return locale?.language.languageCode == .english
     }
 
     struct DetectionExecution: Sendable {
@@ -1084,13 +1022,10 @@ final class Pipeline {
 
     enum PipelineError: LocalizedError {
         case missingAudio
-        case missingDetectionPolicy
         case supersededGeneration
         var errorDescription: String? {
             switch self {
             case .missingAudio: return "The episode audio couldn't be found after downloading."
-            case .missingDetectionPolicy:
-                return "Ad analysis could not run because no valid engine policy is available."
             case .supersededGeneration:
                 return "A newer preparation replaced this work."
             }

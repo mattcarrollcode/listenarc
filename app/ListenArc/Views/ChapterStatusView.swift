@@ -66,10 +66,9 @@ enum ChapterStatusText {
             return Idle(message: "Chapters couldn't be generated from this transcript.",
                         action: "Try again")
         case .unavailable?:
-            return Idle(message: notice ?? "Chapters need Apple Intelligence.",
-                        action: "Try again")
+            return Idle(message: notice ?? "Chapters need an English transcript.", action: nil)
         case .retryLater?:
-            return Idle(message: "Chapter generation stopped early and will retry.",
+            return Idle(message: "Chapter titles stopped early and will retry.",
                         action: "Try now")
         case .complete?:
             return nil

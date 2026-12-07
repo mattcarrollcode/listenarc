@@ -1,3 +1,4 @@
+import AdDetectionCore
 import Foundation
 import SwiftData
 
@@ -54,8 +55,11 @@ enum UserOverride: Int, Codable, Sendable { case none = 0, notAnAd, adjusted }
     // lightweight migration.
     var autoQueueNewEpisodes: Bool?
     var autoPrepareEpisodeCount: Int?
-    /// Per-show ad skipping. Nil (every existing show) means on.
+    /// Per-show ad skipping, before skip types. Nil (every existing show)
+    /// means on; false reads as "skip nothing" when `skipTypesRaw` is nil.
     var skipsAds: Bool?
+    /// `SkipTypes` for this show. Nil means ads only.
+    var skipTypesRaw: Int?
     /// Explicit BCP-47 transcription language. Nil means the device locale
     /// with the existing English fallback.
     var transcriptLanguageCode: String?
@@ -80,7 +84,14 @@ enum UserOverride: Int, Codable, Sendable { case none = 0, notAnAd, adjusted }
     }
 
     var queuesNewEpisodes: Bool { autoQueueNewEpisodes ?? false }
-    var skipsAdsEnabled: Bool { skipsAds ?? true }
+    var skipTypes: SkipTypes {
+        get { skipTypesRaw.map(SkipTypes.init(rawValue:)) ?? (skipsAds == false ? [] : .adsOnly) }
+        set {
+            skipTypesRaw = newValue == .adsOnly ? nil : newValue.rawValue
+            skipsAds = nil
+        }
+    }
+    var skipsAdsEnabled: Bool { skipTypes.contains(.ad) }
     var preparesLatestCount: Int { max(0, autoPrepareEpisodeCount ?? 0) }
     var podcastID: String { stableID ?? feedURL }
 
@@ -127,9 +138,11 @@ enum UserOverride: Int, Codable, Sendable { case none = 0, notAnAd, adjusted }
     var isPlayed: Bool
     var playedAt: Date?
     var addedToQueueAt: Date?
-    /// Per-episode ad skipping, apart from the show's. Nil (every existing
-    /// episode) follows the show; false never skips in this episode.
+    /// Per-episode ad skipping, before skip types. Nil (every existing
+    /// episode) follows the show; false reads as "skip nothing".
     var skipsAds: Bool?
+    /// `SkipTypes` for this episode alone. Nil follows the show.
+    var skipTypesRaw: Int?
     var processingRaw: Int
     // Optional so failure bookkeeping stays a lightweight migration. A library
     // created before these existed reads as "never failed", which is the right
@@ -191,6 +204,10 @@ enum UserOverride: Int, Codable, Sendable { case none = 0, notAnAd, adjusted }
     /// Inline Podlove Simple Chapters from the feed, as encoded
     /// `[ExternalChapter]`.
     var publisherChaptersJSON: Data?
+    /// Encoded `StructureRecord`: the structure model's typed chapters for
+    /// the current analysis, which titles, publisher chapter types and
+    /// skipping read. Optional for lightweight migration.
+    var structureJSON: Data?
     var podcast: Podcast?
 
     @Relationship(deleteRule: .cascade, inverse: \AdSegment.episode)
@@ -331,6 +348,13 @@ enum UserOverride: Int, Codable, Sendable { case none = 0, notAnAd, adjusted }
 
     /// Duration timed ad models may use: measured from the asset that produced
     /// the current complete transcript, else nil (the model's "timing absent" state).
+    /// The current analysis came from the structure model (English or not).
+    var hasStructureAnalysis: Bool {
+        analysisModelVersion?.hasPrefix(StructureModelVersion.prefix) == true
+    }
+
+    var structureRecord: StructureRecord? { StructureRecord.decode(structureJSON) }
+
     var transcriptTimingDuration: Double? {
         guard hasCompatibleCompleteTranscript, let seconds = transcriptAssetDuration,
               seconds.isFinite, seconds > 0 else { return nil }
@@ -340,8 +364,22 @@ enum UserOverride: Int, Codable, Sendable { case none = 0, notAnAd, adjusted }
     /// A durable played flag wins once it has been set. The position fallback
     /// keeps feed ordering correct even before the next checkpoint backfills
     /// older listening history.
-    /// Ads are skipped only where both the show and the episode allow it.
-    var skipsAdsEnabled: Bool { (skipsAds ?? true) && (podcast?.skipsAdsEnabled ?? true) }
+    /// The episode's own choice, else its show's.
+    var skipTypes: SkipTypes {
+        if let skipTypesRaw { return SkipTypes(rawValue: skipTypesRaw) }
+        if skipsAds == false { return [] }
+        return podcast?.skipTypes ?? .adsOnly
+    }
+
+    var hasOwnSkipTypes: Bool { skipTypesRaw != nil || skipsAds == false }
+
+    /// Sets this episode's own choice; nil follows the show again.
+    func setSkipTypes(_ types: SkipTypes?) {
+        skipTypesRaw = types?.rawValue
+        skipsAds = nil
+    }
+
+    var skipsAdsEnabled: Bool { skipTypes.contains(.ad) }
 
     var isCompleted: Bool {
         isPlayed || (duration > 0 && playPosition >= Self.completionFraction * duration)
@@ -373,6 +411,12 @@ enum UserOverride: Int, Codable, Sendable { case none = 0, notAnAd, adjusted }
            !isCompleted, !enclosureURL.isEmpty,
            (analysisRetryCount ?? 0) < 3 {
             return (analysisRetryAfter ?? .distantFuture) <= now
+        }
+        // Analyzed before the structure model: unplayed episodes get its
+        // chapters and ads; their transcript is reused.
+        if processing == .ready, !isCompleted, !enclosureURL.isEmpty,
+           analysisModelVersion != nil, !hasStructureAnalysis {
+            return true
         }
         guard !enclosureURL.isEmpty, !isCompleted, processing != .ready else {
             return false
@@ -473,6 +517,9 @@ enum ChapterSource: Int, Codable, Sendable {
     /// Optional for lightweight migration. Every chapter written before this
     /// field existed was generated.
     var sourceRaw: Int?
+    /// `ChapterKind` raw value. Nil (older chapters, or no model result)
+    /// reads as content. Optional for lightweight migration.
+    var typeRaw: Int?
     var episode: Episode?
 
     var source: ChapterSource {
@@ -480,10 +527,20 @@ enum ChapterSource: Int, Codable, Sendable {
         set { sourceRaw = newValue.rawValue }
     }
 
-    init(start: Double, title: String, source: ChapterSource = .generated) {
+    var kind: ChapterKind {
+        get { typeRaw.flatMap(ChapterKind.init(rawValue:)) ?? .content }
+        set { typeRaw = newValue.rawValue }
+    }
+
+    /// A generated chapter's title is written after its type is known;
+    /// until then it reads as its type.
+    var displayTitle: String { title.isEmpty ? kind.displayName : title }
+
+    init(start: Double, title: String, source: ChapterSource = .generated, kind: ChapterKind? = nil) {
         self.start = start
         self.title = title
         self.sourceRaw = source.rawValue
+        self.typeRaw = kind?.rawValue
     }
 }
 

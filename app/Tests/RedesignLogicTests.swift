@@ -11,7 +11,7 @@ final class RedesignLogicTests: XCTestCase {
         episode.processing = state
         if state == .ready {
             episode.transcriptJSON = Data("[]".utf8)
-            episode.chapterAttemptRevision = ChapterService.attemptKey(transcriptRevision: nil)
+            episode.chapterAttemptRevision = StructureTitles.attemptKey(analysisRevision: nil)
             episode.chapterOutcome = ChapterOutcome.empty.rawValue
         }
         return episode

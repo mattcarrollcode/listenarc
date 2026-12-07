@@ -17,6 +17,7 @@ extension PortablePodcast {
         self.autoPrepareEpisodeCount = model.autoPrepareEpisodeCount
         self.transcriptLanguageCode = model.transcriptLanguageCode
         self.skipsAds = model.skipsAds
+        self.skipTypesRaw = model.skipTypesRaw
     }
     @MainActor func apply(to model: Podcast) {
         model.feedURL = feedURL
@@ -35,6 +36,7 @@ extension PortablePodcast {
         model.autoPrepareEpisodeCount = autoPrepareEpisodeCount
         model.transcriptLanguageCode = transcriptLanguageCode
         model.skipsAds = skipsAds
+        model.skipTypesRaw = skipTypesRaw
     }
 }
 
@@ -54,6 +56,7 @@ extension PortableEpisode {
         self.playedAt = model.playedAt
         self.addedToQueueAt = model.addedToQueueAt
         self.skipsAds = model.skipsAds
+        self.skipTypesRaw = model.skipTypesRaw
         self.lastFailedAt = model.lastFailedAt
         self.preparationFailureCount = model.preparationFailureCount
         self.transcriptCompleteThrough = model.transcriptCompleteThrough
@@ -84,6 +87,7 @@ extension PortableEpisode {
         self.analysisGeneratedAt = model.analysisGeneratedAt
         self.chapterInputRevision = model.chapterInputRevision
         self.chapterLedgerJSON = model.chapterLedgerJSON
+        self.structureJSON = model.structureJSON
         self.publisherChaptersURL = model.publisherChaptersURL
         self.publisherChaptersJSON = model.publisherChaptersJSON
         podcastID = model.podcast?.podcastID
@@ -113,6 +117,7 @@ extension PortableEpisode {
         model.playedAt = playedAt
         model.addedToQueueAt = addedToQueueAt
         model.skipsAds = skipsAds
+        model.skipTypesRaw = skipTypesRaw
         model.processingRaw = processingRaw
         model.lastFailedAt = lastFailedAt
         model.preparationFailureCount = preparationFailureCount
@@ -144,6 +149,7 @@ extension PortableEpisode {
         model.analysisGeneratedAt = analysisGeneratedAt
         model.chapterInputRevision = chapterInputRevision
         model.chapterLedgerJSON = chapterLedgerJSON
+        model.structureJSON = structureJSON
         model.publisherChaptersURL = publisherChaptersURL
         model.publisherChaptersJSON = publisherChaptersJSON
     }
@@ -171,12 +177,14 @@ extension PortableChapter {
         self.init(start: model.start, title: model.title)
         self.transferID = model.transferID
         self.sourceRaw = model.sourceRaw
+        self.typeRaw = model.typeRaw
     }
     @MainActor func apply(to model: Chapter) {
         model.transferID = transferID
         model.start = start
         model.title = title
         model.sourceRaw = sourceRaw
+        model.typeRaw = typeRaw
     }
 }
 

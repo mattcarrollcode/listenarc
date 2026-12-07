@@ -16,6 +16,8 @@ struct WatchEpisode: Codable, Equatable, Identifiable, Sendable {
     struct Chapter: Codable, Equatable, Sendable {
         var start: Double
         var title: String
+        /// `ChapterKind` raw value; optional so older builds decode.
+        var type: Int? = nil
     }
 
     var id: String
@@ -23,7 +25,8 @@ struct WatchEpisode: Codable, Equatable, Identifiable, Sendable {
     var show: String
     var duration: Double
     var published: Date
-    /// The ads the iPhone would skip in this file.
+    /// What the iPhone would skip in this file: its ads, and chapters of
+    /// the types skipped for this episode.
     var ads: [Ad]
     var chapters: [Chapter]
     var position: Double

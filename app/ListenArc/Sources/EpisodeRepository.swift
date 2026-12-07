@@ -1,3 +1,4 @@
+import AdDetectionCore
 import Foundation
 import SwiftData
 import LibraryTransferCore
@@ -13,11 +14,13 @@ private struct ChapterCommit {
     let start: Double
     let title: String
     let source: ChapterSource
+    let kind: ChapterKind?
 
     init(_ chapter: Chapter) {
         start = chapter.start
         title = chapter.title
         source = chapter.source
+        kind = chapter.typeRaw.flatMap(ChapterKind.init(rawValue:))
     }
 }
 
@@ -125,7 +128,8 @@ struct EpisodeRepository {
         modelVersion: String,
         buildIdentity: String,
         releaseIdentity: String? = nil,
-        degradation: String? = nil
+        degradation: String? = nil,
+        structure: Data? = nil
     ) throws {
         let diagnosticSpan = DiagnosticSpan.begin("EpisodeRepository.commitDetectionCompletion")
         defer { diagnosticSpan?.end() }
@@ -145,6 +149,8 @@ struct EpisodeRepository {
         let priorRetry = episode.analysisRetryAfter
         let priorRetryCount = episode.analysisRetryCount
         let priorExplicit = episode.explicitPreparationAt
+        let priorStructure = episode.structureJSON
+        episode.structureJSON = structure
         episode.analysisDegradation = degradation
         episode.analysisRetryCount = degradation == "inference_failed" ? (priorRetryCount ?? 0) + 1 : 0
         episode.analysisRetryAfter = degradation == "inference_failed" ? Date(timeIntervalSinceNow: 1800 * Double(episode.analysisRetryCount ?? 1)) : nil
@@ -178,6 +184,7 @@ struct EpisodeRepository {
             episode.analysisRetryAfter = priorRetry
             episode.analysisRetryCount = priorRetryCount
             episode.explicitPreparationAt = priorExplicit
+            episode.structureJSON = priorStructure
             throw error
         }
     }
@@ -193,7 +200,8 @@ struct EpisodeRepository {
         modelVersion: String,
         buildIdentity: String,
         releaseIdentity: String? = nil,
-        degradation: String? = nil
+        degradation: String? = nil,
+        structure: Data? = nil
     ) throws {
         let diagnosticSpan = DiagnosticSpan.begin("EpisodeRepository.replaceDetectionResults")
         defer { diagnosticSpan?.end() }
@@ -235,7 +243,7 @@ struct EpisodeRepository {
             try commitDetectionCompletion(
                 episode, policyVersion: policyVersion,
                 modelVersion: modelVersion, buildIdentity: buildIdentity,
-                releaseIdentity: releaseIdentity, degradation: degradation)
+                releaseIdentity: releaseIdentity, degradation: degradation, structure: structure)
         } catch {
             Diagnostics.emit("EpisodeRepository.error", outcome: "failed", error: error)
             for segment in inserted { context.delete(segment) }
@@ -288,7 +296,8 @@ struct EpisodeRepository {
         for chapter in replaced { context.delete(chapter) }
         var inserted: [Chapter] = []
         for candidate in chapters {
-            let chapter = Chapter(start: candidate.start, title: candidate.title, source: source)
+            let chapter = Chapter(start: candidate.start, title: candidate.title, source: source,
+                                  kind: candidate.kind.flatMap(ChapterKind.init(rawValue:)))
             chapter.episode = episode
             context.insert(chapter)
             inserted.append(chapter)
@@ -453,7 +462,7 @@ struct EpisodeRepository {
 
     private func restore(_ chapters: [ChapterCommit], to episode: Episode) {
         for value in chapters {
-            let chapter = Chapter(start: value.start, title: value.title, source: value.source)
+            let chapter = Chapter(start: value.start, title: value.title, source: value.source, kind: value.kind)
             chapter.episode = episode
             context.insert(chapter)
         }

@@ -409,7 +409,8 @@ extension RootView {
             let openSample = UserDefaults.standard.integer(forKey: "openSample")
             let size: SampleData.Size = openSample == 2 ? .large : .standard
             if let sample = SampleData.install(into: context, size: size) {
-                Diagnostics.emit("automation.sample_loaded", fields: ["segments": "\(sample.adSegments.count)"])
+                Diagnostics.emit("automation.sample_loaded", episode: sample.episodeID)
+                pipeline.redetect(sample)
                 if openSample > 0 {
                     sampleEpisode = sample
                 }

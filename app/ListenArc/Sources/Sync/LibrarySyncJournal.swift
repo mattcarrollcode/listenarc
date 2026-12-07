@@ -365,7 +365,8 @@ import LibraryTransferCore
         "transcriptAssetDuration",
         "analysisRevision", "analysisTranscriptRevision", "analysisPolicyVersion", "analysisModelVersion", "analysisAssetIdentity",
         "analysisBuildIdentity", "analysisReleaseIdentity", "analysisGeneratedAt", "analysisDegradation",
-        "chapterInputRevision", "chapterLedgerJSON", "chapterAttemptRevision", "chapterOutcome", "publisherChaptersJSON"]
+        "chapterInputRevision", "chapterLedgerJSON", "chapterAttemptRevision", "chapterOutcome", "publisherChaptersJSON",
+        "structureJSON"]
 
     static func captureProjection(_ model: any PersistentModel, in context: ModelContext) throws {
         guard let projection = try projection(model) else { return }

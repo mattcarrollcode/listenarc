@@ -66,9 +66,16 @@ targets:
         excludes:
           - Resources/AdModel/ModernBERT
           - Resources/AdModel/ModernBERT/**
+          - Resources/StructureModel
+          - Resources/StructureModel/**
       # Bundled ModernBERT release, copied verbatim as a folder so Xcode does
       # not compile or rename model.mlpackage (the manifest hashes its bytes).
       - path: ListenArc/Resources/AdModel/ModernBERT
+        type: folder
+        buildPhase: resources
+      # The structure model, copied the same way: StructureModelStore checks
+      # the manifest's hashes, and the app compiles the package at first use.
+      - path: ListenArc/Resources/StructureModel
         type: folder
         buildPhase: resources
       - path: Shared

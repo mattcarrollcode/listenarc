@@ -405,37 +405,4 @@ final class ReliabilityTests: XCTestCase {
         XCTAssertNotEqual(first, second)
         XCTAssertEqual(try String(contentsOf: first, encoding: .utf8), "one")
     }
-
-    func testChapterAvailabilityRetriesExpiredFailureAndCoalesces() async {
-        let cache = ChapterAvailabilityCache(retryInterval: 10)
-        let base = Date(timeIntervalSince1970: 1_000)
-        let first = await cache.resolve(now: base) { false }
-        let cached = await cache.resolve(now: base.addingTimeInterval(5)) { true }
-        let retried = await cache.resolve(now: base.addingTimeInterval(11)) { true }
-        XCTAssertFalse(first)
-        XCTAssertFalse(cached)
-        XCTAssertTrue(retried)
-
-        let coalescing = ChapterAvailabilityCache(retryInterval: 10)
-        let counter = ProbeCounter()
-        async let left = coalescing.resolve(now: base) {
-            await counter.increment()
-            await Task.yield()
-            return true
-        }
-        async let right = coalescing.resolve(now: base) {
-            await counter.increment()
-            return true
-        }
-        let (leftValue, rightValue) = await (left, right)
-        XCTAssertTrue(leftValue)
-        XCTAssertTrue(rightValue)
-        let count = await counter.value
-        XCTAssertEqual(count, 1)
-    }
-}
-
-private actor ProbeCounter {
-    private(set) var value = 0
-    func increment() { value += 1 }
 }

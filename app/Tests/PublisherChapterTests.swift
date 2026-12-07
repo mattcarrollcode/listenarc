@@ -64,15 +64,12 @@ final class PublisherChapterTests: XCTestCase {
             ExternalChapter(start: 300, title: "Interview")
         ])
         try context.save()
-        let generator = ScriptedChapterGenerator()
         let pipeline = Pipeline(
-            context: context, chapterGenerator: generator, chapterAdmitted: { _ in true })
+            context: context, chapterAdmitted: { _ in true })
 
         pipeline.requestChapters(episode)
         await pipeline.chapterWork.waitUntilIdle()
 
-        let calls = await generator.calls
-        XCTAssertEqual(calls, 0)
         XCTAssertEqual(episode.chapters.sorted { $0.start < $1.start }.map(\.title),
                        ["Cold open", "Interview"])
         XCTAssertEqual(Set(episode.chapters.map(\.source)), [.publisher])

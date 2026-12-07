@@ -43,8 +43,10 @@ final class EpisodeFlowTests: XCTestCase {
     func testChaptersFinishTheFourthStageBeforeReadiness() async throws {
         let container = try makeChapterFixtureContainer()
         let episode = try insertReadyChapterEpisode(into: container.mainContext)
+        // Publisher chapters: the model's titles need Core ML.
+        episode.publisherChaptersJSON = PublisherChapters.encode([
+            ExternalChapter(start: 0, title: "Cold open"), ExternalChapter(start: 300, title: "Interview")])
         let pipeline = Pipeline(context: container.mainContext,
-                                chapterGenerator: ScriptedChapterGenerator(),
                                 chapterAdmitted: { _ in true })
         let before = pipeline.preparationProgress(for: episode)
         XCTAssertTrue(before.analyze.isDone)
@@ -67,7 +69,7 @@ final class EpisodeFlowTests: XCTestCase {
         XCTAssertTrue(running.isActive)
         XCTAssertEqual(running.fraction, 0.25)
         XCTAssertEqual(ChapterPreparation.state(for: episode, status: .paused).message, "Paused")
-        episode.chapterAttemptRevision = ChapterService.attemptKey(transcriptRevision: episode.transcriptRevision)
+        episode.chapterAttemptRevision = StructureTitles.attemptKey(analysisRevision: episode.analysisRevision)
         episode.chapterOutcome = ChapterOutcome.failed.rawValue
         XCTAssertEqual(Readiness.of(episode, progress: nil), .needsRetry)
         episode.chapterOutcome = ChapterOutcome.unavailable.rawValue

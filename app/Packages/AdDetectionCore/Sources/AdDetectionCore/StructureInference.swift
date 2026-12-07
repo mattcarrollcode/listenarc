@@ -230,22 +230,6 @@ public enum StructureInference {
         guard let best, let input = inputs[best.window] else { return nil }
         return (best.window, input.wordIndex.map { $0 >= chapter.first && $0 <= chapter.last ? 1 : 0 })
     }
-
-    /// Greedy decoding without a cache: each step reruns the decoder on the
-    /// padded ids and reads the argmax after the last one. Returns the
-    /// generated pruned ids, prefix excluded.
-    public static func greedyTitle(prefix: [Int32], length: Int, pad: Int32, eos: Int32,
-                                   next: ([Int32], Int) throws -> Int32) throws -> [Int32] {
-        var ids = prefix
-        while ids.count < length {
-            try Task.checkCancellation()
-            let padded = ids + [Int32](repeating: pad, count: length - ids.count)
-            let token = try next(padded, ids.count - 1)
-            if token == eos { break }
-            ids.append(token)
-        }
-        return Array(ids.dropFirst(prefix.count))
-    }
 }
 
 // MARK: - Ad decoding
