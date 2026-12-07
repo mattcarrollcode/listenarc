@@ -41,10 +41,10 @@ everything the release needs lives. The launch plan is
 **Tags**: `v1.0-beta.N` on the commit of each beta build, `v1.0.0` at
 submission (`git tag v1.0-beta.1 && git push origin v1.0-beta.1`).
 
-**Rollback**: there is no server, so a bad build is replaced by a new one. If
-the ad model misbehaves, set `ModernBERTFeatureFlag.defaultEnabled` to `false`
-and release: detection falls back to the lexical rules (the bundled
-`engine-policy.json`). Expire the bad build in App Store Connect.
+**Rollback**: there is no server, so a bad build is replaced by a new one.
+The structure model has no off switch and no lexical fallback; if it
+misbehaves, release a fixed build (or the previous one) and expire the bad
+build in App Store Connect.
 
 **Builds expire** 90 days after upload; ship at least monthly during the beta.
 
@@ -114,7 +114,7 @@ developer or a third party can access. ListenArc answers **Data Not Collected**:
   Apple's TestFlight terms; that is Apple's beta service, not the app's data
   collection, and the privacy policy mentions it.
 - No analytics, advertising or tracking SDKs, and no third-party code at all
-  besides Literata (font) and ModernBERT (model weights).
+  besides Literata (font) and the Gemma-derived structure model (model weights).
 
 Revisit this answer if any of these change.
 

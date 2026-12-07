@@ -16,9 +16,9 @@ behave as on a desk with Wi-Fi.
 | Area | Check |
 |---|---|
 | Upgrade | Install over the current TestFlight build: library, model, Watch copies and settings survive. A clean install reaches Home after the welcome screens. |
-| Ad model | Setup and the Neural Engine compile complete; record seconds per window, peak memory, energy and heat for one 60-minute episode. |
+| Structure model | First use verifies and compiles the model; record seconds per 4K window on the GPU (app open) and the CPU (background), peak memory, energy and heat for one 60-minute episode. |
 | Overnight charging | Leave the phone on the charger overnight with a prepared Queue. Read Settings → Advanced → Background history and a diagnostics export: do processing tasks launch? If none do, check `BackgroundWork.submitProcessingRequests`, its network requirement, and whether iOS deprioritizes the app. |
-| Limited phones | Without Apple Intelligence, without speech assets, and with a non-English episode: each says why clearly, and nothing stays "Preparing". |
+| Limited phones | Without speech assets, and with a non-English episode: each says why clearly, and nothing stays "Preparing". |
 | Accessibility | VoiceOver through Home, an episode, Now Playing and Settings; the largest Dynamic Type size; Reduce Motion; Increase Contrast. |
 | Apple Watch | Send, play offline, skip an ad, delete on the Watch, reconnect. |
 | CarPlay | In a car: browse, play, skip forward and back, a skipped ad, a phone call during playback. |
@@ -93,6 +93,7 @@ if its index cannot be read. Valid incoming deliveries remain available for retr
 
 ## Detection qualification is a separate gate
 
-Ad-model qualification is not part of transfer acceptance. The shipped model's
-release gates and the on-device measurements still owed are in [docs/plans/AD-MODEL-NEXT.md](plans/AD-MODEL-NEXT.md)
-and the [training spec](ad-model/training-spec.md).
+Model qualification is not part of transfer acceptance. The structure model's
+release gates and the on-device measurements still owed are in
+[docs/plans/STRUCTURE-MODEL-APP.md](plans/STRUCTURE-MODEL-APP.md) and the
+[training spec](ad-model/training-spec.md).

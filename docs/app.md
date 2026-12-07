@@ -8,7 +8,7 @@ testing, see [testing.md](testing.md); for the visual system, see
 
 There is one screen, Home (`HomeView`): the pinned playlist's first few episodes, the playlists, and the followed shows. Everything else — a playlist, a show, an episode, search, settings, Now Playing — opens as a sheet over it and is dismissed by pulling down.
 
-An episode has one screen (`EpisodeScreen`) with one layout: the header, Play, Queue and Playlist, then readiness, chapters, transcript, Apple Watch and show notes. While it is the episode loaded in the player, the player takes the action row's place: where it is playing from, the timeline with its ads, and speed, back 15, play/pause, forward 30 and sleep in one row; AirPlay sits in the toolbar, and Queue and Playlist move into ⋯. The readiness card shows its steps when tapped. The episode's ⋯ menu has "Don't skip ads for this episode" (`Episode.skipsAds`), separate from the show's switch in its settings; ads are skipped only where Settings, the show and the episode all allow it, and the setting travels with backup and sync. Play adds the player in place; nothing else on the page moves. Now Playing is this screen for the playing episode.
+An episode has one screen (`EpisodeScreen`) with one layout: the header, Play, Queue and Playlist, then readiness, chapters, transcript, Apple Watch and show notes. While it is the episode loaded in the player, the player takes the action row's place: where it is playing from, the timeline with the episode's structure, the current chapter between previous and next, and speed, back 15, play/pause, forward 30 and sleep in one row; AirPlay sits in the toolbar, and Queue and Playlist move into ⋯. The readiness card shows its steps when tapped. The episode's ⋯ menu has **Skip in this episode…**, which overrides the show's skip choices for that episode (see [Chapters and ads](#chapters-and-ads)). Play adds the player in place; nothing else on the page moves. Now Playing is this screen for the playing episode.
 
 While something is loaded, the mini player sits at the bottom of Home, of every sheet and of every screen pushed inside one, except a screen showing the playing episode. Tapping it opens Now Playing over whatever is showing: Root and every sheet each present their own (`openNowPlaying` in `Views/Sheets.swift`), since a sheet cannot be presented from a level that is already presenting one.
 
@@ -19,14 +19,14 @@ While something is loaded, the mini player sits at the bottom of Home, of every 
 
 Search opens from Home: your shows and episodes by title, or new shows from the directory. Open a directory result to browse its episodes without following. Only followed shows appear in playlists or receive automatic feed refreshes. Following a browsed show later preserves its queued episodes and their prepared artifacts.
 
-Preparation has four visible stages: Download, Transcribe, Ads, and Chapters. Chapter progress and retry controls live inside the same preparation card, and the queue, player, widgets, and Watch transfer eligibility use the fourth stage. If Apple Intelligence is unavailable, that stage says "Unavailable" rather than preventing listening indefinitely.
+Preparation has three visible steps: Download, Transcribe, and Chapters (the model's pass, which finds the ads too, then the chapter titles). While titles are still being written the step says "Chapters ready, titles coming"; the episode is ready and its ads skip. Chapter progress and retry controls live inside the same preparation card.
 
 ## Background preparation
 
 ListenArc prepares only what was asked for: the episode playing, **Prepare now**, the queue when **Automatically prepare queued episodes** is on (including episodes a show's **Add new episodes to queue** puts there), and a show's **Prepare latest episodes**. `PreparationScheduler` orders that work in those tiers and starts, in each window, what the window admits. Every stage saves progress as it goes, so short windows start work too:
 
 - **Foreground and processing tasks** (`BGProcessingTask`s; one requires power, one does not, and **Only run background processing while charging** withdraws the second): everything.
-- **The ~30 seconds after leaving the app, and background app refresh (~30 s):** download, transcription, ads and chapters. A chapter chunk starts only with at least 12 seconds left, and a background rate limit pauses chapters rather than failing them.
+- **The ~30 seconds after leaving the app, and background app refresh (~30 s):** download, transcription, the model's pass (one window at a time) and chapter titles.
 - **Download deliveries:** attach the file, start the next download, and begin transcribing.
 - **While playing in the background** (**Prepare while playing**, on by default): the playing episode first, then Up Next in order.
 
@@ -36,37 +36,55 @@ Nothing shows system UI — there are no continued-processing tasks or notificat
 
 It plays from its own download while that download arrives (`ProgressiveDownload.swift`): playback starts after the first seconds of data, the player shows the download's progress, and the finished file becomes the episode's download. With dynamic ad insertion a separate stream could carry different ads, so this is what lets the episode's transcript, ads and chapters apply to what is heard. If the download fails, playback continues from the stream without ad skipping. An episode whose background download is already in flight streams as before.
 
-## Ad detection
+## Chapters and ads
 
-Detection runs on the stored transcript. The bundled timed ModernBERT model
-(`app/ListenArc/Resources/AdModel/ModernBERT`, Git LFS) produces dense word
-scores that a semi-Markov decoder turns into ad intervals. The engine in
-`AdDetectionCore` then fuses them with the lexical rules under
-`engine-policy.json`. If the model is missing, invalid or fails, the lexical
-detector still produces a result. Two rules then clean up the final blocks
-(`AdBlockCleanup`): ads less than 10 s apart become one ad, gap included, and
-an ad shorter than 10 s is dropped unless it is within the first or last two
-minutes. Each show has a **Skip ads** switch in its settings; with it off, the
-show's ads are still found and marked but never skipped, on iPhone or Watch.
+One on-device model finds an episode's structure: typed chapters that cover it
+end to end, the ads among them, and a title for each chapter. It is T5Gemma 2
+fine-tuned on 822 episodes (`app/ListenArc/Resources/StructureModel`, FP16,
+Git LFS), training and grading in [ad-detection-model/](../ad-detection-model/README.md)
+and the [first-run report](ad-model/2026-12-06-structure-model-first-run.md).
+Detection is English-only: an episode whose transcript is in another language
+gets publisher and embedded chapters only, and no ads.
 
-- **Install:** the app installs the bundled release into `Documents/models` and
-  validates it against `manifest.json`. An installed release from a retired
-  format is moved aside, not deleted. Activation and rollback keep the last
-  working release.
-- **Builds:** the model runs in every build, including the App Store. It meets
-  the release gates in the [training spec](ad-model/training-spec.md), which
-  were set just below its human32 grade.
-- **Compute:** the model is FP16. The compiled model is cached in Caches,
-  keyed by model hash and OS build. The foreground uses the GPU (loaded per
-  episode, then released). The background uses the Neural Engine once its
-  one-time Neural Engine compile, started after a foreground run, has
-  succeeded on this device; until then it uses the CPU.
-- **Rescans:** a rescan keeps chapters that are current for the same transcript.
-- Training and grading live in [ad-detection-model/](../ad-detection-model/README.md).
-
-## Chapters
-
-Chapters come from three sources, in precedence order: the publisher's feed (`podcast:chapters` JSON or Podlove Simple Chapters), chapters muxed into the downloaded audio, and on-device Foundation Models generation from the transcript. `ChapterWorker` runs all of it: one episode at a time, checkpointed after every chunk, in the order `PreparationScheduler` gives it, and in every window except download deliveries (in the short ones a chunk starts only with at least 12 seconds left). Generation asks for structured topics first; a chunk the guardrails refuse gets one plain-text retry under permissive guardrails, accepted only if it names a few separated topic starts, and otherwise just that chunk is skipped. The model reads the transcript without skipped ads, with short lines merged into 15–30 s lines, in chunks sized by its own token count (about 2,800 tokens), and reports at most two new topics per chunk; a local pass keeps at most 12 chapters per hour. Bump `ChapterService.generatorVersion` when generation changes enough that existing generated chapters should be replaced.
+- **Two passes.** The detection stage (`Pipeline.detectAndPersist`) runs the
+  model's encoder over 4,096-token windows, checkpointing each window's raw
+  scores in Caches so a short background window still makes progress. Per-word
+  type probabilities become chapters (a start where the start score is at
+  least 0.8, at most one per 30 s; a chapter's type is its mean type) and,
+  through the semi-Markov decoder with the frozen calibration and duration
+  prior, ad intervals. The ads are stored as ad segments and the chapters as
+  the episode's structure record (`Episode.structureJSON`). The chapter stage
+  (`ChapterWorker`) then commits the chapters at once, untitled (each reads as
+  its type), and writes their titles one by one with the model's title
+  decoder, saving after each.
+- **Types:** teaser, intro, content, promo, housekeeping, outro and ad. The
+  timeline draws three groups: content is the bare line, the types around the
+  show are muted blocks, ads are solid. The chapter list shows each chapter's
+  time, title, duration and a badge for any type but content; back-to-back ad
+  chapters collapse into one "Ad break" row.
+- **Skipping:** a show's settings have a Skip section with a toggle per type
+  (`Podcast.skipTypes`, `SkipTypes` in `app/Shared/SkipPolicy.swift`); only ads
+  are on by default. An episode's ⋯ → **Skip in this episode…** overrides the
+  show for that episode (`Episode.skipTypes`). Settings keeps one **Skip ads**
+  switch for every show. Ads skip by their detected segments; every other type
+  skips from its chapter's start to the next. A chapter's context menu has
+  **Don't skip this one** (for the current playback) and **Skip <type> in this
+  show**. The toast names what it skipped, and Undo plays it.
+- **Compute:** the compiled model is cached in Caches, keyed by model hash and
+  OS build. The foreground uses the GPU and the background the CPU; never the
+  Neural Engine. The Simulator cannot load the multifunction model on the GPU
+  and falls back to the CPU.
+- **Sources of chapters,** in precedence order: the publisher's feed
+  (`podcast:chapters` JSON or Podlove Simple Chapters), chapters muxed into the
+  downloaded audio, then the model. Publisher and embedded chapters take their
+  types from the model's chapters they overlap most.
+- **Upgrading:** a ready, unplayed episode prepared by an earlier model is
+  prepared again. A rescan keeps chapters that are current for the same
+  transcript. Bump `StructureTitles.generatorVersion` when titling changes
+  enough that existing titles should be rewritten.
+- **Sync:** the structure record and skip choices travel with backup and
+  sync; CloudKit stores them in its generic payload records, so no schema
+  change was needed.
 
 ## Backup and sync
 
@@ -85,11 +103,11 @@ schema deployment and two-phone qualification are still release gates; see
 
 ## Apple Watch
 
-The watch app (`app/Watch`) plays episodes offline and skips their ads by the same rule as the iPhone, `PlaybackSkipPolicy` in `app/Shared/SkipPolicy.swift`. The iPhone sends the exact file it prepared, with its ads, chapters, and position as the transfer's metadata (`WatchEpisode` in `app/Shared/WatchTransfer.swift`). The watch never downloads its own copy: with dynamic ad insertion, another download of the same episode can carry different ads at different times.
+The watch app (`app/Watch`) plays episodes offline and skips what the iPhone would skip (ads and chapters of skipped types, sent as one list of spans) by the same rule as the iPhone, `PlaybackSkipPolicy` in `app/Shared/SkipPolicy.swift`. The iPhone sends the exact file it prepared, with its ads, chapters, and position as the transfer's metadata (`WatchEpisode` in `app/Shared/WatchTransfer.swift`). The watch never downloads its own copy: with dynamic ad insertion, another download of the same episode can carry different ads at different times.
 
 - **Getting episodes there:** Open **Up Next → Apple Watch** and explicitly select episodes. A Watch copy is a subset of Up Next; queueing an episode alone does not send it. Preparation finishes download, transcription, ads, and chapters (or records why chapters are unavailable) before transfer. Removing an episode from Up Next cancels its transfer and removes its Watch copy. "On Apple Watch" means the Watch has reported the saved file, not just that the phone finished sending it. Copies selected in earlier versions remain available while queued.
 - **Back to the iPhone:** the watch reports its position on pause or seek and every 15 seconds during playback, and reports finished episodes. An episode playing on the iPhone at the time keeps the iPhone's position. Ad corrections made on the iPhone reach the watch copy at the next sync.
-- **On the watch:** a scrollable list of downloaded episode cards opens a full-screen, nonscrolling player with offline artwork, a scrolling title, time remaining, and 15-second back / 30-second forward controls. The top-right library button reopens the current or last episode without resuming paused audio. The player's ⋯ sheet has AirPlay and quarter-step playback speed (0.5–3×), with no Playing Next row. The crown controls system volume; its indicator briefly appears beside the cover. Ad skipping and Undo remain active. Artwork is attached to new audio transfers and backfilled separately for older downloads.
+- **On the watch:** a scrollable list of downloaded episode cards opens a full-screen, nonscrolling player with offline artwork, a scrolling title, the current chapter's title with the time remaining, and 15-second back / 30-second forward controls. The top-right library button reopens the current or last episode without resuming paused audio. The player's ⋯ sheet has AirPlay and quarter-step playback speed (0.5–3×), with no Playing Next row. The crown controls system volume; its indicator briefly appears beside the cover. Ad skipping and Undo remain active. Artwork is attached to new audio transfers and backfilled separately for older downloads.
 - **Audio output:** the AirPlay row opens an in-app output sheet, never a second system player. Connecting requests the public watchOS audio-session route prompt without starting playback. Apple does not expose its always-presentable Podcasts route picker to third-party Watch apps; switching an existing output uses **side button → Control Center → AirPlay**.
 - **Code:** `WatchSync` on the iPhone; `WatchSession`, `WatchLibrary`, and `WatchPlayer` on the watch. Diagnostic events are `watch.*`.
 

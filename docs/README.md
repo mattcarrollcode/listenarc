@@ -10,7 +10,7 @@ Reference docs describe how things work today; `plans/` holds work still to do.
 | [diagnostics.md](diagnostics.md) | Opt-in diagnostic logging: privacy, capture, offline reader. |
 | [release.md](release.md) | Release runbook: TestFlight builds, App Store Connect and App Privacy, screenshots, the website, secrets. |
 | [device-acceptance.md](device-acceptance.md) | Device acceptance: the device matrix, and backup, sync and Watch transfer cases. |
-| [ad-model/training-spec.md](ad-model/training-spec.md) | Data, split and grading rules for the ad model. |
+| [ad-model/training-spec.md](ad-model/training-spec.md) | Data, split and grading rules for ad models (written for ModernBERT; still binding for the structure model). |
 | [ad-model/2026-09-24-retirement.md](ad-model/2026-09-24-retirement.md) | What the September 24 reset preserved and retired. |
 | [ad-model/2026-12-05-structure-labeling-run.md](ad-model/2026-12-05-structure-labeling-run.md) | The full Gemma 4 chapter-labeling run: results, the v6e long-prompt failure, capacity, cleanup bugs and spend. |
 | [plans/](plans/README.md) | Active plans; finished and superseded ones, and the dated repository reviews, in [plans/archive/](plans/archive/). |

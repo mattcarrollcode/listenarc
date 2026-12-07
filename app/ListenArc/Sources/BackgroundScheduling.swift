@@ -158,8 +158,8 @@ enum BackgroundWork {
     ///
     /// Two requests, both kept pending while there is work, because iOS
     /// schedules them differently: one waits for power, the other only for
-    /// idle. "Only while charging" withdraws the second. On battery, chapters
-    /// run last and a Foundation Models rate limit only pauses them.
+    /// idle. "Only while charging" withdraws the second. On battery, chapter
+    /// titles run last.
     static func submitProcessingRequests(for items: [PreparationScheduler.Item]) {
         let stages = items.compactMap(\.stage)
         guard !stages.isEmpty else {

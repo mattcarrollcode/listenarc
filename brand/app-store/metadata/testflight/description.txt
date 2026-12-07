@@ -5,4 +5,4 @@ What helps most:
 • Anything stuck on "Preparing" or "Waiting to prepare".
 • Crashes and screenshots through TestFlight, or Settings → About → Send feedback.
 
-Requires iOS 26. Chapter writing needs Apple Intelligence. Ad detection is for English-language episodes.
+Requires iOS 26. Chapters and ad detection are for English-language episodes.

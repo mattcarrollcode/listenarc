@@ -1,12 +1,23 @@
-# ModernBERT: train from the preserved 1,000 episodes, grade on human32
+# Ad model data and grading rules (ModernBERT era)
 
-Status: implemented. The timed model was trained on Runpod (`timing-v1`) and
-ships in every build. On September 30 the release gates below were reset to just
-under its human32 grade, so it meets them; open work is in
-[docs/plans/AD-MODEL-NEXT.md](../plans/AD-MODEL-NEXT.md). Written
-September 24, 2026; the timing features were added afterward.
-This is the only active ad-model training specification. It supersedes the removed acquisition,
-NextGen, SponsorBlock, browser, POC, recovery, and multi-model recipes.
+Status: superseded for the model, still in force for its rules. ModernBERT
+(timing-v1) left the app in December 2026, replaced by the structure model:
+[its training plan](../plans/STRUCTURE-MODEL-FROM-822.md), [first-run
+report](2026-12-06-structure-model-first-run.md) and [app
+integration](../plans/STRUCTURE-MODEL-APP.md). The code is under the git tag
+`archive/modernbert-and-fm-chapters`. What still governs every ad model:
+
+- the data boundary (§1) and role isolation (§4);
+- the human32 grade (§8): graded once per frozen candidate, predictions
+  written before labels are read, never used for fitting, calibration or
+  selection;
+- the release gates in §8, which the structure model meets except complete
+  breaks (a documented 1.0 exception; the fix is in the
+  [backlog](../plans/BACKLOG.md));
+- a Swift shipping-path grade of the bundled package, not only the Python one.
+
+The rest of this document records how ModernBERT was trained. Written
+September 24, 2026.
 
 Implementation progress: the preserved corpus and human32 inventories validate;
 the new `text_ads` package has role isolation, word-window supervision, the

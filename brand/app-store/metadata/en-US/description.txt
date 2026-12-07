@@ -10,10 +10,10 @@ READ ALONG
 Every prepared episode has a transcript that follows playback. Tap a line to jump there, search it, or mark an ad ListenArc missed.
 
 CHAPTERS FOR EVERY EPISODE
-ListenArc uses the publisher's chapters when there are any, and otherwise writes chapters from the transcript with Apple Intelligence.
+ListenArc maps each episode into titled chapters and marks the parts around the show: intros, teasers, promos, housekeeping and outros. Ads are skipped by default; choose to skip any of the others, for one episode or a whole show.
 
 PRIVATE BY DESIGN
-There is no ListenArc account or server. Transcription, ad detection and chapters run on your iPhone; audio and transcripts are never sent to a ListenArc server. Optional sync goes through your own iCloud or straight between your devices.
+There is no ListenArc account or server. Transcription, chapters and ad detection run on your iPhone; audio and transcripts are never sent to a ListenArc server. Optional sync goes through your own iCloud or straight between your devices.
 
 AND THE REST
 • One Home screen: your Queue, playlists and shows
@@ -24,4 +24,4 @@ AND THE REST
 • Encrypted backup of your whole library
 
 REQUIREMENTS
-iOS 26 or later. Chapter writing needs an iPhone with Apple Intelligence; publisher chapters work everywhere. Ad detection and transcripts are for English-language episodes.
+iOS 26 or later. Transcripts, chapters and ad detection are for English-language episodes.

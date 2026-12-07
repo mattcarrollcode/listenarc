@@ -6,7 +6,7 @@ The public TestFlight beta is run as the real launch: everything the App
 Store release needs is done before the public link opens, so the beta tests
 the product, the listing, the website, support and the release process
 together. Once the beta meets its exit criteria (§8), the App Store release
-is only the submission (§11). Other active plans ([ad model](AD-MODEL-NEXT.md),
+is only the submission (§11). Other active plans ([structure model](STRUCTURE-MODEL-APP.md),
 [sync](SYNC-REMAINING.md), [backlog](BACKLOG.md)) keep their details.
 
 ## 0. Decisions
@@ -146,7 +146,8 @@ Fill in everything the release needs now, so it is reviewed with the beta.
 - Runbook: promote schema → `scripts/release.sh` → device smoke test →
   What to Test → Beta App Review → share the link.
 - Tags: `v1.0-beta.N` per beta build, `v1.0.0` at submission.
-- Rollback: a build with the model switched off (lexical fallback).
+- Rollback: re-release the previous build. The structure model has no off
+  switch and there is no lexical fallback any more.
 - Secrets: back up `.secrets/`; note the Admin key; rotate on a leak.
 
 ## 10. Marketing
@@ -163,6 +164,17 @@ over 7 days, switch the site to the App Store badge and Smart App Banner,
 publish the launch post, and know how to request an expedited review.
 
 ## Progress
+
+December 6, 2026. The structure model replaced ModernBERT and the lexical
+rules ([STRUCTURE-MODEL-APP.md](STRUCTURE-MODEL-APP.md)), which reopens two
+§1 items:
+
+- **#2**: Acknowledgements now carries the Gemma notice and a link to the
+  Gemma Terms of Use; the full terms text is to be added as
+  `Resources/Licenses/Gemma-Terms.txt`, and App Store Connect needs a custom
+  license agreement that passes on Gemma's use restrictions.
+- **#7**: the bundled model is about 480 MB uncompressed (ModernBERT was
+  292 MB). Measure the thinned download size again.
 
 October 3, 2026. Done in the repository:
 
