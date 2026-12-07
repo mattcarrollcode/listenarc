@@ -1,6 +1,21 @@
 # The structure model on RunPod: a two-hour comparison with TPU
 
-Status: proposed, December 7, 2026. Owner time: a balance check and a go.
+Status: running, December 7, 2026, cut down to fit a $45.25 RunPod balance
+and an interview: one full training run and **one hour** of labeling. What
+changed from the draft below:
+- **Labeling:**
+  - 2× H200 instead of 4× H100;
+  - one hour of labeling, then stop;
+  - human32 dropped;
+  - the queue is ordered so the hour answers the comparison first.
+- **Labeling queue** (172 requests):
+  - the 10 longest of the 140 prompts that came back as prose on TPU;
+  - 10 episodes already labeled on TPU, as a cross-check;
+  - the 22 episodes too long for TPU that now fit a 108K context;
+  - the remaining 130.
+  - Six episodes over 104K tokens still don't fit.
+- **Spend:** expected about $25: H100 $4.39/h, and 2× H200 $10.58/h.
+
 
 ## 1. What this answers
 
