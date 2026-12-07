@@ -175,8 +175,10 @@ def billable_leftovers() -> list[str]:
     return found
 
 
-def bucket_objects() -> dict[str, tuple[str, str]]:
-    """Every object in the bucket: name -> (generation, MD5).
+def bucket_objects() -> dict[str, tuple[str, str, str]]:
+    """Every object in the bucket: name -> (generation, MD5, CRC32C).
+
+    Large uploads are composite objects, which have no MD5, only CRC32C.
 
     A failed listing raises, so it is never mistaken for an empty bucket.
     """
@@ -186,7 +188,7 @@ def bucket_objects() -> dict[str, tuple[str, str]]:
         if "matched no objects" in result.stderr:
             return {}
         raise RuntimeError(f"could not list {BUCKET}: {result.stderr.strip()[-300:]}")
-    return {m["name"]: (str(m.get("generation")), m.get("md5Hash"))
+    return {m["name"]: (str(m.get("generation")), m.get("md5Hash"), m.get("crc32c"))
             for m in (o["metadata"] for o in json.loads(result.stdout) if "metadata" in o)}
 
 
@@ -206,11 +208,15 @@ def archive_and_delete_bucket(run: Path) -> None:
         objects = bucket_objects()
         if objects:
             gcloud("storage", "cp", "-r", f"{BUCKET}/*", str(dest), "--quiet")
-        for name, (_, md5) in objects.items():
+        for name, (_, md5, crc32c) in objects.items():
             local = dest / name
-            digest = base64.b64encode(hashlib.md5(local.read_bytes()).digest()).decode() \
-                if local.exists() else None
-            if digest != md5:
+            if not local.exists():
+                intact = False
+            elif md5:
+                intact = base64.b64encode(hashlib.md5(local.read_bytes()).digest()).decode() == md5
+            else:
+                intact = f"crc32c_hash: {crc32c}" in gcloud("storage", "hash", str(local), "--skip-md5")
+            if not intact:
                 raise RuntimeError(f"{name} did not copy intact; {BUCKET} is kept")
         # Anything written while copying would be lost with the bucket.
         if bucket_objects() == objects:
