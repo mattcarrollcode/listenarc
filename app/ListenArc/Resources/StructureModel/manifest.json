@@ -1,0 +1,41 @@
+{
+ "schemaVersion": 1,
+ "runtime": "t5gemma2-structure",
+ "artifactID": "structure-7da1ba84a66e5199e5c4-fp16",
+ "files": {
+  "model": {
+   "path": "StructureModel.mlpackage",
+   "sha256": "6c640918e3b1ae8098ff00ea68dddecc82bde0d02a559c840e776438901cbb3d"
+  },
+  "vocabulary": {
+   "path": "vocabulary.json",
+   "sha256": "c393b283101b0a3a415a57e1635c5a00f30b438e33103a2d74193acc54d9cbaf"
+  },
+  "merges": {
+   "path": "merges.bin",
+   "sha256": "10b3a21d6a53cf3bbd504c562645c983ce70feff44e1bc2d48b331036f439a7e"
+  },
+  "configuration": {
+   "path": "structure-config.json",
+   "sha256": "7db3e8309ad662388681cb75f2daa837730ed60f8999696c9fcfc5838418fabb"
+  }
+ },
+ "provenance": {
+  "run": "lr2e-06-t0.3-s1-e2-4k-seed0",
+  "params_sha256": "7da1ba84a66e5199e5c49775044ce640763db4b9ae67e8c30eb6ab24a9508e91",
+  "candidate_receipt_sha256": "2b3604ac339b9210d3f0605a8c8664108aeb3cf2d9fc2434a30814f365a722c1",
+  "decoder": {
+   "boundary_weight": 0.5,
+   "duration_weight": 0.15,
+   "hysteresis_off": 0.35,
+   "hysteresis_on": 0.65,
+   "max_gap_seconds": 3.0,
+   "max_seconds": 300.0,
+   "max_words": 700,
+   "min_seconds": 0.1,
+   "segment_penalty": 2.0,
+   "temperature": 1.25,
+   "threshold": -0.5
+  }
+ }
+}
