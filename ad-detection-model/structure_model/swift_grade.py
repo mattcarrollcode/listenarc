@@ -44,6 +44,24 @@ SWIFT_FILES = tuple(PACKAGE.parent / name for name in (
     "app/Packages/AdDetectionCore/Sources/AdDetectionCore/ModelInput.swift"))
 
 
+INFERENCE_PATH = "Swift/CoreML structure model"
+
+
+def verify_swift(receipt_path: Path) -> None:
+    """The Swift episode receipts and bundled model are unchanged since freeze."""
+    receipt = json.loads(receipt_path.read_text())
+    inference = receipt.get("inference", {})
+    if inference.get("path") != INFERENCE_PATH or len(inference.get("swift_episodes", {})) != 32:
+        raise ValueError("not a frozen structure-model Swift candidate")
+    for eid, entry in inference["swift_episodes"].items():
+        if sha256(Path(entry["path"])) != entry["sha256"]:
+            raise ValueError(f"{eid}: Swift output changed after freeze")
+    for name in ("model_manifest", "model_config", "predictions", "source_candidate_receipt"):
+        entry = receipt["inputs"][name]
+        if sha256(Path(entry["path"])) != entry["sha256"]:
+            raise ValueError(f"{name} changed after freeze")
+
+
 def sha256(path: Path) -> str:
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
@@ -186,7 +204,9 @@ def freeze(directory: Path, source: Path, out: Path) -> Path:
     frozen["inputs"]["model_config"] = {"path": str(APP_MODEL / "structure-config.json"),
                                         "sha256": sha256(APP_MODEL / "structure-config.json")}
     frozen["code"] = {str(path): sha256(path) for path in CODE_FILES + SWIFT_FILES}
-    frozen["inference"] = {"path": "Swift/CoreML", "runtime": runtime, "model_version": version,
+    # Not "Swift/CoreML": text_ads.evaluate reserves that for the ModernBERT
+    # harness's receipts. verify_swift() checks this path's own receipts.
+    frozen["inference"] = {"path": INFERENCE_PATH, "runtime": runtime, "model_version": version,
                            "model_identity": identity, "swift_episodes": swift,
                            "seconds": round(sum(r["seconds"] for r in results.values()), 1),
                            "manual_reviews_opened_before_freeze": False}
@@ -220,6 +240,7 @@ def main():
         print(freeze(args.directory, args.source, args.out))
     else:
         from text_ads.grade import grade
+        verify_swift(args.out / "candidate-receipt.json")
         metrics = grade(args.out / "candidate-receipt.json", root=ROOT, out=args.out)
         print(json.dumps({"micro": metrics["micro"], "gates": metrics["gates"]}, indent=1))
 
