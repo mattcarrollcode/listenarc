@@ -24,3 +24,15 @@ app/*.xcodeproj/
 
 # Per-user Xcode state.
 xcuserdata/
+
+# Per-checkout signing team and app identifiers (see app/Config/Local.xcconfig.example).
+app/Config/Local.xcconfig
+
+# The structure model's large files come from a GitHub Release
+# (scripts/fetch-model.sh), not from Git.
+app/ListenArc/Resources/StructureModel/StructureModel.mlpackage/Data/com.apple.CoreML/weights/
+app/ListenArc/Resources/StructureModel/merges.bin
+
+# Transcripts of other people's podcasts: kept locally, never published.
+ad-detection-model/corpus-backups/text-corpus-v1.tar.gz.part-*
+ad-detection-model/corpus-backups/human32-text.tar.gz

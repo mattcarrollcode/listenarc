@@ -22,7 +22,7 @@ in the [training spec](../docs/ad-model/training-spec.md).
 | `data/text-corpus-v1/` | 1,000 transcript/annotation pairs from 399 shows. |
 | `data/human32/` | 32 manually reviewed benchmark episodes. Graded once, **never** used for fitting. |
 | `data/structure-corpus-v1/` | Typed chapter labels over the v1 episodes (Gemma 4 votes plus corpus ads); labels only. |
-| `corpus-backups/` | Tracked, restorable archives of both `data/` packages (which are git-ignored). |
+| `corpus-backups/` | Label archives (structure labels, human32 reviews); the transcript archives are private and git-ignored ([README](corpus-backups/README.md)). |
 | `results/` | Returned campaign receipts, metrics and the final grade. Checkpoints stay local (committed ones: tag `archive/model-checkpoints`). |
 | `runs/` | Ignored working output: campaigns, window caches, smoke runs. |
 | `scripts/` | Runpod helpers: `runpod-availability.py`, `setup-runpod.sh`, `train-runpod.sh`. |
@@ -95,6 +95,9 @@ reruns the queue there and deletes the VM when it succeeds).
 The bucket exists only during a run. When no VM is kept, `session` copies it
 to `RUN/bucket`, checks the hashes, deletes it and confirms nothing billable is
 left in the project; after fixing a kept VM, `session RUN --cleanup` does that.
+The sessions run in your own Google Cloud project: set
+`LISTENARC_GCP_PROJECT` and `LISTENARC_GCP_BUCKET` (`gs://…`, created and
+deleted per run) first.
 
 ```sh
 .venv/bin/python -m structure_labels.publisher                              # publisher chapters, a free check

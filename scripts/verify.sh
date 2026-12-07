@@ -28,13 +28,14 @@ verify_resources() {
     local resource_path
     for resource_path in "${required[@]}"; do
         if [[ ! -f "$resource_path" ]]; then
-            print -u2 "Missing required app/package resource: $resource_path"
+            print -u2 "Missing required app/package resource: $resource_path (the model's large files come from scripts/fetch-model.sh)"
             return 1
         fi
     done
     for resource_path in "${required[@]}"; do
+        # An old checkout may still hold the Git LFS pointer in place of the file.
         if head -c 80 "$resource_path" | grep -q 'version https://git-lfs.github.com/spec/v1'; then
-            print -u2 "Unresolved Git LFS resource: $resource_path (run git lfs pull)"
+            print -u2 "Unresolved model resource: $resource_path (run scripts/fetch-model.sh)"
             return 1
         fi
     done
@@ -69,6 +70,12 @@ verify_fast() {
 
 verify_corpus() {
     require_command python3
+    # The transcripts are not published (ad-detection-model/corpus-backups/README.md),
+    # so a public checkout has no corpus to validate.
+    if [[ ! -d "$MODEL_ROOT/data/text-corpus-v1" ]]; then
+        print "Corpus tier skipped: no ad-detection-model/data/text-corpus-v1 (private)."
+        return 0
+    fi
     python3 "$MODEL_ROOT/corpus.py"
 }
 

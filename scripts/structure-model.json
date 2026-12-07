@@ -1,0 +1,9 @@
+{
+  "comment": "The structure model's two large files, published as a GitHub Release asset instead of being committed. scripts/fetch-model.sh downloads and checks them; scripts/package-model.sh makes the asset. They are a model derivative of T5Gemma 2 under the Gemma Terms of Use (LICENSES/Gemma-Terms.txt).",
+  "artifact": "structure-7da1ba84a66e5199e5c4-fp16",
+  "url": "https://github.com/mattcarrollcode/listenarc/releases/download/structure-7da1ba84a66e5199e5c4-fp16/structure-7da1ba84a66e5199e5c4-fp16.tar",
+  "files": {
+    "StructureModel.mlpackage/Data/com.apple.CoreML/weights/weight.bin": "085ea1ee4b32d49e772f21a268be404a037186b4318f56a87635563d83df06b2",
+    "merges.bin": "10b3a21d6a53cf3bbd504c562645c983ce70feff44e1bc2d48b331036f439a7e"
+  }
+}

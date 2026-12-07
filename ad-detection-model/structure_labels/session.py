@@ -30,13 +30,16 @@ import base64
 import hashlib
 import io
 import json
+import os
 from pathlib import Path
 import subprocess
 import tarfile
 import time
 
-PROJECT = "arboreal-harbor-386204"
-BUCKET = "gs://listenarc-tpu-386204"
+# Your Google Cloud project and a bucket name for it (the bucket is created
+# and deleted per run), e.g. LISTENARC_GCP_BUCKET=gs://my-listenarc-tpu.
+PROJECT = os.environ.get("LISTENARC_GCP_PROJECT", "")
+BUCKET = os.environ.get("LISTENARC_GCP_BUCKET", "")
 BUCKET_LOCATION = "us-east1"
 # (type, zone) pairs this project has quota for and that offer the type, as
 # of December 4, 2026. v5p-8 is four 95 GB chips: half a v6e-4's speed, but
@@ -69,6 +72,11 @@ def chips(tpu_type: str) -> int:
     family, size = tpu_type.split("-")
     # v5p sizes count TensorCores, two per chip; v6e sizes count chips.
     return int(size) // 2 if family == "v5p" else int(size)
+
+
+def require_project() -> None:
+    if not PROJECT or not BUCKET.startswith("gs://"):
+        raise SystemExit("set LISTENARC_GCP_PROJECT and LISTENARC_GCP_BUCKET (gs://...)")
 
 
 def gcloud(*args: str, check: bool = True) -> str:
@@ -289,6 +297,7 @@ def main() -> None:
     parser.add_argument("--cleanup", action="store_true",
                         help="only copy the bucket here, delete it and check the project")
     args = parser.parse_args()
+    require_project()
     prefix = f"label-{args.run.name}-"
     if args.cleanup:
         clean_up(args.run, prefix, kept=None)

@@ -40,8 +40,8 @@ It plays from its own download while that download arrives (`ProgressiveDownload
 
 One on-device model finds an episode's structure: typed chapters that cover it
 end to end, the ads among them, and a title for each chapter. It is T5Gemma 2
-fine-tuned on 822 episodes (`app/ListenArc/Resources/StructureModel`, FP16,
-Git LFS), training and grading in [ad-detection-model/](../ad-detection-model/README.md)
+fine-tuned on 822 episodes (`app/ListenArc/Resources/StructureModel`, FP16;
+its weights come from `scripts/fetch-model.sh`), training and grading in [ad-detection-model/](../ad-detection-model/README.md)
 and the [first-run report](ad-model/2026-12-06-structure-model-first-run.md).
 Detection is English-only: an episode whose transcript is in another language
 gets publisher and embedded chapters only, and no ads.

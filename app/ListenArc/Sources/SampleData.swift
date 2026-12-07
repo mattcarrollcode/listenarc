@@ -2,16 +2,17 @@
 import Foundation
 import SwiftData
 
-/// Loads a real `SpeechAnalyzer` transcript captured during benchmarking, for
-/// the structure model to analyze (`Pipeline.redetect`).
+/// Loads a sample transcript for the structure model to analyze
+/// (`Pipeline.redetect`).
 ///
 /// This exists because the iOS Simulator ships no on-device speech models, so
-/// the transcribe step cannot run there. Nothing here is synthetic: the
-/// transcript is genuine SpeechAnalyzer output, and its chapters and ads come
-/// from the model the app ships. Only the audio is absent.
+/// the transcribe step cannot run there. The text is written for this repo (a
+/// fictional show with fictional sponsors), because transcripts of real shows
+/// are not ours to publish; the timings are those of real SpeechAnalyzer
+/// output. Its chapters and ads come from the model the app ships.
 enum SampleData {
-    static let showTitle = "Sample — Indicator (benchmark)"
-    static let episodeTitle = "Sample episode — benchmark transcript"
+    static let showTitle = "Sample — Field Notes"
+    static let episodeTitle = "Sample episode — synthetic transcript"
 
     enum Size: Sendable {
         case standard
@@ -62,22 +63,22 @@ enum SampleData {
                         size: Size = .standard) -> Episode? {
         guard let payload = load(size: size) else { return nil }
 
-        let feed = "listenarc://sample/indicator"
+        let feed = "listenarc://sample/field-notes"
         let existing = try? context.fetch(
             FetchDescriptor<Podcast>(predicate: #Predicate { $0.feedURL == feed }))
         let podcast: Podcast
         if let found = existing?.first {
             podcast = found
         } else {
-            podcast = Podcast(feedURL: feed, title: showTitle, author: "NPR",
-                              summary: "Benchmark sample — real transcript, no audio.")
+            podcast = Podcast(feedURL: feed, title: showTitle, author: "ListenArc",
+                              summary: "Sample show — synthetic transcript, no audio.")
             context.insert(podcast)
         }
 
         let guid = "listenarc-sample-\(payload.slug)"
-        let title = payload.slug == "indicator"
+        let title = payload.slug == "field-notes"
             ? episodeTitle
-            : "Sample episode — \(payload.slug) benchmark transcript"
+            : "Sample episode — \(payload.slug) synthetic transcript"
         let episode: Episode
         if let found = podcast.episodes.first(where: { $0.guid == guid }) {
             episode = found
@@ -86,7 +87,7 @@ enum SampleData {
         } else {
             episode = Episode(
                 guid: guid, title: title,
-                subtitle: "Chapters and ads below come from the shipping model running on a real on-device transcript.",
+                subtitle: "Chapters and ads below come from the shipping model running on a synthetic transcript.",
                 pubDate: .now, duration: payload.durationSec, enclosureURL: "")
             episode.podcast = podcast
             context.insert(episode)

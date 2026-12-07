@@ -79,7 +79,7 @@ Verified app source hash: `0e80aaa67110`.
 Implementation commit `e674f77` was pushed to `main`. The release script
 successfully archived and uploaded version 1.0 build `103.243313318`, source
 `0e80aaa67110`, and assigned it to the existing external TestFlight group
-`<beta-group>`. External availability remains subject
+`<external beta group>`. External availability remains subject
 to Apple's beta review. Release log: `/private/tmp/listenarc-release-e674f77.log`.
 
 ## Follow-up: bundled ModernBERT model (September 26, 2026)

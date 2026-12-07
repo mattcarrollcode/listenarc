@@ -156,4 +156,4 @@ $2.54/h, v6e-8 $5.09/h), so they are estimates; billing is the record.
 
 After the retry, the bucket was copied to `runs/structure/full-retry/bucket`
 with its hashes checked, then deleted. Nothing billable is left in
-`arboreal-harbor-386204`: no TPU, queued request, VM, disk or bucket.
+the project: no TPU, queued request, VM, disk or bucket.

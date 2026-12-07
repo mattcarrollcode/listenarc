@@ -56,6 +56,13 @@ moving the model to Background Assets would avoid it at the cost of a first
 launch without ad detection. Measure an export with `--no-upload`:
 `du -sh Payload/ListenArc.app` and `ditto -c -k` of it.
 
+**A new model**: the model's two large files are not in Git. After
+exporting a new one, update the hashes in `scripts/structure-model.json` (and
+its `artifact` and `url`), run `scripts/package-model.sh`, and upload the
+printed `.tar` to a GitHub Release tagged with the artifact ID before
+pushing, so `scripts/fetch-model.sh` and CI can find it. Keep old releases:
+older commits fetch their own model.
+
 ## Secrets
 
 - `.secrets/` (git-ignored) holds the App Store Connect API key

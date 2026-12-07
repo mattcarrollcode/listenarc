@@ -25,7 +25,7 @@ import tarfile
 import time
 
 from structure_labels.session import (
-    BUCKET, CHIP_HOUR_ON_DEMAND, RUNTIME, WAITING, clean_up, ensure_bucket, gcloud, lock_winner, qr_delete,
+    BUCKET, CHIP_HOUR_ON_DEMAND, require_project, RUNTIME, WAITING, clean_up, ensure_bucket, gcloud, lock_winner, qr_delete,
     qr_state, storage_text, tpu_requests)
 
 # v6e zones this project used for labeling; spot first, on-demand as a
@@ -81,6 +81,7 @@ def main() -> None:
     parser.add_argument("--cleanup", action="store_true",
                         help="only copy the bucket here, delete it and check the project")
     args = parser.parse_args()
+    require_project()
     prefix = f"train-{args.run.name}-"
     if args.cleanup:
         clean_up(args.run, prefix, kept=None)
