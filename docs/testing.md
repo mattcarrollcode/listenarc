@@ -27,10 +27,10 @@ before opening Xcode afterward.
 Opt-in tests are skipped unless their environment variables are set (prefix
 them with `TEST_RUNNER_` for `xcodebuild`):
 
-- the real bundled model (parity, memory, the 32-episode shipping path):
-  `app/Tests/ModernBERT*Tests.swift`;
-- `LISTENARC_CHAPTER_TIMING=1`: the real chapter pass on the 82-minute sample
-  (seconds, chunks, chapters per hour, titles);
+- `LISTENARC_STRUCTURE_HARNESS=<dir>`: the bundled structure model through
+  the app's own path on prepared transcripts, for the dev parity check and the
+  human32 shipping grade (`app/Tests/StructureHarnessTests.swift`, driven by
+  `python -m structure_model.swift_grade`);
 - `LISTENARC_PROGRESSIVE_URL=<url>`: playing from a download as it arrives,
   best against a slow local server with a `Content-Length`.
 
