@@ -1,6 +1,7 @@
 # The structure model on RunPod: a two-hour comparison with TPU
 
-Status: running, December 7, 2026, cut down to fit a $45.25 RunPod balance
+Status: done December 7, 2026; results in
+[the comparison report](../ad-model/2026-12-07-runpod-comparison.md). It was cut down to fit a $45.25 RunPod balance
 and an interview: one full training run and **one hour** of labeling. What
 changed from the draft below:
 - **Labeling:**

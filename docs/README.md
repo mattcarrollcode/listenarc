@@ -13,4 +13,5 @@ Reference docs describe how things work today; `plans/` holds work still to do.
 | [ad-model/training-spec.md](ad-model/training-spec.md) | Data, split and grading rules for ad models (written for ModernBERT; still binding for the structure model). |
 | [ad-model/2026-09-24-retirement.md](ad-model/2026-09-24-retirement.md) | What the September 24 reset preserved and retired. |
 | [ad-model/2026-12-05-structure-labeling-run.md](ad-model/2026-12-05-structure-labeling-run.md) | The full Gemma 4 chapter-labeling run: results, the v6e long-prompt failure, capacity, cleanup bugs and spend. |
+| [ad-model/2026-12-07-runpod-comparison.md](ad-model/2026-12-07-runpod-comparison.md) | TPU against GPU: the winning training run repeated on an H100, and Gemma 4 labeling of the long episodes on 2× H200 with vLLM; speed, cost, parity, capacity and operations. |
 | [plans/](plans/README.md) | Active plans; finished and superseded ones, and the dated repository reviews, in [plans/archive/](plans/archive/). |
