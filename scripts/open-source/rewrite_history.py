@@ -14,7 +14,7 @@ What it does, in the clone:
    (archives, data folders, and any blob holding transcript text, except
    the synthetic fixtures on main's tip), committed Xcode build products,
    every Git LFS pointer (the model comes from scripts/fetch-model.sh), and
-   the old `.env` files.
+   the old `.env` files and committed `__pycache__`.
 3. Replaces, in every file and commit message: the maintainer's home path,
    device UDIDs, the TestFlight group ID (read from .env) and the authors'
    own email addresses (read from the log).
@@ -57,6 +57,9 @@ REMOVED_PATHS = [
     "ad-detection-model/corpus-backups/human32-text.tar.gz",
     ".env",
     ".env.example",
+    # Compiled Python: binary, so --replace-text cannot clean the paths in it.
+    "regex:(^|/)__pycache__/",
+    "glob:*.pyc",
 ]
 UDID = rb"\b0000[0-9A-F]{4}-[0-9A-F]{16}\b"
 SECRETS = {

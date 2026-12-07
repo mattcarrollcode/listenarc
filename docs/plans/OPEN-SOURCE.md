@@ -52,6 +52,13 @@ Done on `main` (this repository is still private):
   corpus tier skips without the private data.
 - §1.4: `scripts/open-source/rewrite_history.py` makes and checks the
   rewritten mirror.
+  Trial run December 7 (`pip install git-filter-repo`): 231 commits on
+  `main` and the five `archive/*` tags, 65 blobs stripped (transcripts,
+  LFS pointers), committed `__pycache__` removed, every author on the
+  noreply address, a 138 MB pack, all checks passed, and `main`'s tree
+  identical to this repository's. The largest blobs left are four 34 MB
+  copies of the retired MiniLM-based ad classifier (MIT base model) in
+  older commits.
 
 Done on branch `open-source/website` (not merged: Vercel deploys `main`):
 §7, a `/source` link on every page, and GitHub, website-hosting and
