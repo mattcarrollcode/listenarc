@@ -60,9 +60,10 @@ Done on `main` (this repository is still private):
   copies of the retired MiniLM-based ad classifier (MIT base model) in
   older commits.
 
-Done on branch `open-source/website` (not merged: Vercel deploys `main`):
-§7, a `/source` link on every page, and GitHub, website-hosting and
-other-builds sections in the privacy policy.
+Done on `main` and deployed with it (December 7, 2026, before the
+repository is public): §7, a `/source` link on every page, and GitHub,
+website-hosting and other-builds sections in the privacy policy. Until step
+4 below, `/source` leads to a private repository.
 
 Left, in order (owner):
 
@@ -75,8 +76,7 @@ Left, in order (owner):
 4. Run the rewrite on the then-current `main` and push its `main` and
    `archive/*` tags to the new repository; turn on secret scanning, push
    protection and private vulnerability reporting.
-5. Merge `open-source/website`, so the site deploys with the source link,
-   and re-clone (copying `.env`, `.secrets/` and `ad-detection-model/data/`).
+5. Re-clone (copying `.env`, `.secrets/` and `ad-detection-model/data/`).
 6. Add the Gemma Terms to the app's Acknowledgements and the App Store
    custom licence agreement (already in `STRUCTURE-MODEL-APP.md`).
 
