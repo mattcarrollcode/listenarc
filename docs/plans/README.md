@@ -11,6 +11,7 @@ things work today) is in the rest of [docs/](../README.md).
 | [Public beta: a full launch rehearsal](APP-STORE-LAUNCH.md) | Everything the App Store release needs, done before the TestFlight public link opens; then submission. |
 | [One episode-structure model](EPISODE-STRUCTURE-MODEL.md) | Labeling and training done: 822 episodes labeled with Gemma 4 on TPU, one T5Gemma 2 model trained in JAX. Its app part is the next row. |
 | [The structure model in the app](STRUCTURE-MODEL-APP.md) | Implemented: one T5Gemma 2 model finds typed, titled chapters and ads; skip by chapter type; graded on human32 through the Swift path. Left: the iPhone run, Gemma legal text, TestFlight. |
+| [The structure model on RunPod](STRUCTURE-MODEL-RUNPOD.md) | Proposed: a two-hour rerun of the winning training run on one H100 pod, to compare time to first step, speed, cost, parity and cleanup with the TPU sweep. |
 | [Library sync: remaining qualification](SYNC-REMAINING.md) | CloudKit schema promotion, two-phone and scale testing (launch blockers, see the launch plan §3). |
 | [Backlog](BACKLOG.md) | Open feature requests and bugs. |
 
