@@ -5,7 +5,7 @@
   "redirects": [
     {
       "source": "/beta",
-      "destination": "/support#beta",
+      "destination": "https://testflight.apple.com/join/5YfwXhfW",
       "permanent": false
     },
     {

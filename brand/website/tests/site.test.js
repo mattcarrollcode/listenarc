@@ -220,3 +220,11 @@ test('every page links to the source through /source', () => {
   const source = vercel.redirects.find((redirect) => redirect.source === '/source');
   assert.match(source.destination, /^https:\/\/github\.com\//);
 });
+
+test('/beta goes to the public TestFlight link, which the support page also gives', () => {
+  const vercel = JSON.parse(fs.readFileSync(path.join(websiteRoot, 'vercel.json'), 'utf8'));
+  const beta = vercel.redirects.find((redirect) => redirect.source === '/beta');
+  assert.match(beta.destination, /^https:\/\/testflight\.apple\.com\/join\/\w+$/);
+  const support = fs.readFileSync(path.join(websiteRoot, 'support.html'), 'utf8');
+  assert.ok(support.includes(`href="${beta.destination}"`));
+});

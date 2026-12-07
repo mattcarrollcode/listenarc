@@ -14,8 +14,9 @@ no dependencies.
 | `robots.txt`, `sitemap.xml`, `favicon.ico`, `apple-touch-icon.png` | The usual. |
 
 **Join the beta**: every "Join the beta" link points at `/beta`, which
-`vercel.json` redirects. It goes to `/support#beta` until the public TestFlight
-link exists; then set the redirect's `destination` to that link.
+`vercel.json` redirects to the public TestFlight link of the "Public beta"
+group (capped at 50 testers; raise it in App Store Connect). The support page
+links to it directly.
 
 **Source**: every footer links to `/source`, which `vercel.json` redirects to
 the GitHub repository; change the repository URL there only.
