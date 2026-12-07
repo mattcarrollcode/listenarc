@@ -20,6 +20,11 @@ it ships.
   the [first-run report](../ad-model/2026-12-06-structure-model-first-run.md#ads-on-human32)).
   Choose the end rule on the calibration role, freeze a new candidate and
   grade it once; its grade is benchmark-exposed.
+- **Structure model in int8** (after 1.0). About 270 MB instead of 540 MB
+  for both functions. On one held-out 4K window int8 kept 98.9% of type
+  decisions (FP16 99.8%) and ran 30% slower on the GPU, about the same on the
+  CPU. Compare decoded ads and chapters with FP16 on the parity episodes,
+  measure `decode_title`, then grade it once on human32 as a new candidate.
 
 ## Done since the feedback list
 

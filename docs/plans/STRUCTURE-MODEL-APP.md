@@ -3,7 +3,7 @@
 Status: proposed, December 6, 2026. Follows
 [the first trained structure model](../ad-model/2026-12-06-structure-model-first-run.md)
 and implements §5 of [One episode-structure model](EPISODE-STRUCTURE-MODEL.md).
-Owner time: decision 2 in §0, one iPhone run, and the TestFlight check.
+Owner time: one iPhone run and the TestFlight check.
 
 ListenArc today finds ads with ModernBERT (292 MB) plus the frozen lexical
 rules, and generates chapters with Foundation Models when Apple Intelligence
@@ -18,7 +18,7 @@ of these types".
 | # | Decision | Outcome |
 | --- | --- | --- |
 | 1 | **The complete-break gate.** The candidate makes no complete ad breaks (0% against the 7% gate), because its ads end 0.06 s early. | **Decided: ship the graded candidate and fix the end rule after 1.0** ([backlog](BACKLOG.md)). 1.0 ships below this one gate, as a documented exception; it meets the other six. |
-| 2 | **FP16 or int8** (§1). | **Open.** Recommendation: int8, if it decodes the same ads and chapters as FP16 on the parity episodes. |
+| 2 | **FP16 or int8** (§1). | **Decided: FP16 for 1.0**; int8 is in the [backlog](BACKLOG.md). |
 | 3 | **Non-English episodes.** Foundation Models chapters work in other languages; the structure model is English-only. | **Decided: drop Foundation Models.** Non-English episodes get publisher and embedded chapters only, and no ad detection, as today. |
 | 4 | **Skip defaults.** | **Decided: ads are skipped by default.** Every other type is off unless turned on for a show or an episode (§4, §6). |
 
@@ -28,7 +28,7 @@ of these types".
    its frozen calibration and duration prior (decision 1).
 2. **One package with two functions.** A multifunction `.mlpackage`
    (`encode`, `decode_title`) shares the 48 MB embedding table. Export it in
-   FP16 and int8 (linear symmetric). On one held-out 4K window, against the
+   FP16 (int8 is deferred, decision 2). On one held-out 4K window, against the
    float32 model:
 
    | | FP16 | int8 |
@@ -42,8 +42,7 @@ of these types".
    about 1% of type decisions, 30% more time on the GPU (weights are
    expanded as it runs), and a second human32 grade, since a compressed
    model is a new candidate. `decode_title` in int8 is not measured yet.
-   Decide on the parity episodes (§1.4): if int8 gives the same ads and
-   chapters as FP16 there, ship int8.
+   1.0 ships FP16.
 3. **Runtime config**, versioned and checksummed in `manifest.json`:
    - window 4,096 tokens and its overlap;
    - the pruned vocabulary map (37,888 of 262,144 ids, unknown id);
@@ -229,8 +228,7 @@ before code. Screenshots 3 and 5 are recaptured.
 
 ## 7. Ramifications
 
-- **App size.** About the same as today with int8 (decision 2). FP16 adds
-  about 250 MB.
+- **App size.** FP16 adds about 250 MB over today (decision 2).
 - **Ad quality.** Better than today on human32 except complete breaks, which
   1.0 ships below the gate (decision 1).
 - **Devices.** Chapters reach every iOS 26 iPhone, not just those with Apple
@@ -277,7 +275,7 @@ before code. Screenshots 3 and 5 are recaptured.
 
 | Step | Work | Check |
 | --- | --- | --- |
-| 1 | §1 artifacts: multifunction FP16 and int8, config, fixtures; decision 2 | Python tests; int8 against FP16 on the parity episodes |
+| 1 | §1 artifacts: multifunction FP16 package, config, fixtures | Python tests |
 | 2 | §2 Swift core | Tokenizer ids exact; per-word logits within 0.02; ads and chapters identical within one word |
 | 3 | §3 runtime and store; §5 one stage | Simulator: prepare an episode end to end, foreground and background (`-debugScreen`) |
 | 4 | §4 data, skip policy, Watch | Persistence migration test; Watch transfer decodes old and new |
