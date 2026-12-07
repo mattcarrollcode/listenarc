@@ -15,8 +15,7 @@ small Gemma model on those labels in JAX and run it on my iPhone.
 
 The app is ListenArc, my podcast player. The small model splits an episode
 into chapters, gives each one a type (ad, intro, content and so on) and a
-title, and the app uses that to skip ads. I did most of the typing with
-Claude Code, so some of what follows is what an agent runs into too.
+title.
 
 **Key:** 🟢 delightful · 🟡 frustrating · 🔴 I would have quit here if I didn't
 need this working
@@ -34,20 +33,64 @@ need this working
   final losses were 0.498 on TPU and 0.501 on GPU.
 
 **Lows**
+- 🔴 Getting a TPU and keeping it burned the better part of a day. Compared
+  with renting a GPU on RunPod, it was a nightmare. This is the main point of
+  this log, so it has [its own section](#the-biggest-problem-getting-and-holding-a-tpu).
 - 🔴 On v6e, every prompt over about 31K tokens came back as fluent prose. I
   asked for JSON. No error, no warning. 139 episodes and about $9 went to it. It
   matches a kernel bug that was fixed in June 2026, but the image named after
   Gemma 4 still had it.
-- 🔴 v5p capacity disappeared for five hours on Saturday, in three zones, for
-  spot and Flex-start alike.
-- 🔴 Deleting a queued resource while it was still provisioning sometimes
-  didn't take. Those TPUs went ACTIVE and billed until I found them.
 - 🔴 T5Gemma 2 has no JAX checkpoint or JAX model code. I had to port the model
   from the Hugging Face source to train it in JAX.
 - 🟡 Getting vLLM TPU to serve took five fixes, at 11–13 minutes per try
   before the server answered.
 
 **Top asks** are in [What I'd change](#what-id-change) at the end.
+
+## The biggest problem: getting and holding a TPU
+
+The worst part of the weekend was getting a TPU and keeping it. It burned the
+better part of a day. On Monday I did
+the GPU half of my comparison on RunPod, and the difference was stark.
+
+**On RunPod** the console shows what's in stock for each GPU. H100 SXM was
+listed as high stock and H200 as medium. I picked one, and since it was
+available, it was mine until I deleted it. My H100 pod accepted SSH 42
+seconds after I asked for it, and the 2× H200 pod 15 seconds after. If what I
+want isn't there, I can take something else or wait for it. Either way I
+know where I stand.
+
+**On Cloud TPU** I couldn't see any of that. Here's what I had to do:
+
+- **Choose blind.** There are slice types (v5p-8, v6e-1, v6e-4, v6e-8), each
+  with its own runtime version and memory. There are provisioning modes (spot,
+  Flex-start, on-demand), and none of them is offered in every zone.
+  Flex-start v5p is only in us-east5-a.
+- **Queue a pile of requests.** I couldn't tell which zone would come
+  through, so my script queued up to a dozen requests across seven zones. Five
+  zones refused v5p-8 or v6e-8 outright. The rest just sat there.
+- **Delete the extras.** When more than one request was filled, I had to
+  delete the extras. A delete sent while a request was still provisioning
+  sometimes didn't take, and that TPU went ACTIVE and billed anyway. It
+  happened three times. I ended up writing code that resends deletes every
+  minute, plus an overnight guard script to catch strays in any zone.
+- **Lose spot TPUs mid-run.**
+  - a v5p-8 after about 50 minutes;
+  - another v5p-8 within a minute;
+  - a v6e-8 after two minutes;
+  - a v6e-1 three times in the first hour of training.
+- **Wait with no signal.** v5p was gone for five hours on Saturday in all
+  three zones I tried, for spot and Flex-start alike. Nothing told me whether
+  it was coming back.
+- **Start over after every error.** A TPU VM reads its startup script once,
+  so a bug in it went out with every queued request. My VMs also deleted
+  themselves on any error, because I didn't want an idle TPU billing
+  overnight. So an error meant the machine was gone, and the next one took
+  11–13 minutes before vLLM answered again.
+
+None of these is hard on its own. Together they made the TPU side a fight
+with the scheduler. RunPod felt like renting a computer: here's what we have,
+grab it or wait.
 
 ## The log
 
@@ -300,13 +343,14 @@ links to this table.
 
 | Area | Ask | Why |
 | --- | --- | --- |
+| **Cloud TPU capacity (top ask)** | Show what's available by slice, zone and provisioning mode before I ask, the way RunPod shows stock. Let me request a slice in any zone, get exactly one, and keep it until I let it go | Getting and holding a TPU burned the better part of a day. RunPod gave me a GPU in under a minute |
 | vLLM TPU images | Retire or move model-named tags like `gemma4`, or log a warning when the image is behind a known correctness fix | The tag I used was six months behind a fix for a silent bug |
 | tpu-inference | Add an output-quality check past 32K tokens on each TPU generation, compared against GPU output | The int16 bug produced plausible text with no error |
 | vLLM TPU logs | Say plainly when the torchax path is the normal one, and log the KV cache dtype and attention backend in one line at startup | "Falling back" sent me the wrong way while debugging |
 | vLLM TPU structured output | Look at JSON-schema decoding on v5p ("Failed to advance FSM", garbage output) | I had to turn it off and validate by hand |
 | Cloud TPU docs | A table of KV cache capacity per slice for popular models (Gemma 4 31B at least) | I had to boot each shape to learn whether my prompts fit |
-| Cloud TPU capacity | Some way to see spot and Flex-start availability by zone before queuing, and Flex-start v5p in more than one zone | I lost five hours on Saturday waiting |
 | Queued resources | Make a delete during provisioning reliable, or reject it with an error | Three duplicate TPUs billed before I caught them |
+| Flex-start | Offer v5p Flex-start in more than one zone | I waited five hours on Saturday |
 | TPU VM workflow | A documented pattern for an SSH-first or re-runnable startup, so a bad script doesn't poison every queued request | Each mistake cost 11–13 minutes per try |
 | Gemma / T5Gemma 2 | Publish JAX checkpoints and model code in the `gemma` library and on Kaggle, like Gemma | I had to port it, and two checkpoint details only showed up with the real weights |
 | Gemma on device | A documented path from a JAX fine-tune to an iPhone, including the FP16 range problem | I wrote the model three times to get it there |
