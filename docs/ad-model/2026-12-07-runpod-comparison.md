@@ -88,7 +88,7 @@ Six episodes over 104K tokens were left out.
 
 | | TPU (December 4–6) | GPU: 2× H200 141GB, tensor parallel 2 |
 | --- | --- | --- |
-| Software | `vllm/vllm-tpu:gemma4` (vLLM 0.17.2). Gemma 4 ran on the generic PyTorch fallback | vLLM 0.34.0, PyTorch 2.14 with CUDA 13, native Gemma 4 |
+| Software | `vllm/vllm-tpu:gemma4` (vLLM 0.17.2), the launch-day Gemma 4 image. It predates the June 2026 fix for the long-prompt bug ([below](#why-v6e-answered-in-prose)) | vLLM 0.34.0, PyTorch 2.14 with CUDA 13, native Gemma 4 |
 | List price | v6e-8 spot $5.09/h, v5p-8 spot $3.32/h | $10.58/h |
 | Request to logged in | Minutes, when capacity existed. v5p was unavailable for 5 hours | 15 s |
 | Weights onto the machine | Part of the 11–13 min boot to serving | 59 GB in 58 s |
@@ -131,6 +131,57 @@ The 156 new voted records are in
 `runs/structure/runpod-1/examples/records.jsonl`. Folding them into the
 corpus and retraining are next (plan §7).
 
+### Why v6e answered in prose
+
+The most likely cause is a known bug in vLLM TPU's attention kernel,
+ragged paged attention v3. It was reported as
+[tpu-inference#2755](https://github.com/vllm-project/tpu-inference/issues/2755)
+and fixed by [#2756](https://github.com/vllm-project/tpu-inference/pull/2756),
+merged June 12, 2026.
+
+**What the bug did.**
+- On TPU v6 and newer, with BF16 queries, the kernel kept token positions in
+  16-bit integers whenever `max_model_len` was over 32,768.
+- Past position 32,767 they wrapped to negative numbers. That broke the
+  causal and sliding-window masks.
+- The result was a strong bias towards the end of the prompt. The issue
+  measured it on Gemma 3 and Gemma 4.
+
+**Why it matches what we saw.**
+
+| The bug's conditions | Our TPU runs |
+| --- | --- |
+| TPU v6 and newer only | Every v6e run failed above about 31K tokens. v5p served prompts up to 68K |
+| Models with sliding-window attention | Gemma 4 31B has sliding-window layers |
+| `max_model_len` over 32,768 | The v6e runs used 57,344 and 73,728 |
+| Recency bias: the end of the prompt dominates | Our instructions are at the start and the transcript fills the end. The model ignored the instructions and summarized the transcript in prose |
+| Silent: no error | vLLM logged nothing wrong |
+| Fixed June 12, 2026 | Our `gemma4` image is vLLM 0.17.2 from Gemma 4's launch, before the fix |
+
+**What doesn't fit exactly.** Our cutoff was 31,046 to 31,130 prompt tokens,
+counted without the chat template. That is about 1.6K below 32,768. Something
+in chunking or bucketing may move the point where it breaks; we haven't
+checked.
+
+**Two other differences on v6e, now less likely to be the cause:**
+- vLLM chose an FP8 (`fp8_e5m2`) KV cache automatically on v6e; v5p used
+  BF16.
+- Gemma 4's two head sizes (256 and 512) made vLLM ask for its Triton
+  attention backend. TPU has no Triton, so it used the TPU kernel instead.
+
+**The PyTorch fallback was not the cause.** The log line "not registered in
+tpu-inference. Falling back to vLLM-native Pytorch definition" means
+tpu-inference had no hand-written JAX version of Gemma 4. vLLM's own PyTorch
+model code ran on TPU through torchax instead.
+- This is the normal path for most models.
+- The upstream release notes still describe Gemma 4 26B and 31B on it.
+- It was the same on v5p, which worked.
+- Both paths use the same attention kernel.
+
+**What would have avoided it.** Each of these is a hypothesis; none was rerun.
+- A current `vllm/vllm-tpu` image instead of the launch-day tag.
+- Or `--max-model-len 32768` on v6e, with longer prompts sent to v5p.
+
 ## Operations
 
 | | TPU (Google Cloud) | GPU (RunPod) |
@@ -138,7 +189,7 @@ corpus and retraining are next (plan §7).
 | Getting capacity | Spot preemptions within minutes to an hour. v5p unavailable for five hours across three zones. Several zones refused v5p-8 or v6e-8 | Both pods running within a minute of asking. H100 SXM was listed as high stock and H200 as medium |
 | Unit of rent | A TPU slice (v6e-1, -4, -8; v5p-8) | Any number of GPUs on one machine, billed per millisecond |
 | Starting work | A startup script, read once at VM creation | SSH into a running container; scripts can be fixed and rerun in place |
-| Software | Container image `vllm/vllm-tpu:gemma4`. Gemma 4 ran through vLLM's generic PyTorch fallback, not a TPU-native model | `pip install vllm==0.34.0`, with native CUDA kernels. JAX for training was a plain pip install |
+| Software | Container image `vllm/vllm-tpu:gemma4`, from Gemma 4's launch. Gemma 4 ran on vLLM's PyTorch model code through torchax, the standard path for models without a hand-written JAX version | `pip install vllm==0.34.0`, with native CUDA kernels. JAX for training was a plain pip install |
 | Storage | A GCS bucket per job, synced every 2 minutes; archive and verify before deleting | The pod's volume disk, copied to the Mac every 5 minutes over SSH; final copy hash-checked before deleting |
 | Cleanup | Queued requests, VMs, buckets and stray duplicates in several zones. Two cleanup bugs, and a guard script that made the final pass | One `runpodctl pod delete` per pod; `pod list` then shows nothing |
 | Leftovers that could bill | Duplicate TPUs from dropped deletes; buckets | None. No network volume was created |
@@ -181,10 +232,13 @@ checked with `runpodctl pod list` and `network-volume list`.
   - A v6e-4 left 61K tokens, so it could run barely one long request at a
     time.
   - Price per hour mattered less than whether the work fit.
-- **Software maturity.** Gemma 4 on vLLM TPU fell back to a generic PyTorch
-  path and broke on long prompts. On CUDA it ran natively.
-  - The TPU hardware was not the problem; the TPU serving stack for a new
-    model was.
+- **Software maturity.** The long-prompt failure was a silent kernel bug on
+  v6e and newer, not the hardware.
+  - It was fixed upstream in June 2026, but we ran the launch-day image.
+  - No error was raised. The output was fluent prose, so it was found only
+    by validating answers.
+  - Pinning an image tag named after a model froze us on its launch-day
+    software.
 - **Capacity is a product feature.**
   - On TPU: spot preemptions, five hours without v5p, zones refusing
     requests.
@@ -198,7 +252,8 @@ checked with `runpodctl pod list` and `network-volume list`.
   - A JAX-first stack with no CUDA dependency to manage.
 - **The developer experience gap is fixable.** These are the concrete fixes
   from this run:
-  - day-one, native vLLM model support on TPU;
+  - model image tags that track fixes, or warn when stale;
+  - kernel paths validated against GPU output past 32K tokens;
   - capacity you can see before you queue for it;
   - startup scripts you can fix and rerun;
   - cleanup that can't leave duplicates.
