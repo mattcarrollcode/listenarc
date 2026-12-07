@@ -281,7 +281,7 @@ repository before the first push.
 | Must | `privacy.html` covers only the app. Once public: issues and pull requests on GitHub are public and governed by GitHub's policy; users may paste diagnostics or ad-correction exports that contain transcript excerpts. | Add a "GitHub" paragraph: what is public there, and to email diagnostics instead of attaching them to issues. Also add one line for site visitors (Vercel serves the site and keeps request logs). Update the effective date. |
 | Should | `privacy.html` and `press.html` speak for "we, the people who make it" and the App Store builds. Self-built copies and forks are not covered. | Say the policy covers builds distributed by ListenArc through the App Store and TestFlight. |
 | Should | `support.html` asks beta testers to email; bug reports could go to GitHub Issues. | Add an Issues link next to email. |
-| Should | `/beta` redirect still points to `/support#beta`. | Unchanged by open-sourcing; follow the launch plan. |
+| Done | `/beta` redirected to `/support#beta`. | It now opens the public TestFlight link (December 7, 2026). |
 | Should | `brand/website/README.md` and `docs/release.md#website` describe the Vercel project deploying on every push to `main`. | Confirm the Vercel project is connected to the new repository, and that preview deployments from fork PRs are off. |
 | Should | `sitemap.xml`, `robots.txt`, OG image. | No change needed beyond a new page if one is added. |
 
