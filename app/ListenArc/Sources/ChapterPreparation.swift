@@ -32,7 +32,7 @@ enum ChapterPreparation {
             state.phase = .done
             state.fraction = 1
             if let cursor = episode.chapterLedgerSummary, cursor.origin == .generated, !cursor.isFinished {
-                state.message = "Titles coming"
+                state.message = "Chapters ready, titles coming"
             }
             return state
         }

@@ -1,3 +1,4 @@
+import AdDetectionCore
 import SwiftData
 import SwiftUI
 
@@ -29,6 +30,9 @@ struct TranscriptView: View {
     @State private var sections: [TranscriptSection] = []
     @State private var bandForLine: [Int: Int] = [:]
     @State private var expandedBands: Set<Int> = []
+    /// Skipped chapters start folded; these sections were opened.
+    @State private var openedSections: Set<Int> = []
+    @State private var outline = EpisodeOutline.empty
     @State private var sortedSegments: [AdSegment] = []
     @State private var viewport = TranscriptViewport()
     @State private var capturedPlayhead: Double?
@@ -135,6 +139,8 @@ struct TranscriptView: View {
             selection = []
             rebuild()
         }
+        .onChange(of: episode.skipTypes) { _, _ in rebuild() }
+        .onChange(of: player.heardSpans) { _, _ in rebuild() }
         .onChange(of: selection) { _, _ in renderQuote() }
         .onReceive(NotificationCenter.default.publisher(
             for: .listenArcEpisodeSegmentsDidChange)) { note in
@@ -173,8 +179,9 @@ struct TranscriptView: View {
             }
         }
         ForEach(sections) { section in
+            let folded = section.skipped && !selecting && !openedSections.contains(section.id)
             Section {
-                ForEach(section.rows) { row in
+                ForEach(folded ? [] : section.rows) { row in
                     switch row {
                     case .line(let line):
                         lineRow(line).id(TranscriptScrollID.line(line.id))
@@ -194,7 +201,14 @@ struct TranscriptView: View {
                 }
             } header: {
                 if let chapter = section.chapter {
-                    ChapterHeading(chapter: chapter) { play(at: chapter.start) }
+                    ChapterHeading(chapter: chapter, skipped: section.skipped, folded: folded,
+                                   toggle: section.skipped ? {
+                                       if openedSections.contains(section.id) {
+                                           openedSections.remove(section.id)
+                                       } else {
+                                           openedSections.insert(section.id)
+                                       }
+                                   } : nil) { play(at: chapter.start) }
                 }
             }
         }
@@ -282,7 +296,7 @@ struct TranscriptView: View {
                                 .foregroundStyle(Palette.secondary)
                                 .frame(minWidth: 48, alignment: .leading)
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(chapter.title)
+                                Text(chapter.displayTitle)
                                     .font(.subheadline.weight(currentChapterIndex == index ? .semibold : .regular))
                                     .foregroundStyle(Palette.text)
                                 Text(formatDurationShort(max(0, nextStart - chapter.start)))
@@ -298,7 +312,7 @@ struct TranscriptView: View {
                                     .frame(width: 32, height: 32)
                             }
                             .buttonStyle(.borderless)
-                            .accessibilityLabel("Play \(chapter.title)")
+                            .accessibilityLabel("Play \(chapter.displayTitle)")
                         }
                     }
                     .buttonStyle(.plain)
@@ -327,6 +341,9 @@ struct TranscriptView: View {
     /// collapse into one band.
     private func rebuild() {
         sortedSegments = episode.adSegments.sorted { $0.start < $1.start }
+        outline = EpisodeOutline.of(
+            episode, skipAdsEnabled: player.skipAdsEnabled,
+            heard: player.current?.episodeID == episode.episodeID ? player.heardSpans : [])
         var buckets = Array(repeating: [TranscriptDocument.Line](),
                             count: sortedChapters.count + 1)
         var chapterIndex = -1
@@ -358,8 +375,12 @@ struct TranscriptView: View {
                 }
             }
             flush()
-            built.append(TranscriptSection(
-                id: index, chapter: index == 0 ? nil : sortedChapters[index - 1], rows: rows))
+            let chapter = index == 0 ? nil : sortedChapters[index - 1]
+            // Ads already fold into bands; other skipped chapters fold whole.
+            let end = index < sortedChapters.count ? sortedChapters[index].start : episode.duration
+            let skipped = chapter.map { $0.kind != .ad && $0.kind != .content
+                && outline.skips($0.start, end) } ?? false
+            built.append(TranscriptSection(id: index, chapter: chapter, skipped: skipped, rows: rows))
         }
         sections = built
         bandForLine = bands
@@ -557,6 +578,7 @@ private enum TranscriptRow: Identifiable {
 private struct TranscriptSection: Identifiable {
     let id: Int
     let chapter: Chapter?
+    let skipped: Bool
     let rows: [TranscriptRow]
 }
 
@@ -566,6 +588,10 @@ private struct QuoteImage {
 
 private struct ChapterHeading: View {
     let chapter: Chapter
+    let skipped: Bool
+    let folded: Bool
+    /// Folds or opens a skipped chapter; nil for one that plays.
+    let toggle: (() -> Void)?
     let play: () -> Void
 
     var body: some View {
@@ -573,19 +599,40 @@ private struct ChapterHeading: View {
             Text(formatTime(chapter.start))
                 .font(.meta(.caption))
                 .foregroundStyle(Palette.secondary)
-            Text(chapter.title)
-                .font(.brandTitle(19, relativeTo: .headline))
-                .foregroundStyle(Palette.text)
-                .lineLimit(2)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(chapter.displayTitle)
+                    .font(.brandTitle(19, relativeTo: .headline))
+                    .foregroundStyle(skipped ? Palette.secondary : Palette.text)
+                    .lineLimit(2)
+                if chapter.kind != .content {
+                    HStack(spacing: 6) {
+                        ChapterKindBadge(kind: chapter.kind)
+                        if skipped {
+                            Text("Skipped").font(.caption2).foregroundStyle(Palette.secondary)
+                        }
+                    }
+                }
+            }
             Spacer(minLength: 0)
+            if let toggle {
+                Button(action: toggle) {
+                    Image(systemName: "chevron.down").font(.caption.weight(.semibold))
+                        .rotationEffect(.degrees(folded ? 0 : 180))
+                        .frame(width: 30, height: 30)
+                }
+                .buttonStyle(.borderless)
+                .accessibilityLabel(folded ? "Show this chapter's lines" : "Hide this chapter's lines")
+            }
             Button(action: play) {
                 Image(systemName: "play.fill").font(.caption)
                     .frame(width: 30, height: 30)
             }
             .buttonStyle(.borderless)
-            .accessibilityLabel("Play \(chapter.title)")
+            .accessibilityLabel("Play \(chapter.displayTitle)")
         }
         .padding(.vertical, 4)
+        .padding(.horizontal, skipped ? 8 : 0)
+        .background(skipped ? Palette.field.opacity(0.7) : .clear, in: RoundedRectangle(cornerRadius: 8))
         .textCase(nil)
     }
 }

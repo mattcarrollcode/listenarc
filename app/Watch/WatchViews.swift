@@ -211,11 +211,20 @@ struct WatchNowPlayingView: View {
                 .minimumScaleFactor(0.85)
                 .frame(maxWidth: .infinity)
                 .frame(height: 22)
-                Text("\(formatTime(max(0, player.duration - player.time))) left")
-                    .font(.system(size: 13, design: .rounded))
-                    .foregroundStyle(Palette.secondary)
-                    .frame(height: 17)
-                    .monospacedDigit()
+                // The chapter playing, under the episode title; the phone
+                // sends each chapter's title or, until it is written, its type.
+                HStack(spacing: 0) {
+                    if let chapter = episode.chapters.filter({ $0.start <= player.time + 0.5 })
+                        .max(by: { $0.start < $1.start }), !chapter.title.isEmpty {
+                        Text(chapter.title + " · ").lineLimit(1)
+                    }
+                    Text("\(formatTime(max(0, player.duration - player.time))) left")
+                        .fixedSize()
+                }
+                .font(.system(size: 13, design: .rounded))
+                .foregroundStyle(Palette.secondary)
+                .frame(height: 17)
+                .monospacedDigit()
                 HStack(spacing: 12) {
                     transportButton("gobackward.15", label: "Back 15 seconds", size: transport - 10) {
                         player.skip(by: -15)

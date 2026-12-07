@@ -32,7 +32,7 @@ struct SettingsView: View {
             } header: {
                 Text("Playback")
             } footer: {
-                Text("Skipped ads show on the timeline and in the transcript, and every skip can be undone.")
+                Text("Skipped ads show on the timeline and in the transcript, and every skip can be undone. To skip intros, outros, promos and more, open a show's settings.")
             }
 
             Section {

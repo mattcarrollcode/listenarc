@@ -38,6 +38,24 @@ enum SampleData {
         return try? JSONDecoder().decode(Payload.self, from: data)
     }
 
+    /// The bundled transcripts have phrase timings only. On-device
+    /// transcription always has words, and the structure model was trained
+    /// on them, so spread each phrase's time over its words by length.
+    static func withWordTimings(_ segment: TranscriptSegment) -> TranscriptSegment {
+        guard segment.words == nil, segment.end > segment.start else { return segment }
+        let texts = segment.text.split(whereSeparator: \.isWhitespace).map(String.init)
+        let total = Double(texts.reduce(0) { $0 + $1.count + 1 })
+        guard total > 0 else { return segment }
+        var copy = segment
+        var cursor = segment.start
+        copy.words = texts.map { text in
+            let end = min(segment.end, cursor + (segment.end - segment.start) * Double(text.count + 1) / total)
+            defer { cursor = end }
+            return TranscriptWord(start: cursor, end: max(end, cursor + 0.01), text: text, confidence: nil)
+        }
+        return copy
+    }
+
     @MainActor
     @discardableResult
     static func install(into context: ModelContext,
@@ -76,7 +94,7 @@ enum SampleData {
 
         episode.title = title
         episode.duration = payload.durationSec
-        episode.transcriptJSON = try? JSONEncoder().encode(payload.segments)
+        episode.transcriptJSON = try? JSONEncoder().encode(payload.segments.map(withWordTimings))
         episode.transcriptRevision = UUID().uuidString
         episode.transcriptTimebaseVersion = 2
         episode.analysisRevision = nil

@@ -1,3 +1,4 @@
+import AdDetectionCore
 import AVKit
 import SwiftData
 import SwiftUI
@@ -27,13 +28,14 @@ struct EpisodeScreen: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var sortedChapters: [Chapter] = []
     @State private var currentChapter: Chapter?
-    @State private var ads: [TimelineAd] = []
+    @State private var outline = EpisodeOutline.empty
     @State private var showingSpeed = false
     @State private var showingSteps = true
     @State private var markingAds = false
     @State private var openShow: Podcast?
     @State private var confirmingTranscription = false
     @State private var confirmingDownload = false
+    @State private var choosingSkips = false
 
     private var episode: Episode? {
         switch subject {
@@ -49,6 +51,12 @@ struct EpisodeScreen: View {
 
     private var chapterKey: String {
         "\(episode?.episodeID ?? ""):\(episode?.chapters.count ?? 0):\(isCurrent)"
+    }
+
+    /// What changes which spans are skipped.
+    private var outlineKey: String {
+        [episode?.episodeID ?? "", "\(episode?.skipTypes.rawValue ?? 0)", "\(player.skipAdsEnabled)",
+         "\(isCurrent ? player.heardSpans.count : -1)", "\(sortedChapters.count)"].joined(separator: ":")
     }
 
     var body: some View {
@@ -103,6 +111,9 @@ struct EpisodeScreen: View {
             if let episode { TranscriptView(episode: episode, startsMarking: true) }
         }
         .sheet(isPresented: $showingSpeed) { SpeedSheet() }
+        .sheet(isPresented: $choosingSkips) {
+            if let episode { EpisodeSkipSheet(episode: episode) }
+        }
         .appSheet(item: $openShow) { ShowSheet(podcast: $0) }
         .confirmationDialog(
             "Transcribe this episode again?",
@@ -134,8 +145,8 @@ struct EpisodeScreen: View {
             // gets them too. The worker decides whether anything is needed.
             if isCurrent, let episode { pipeline.requestChapters(episode) }
         }
+        .task(id: outlineKey) { rebuildOutline() }
         .task(id: episode?.episodeID) {
-            rebuildAds()
             // The steps matter while an episode is getting ready, not after.
             if let episode {
                 showingSteps = Readiness.of(episode, progress: pipeline.preparationProgress(for: episode)) != .ready
@@ -145,11 +156,12 @@ struct EpisodeScreen: View {
             for: .listenArcEpisodeChaptersDidChange)) { note in
                 guard note.object as? String == episode?.episodeID else { return }
                 sortedChapters = episode?.chapters.sorted { $0.start < $1.start } ?? []
+                rebuildOutline()
             }
         .onReceive(NotificationCenter.default.publisher(
             for: .listenArcEpisodeSegmentsDidChange)) { note in
                 guard note.object as? String == episode?.episodeID else { return }
-                rebuildAds()
+                rebuildOutline()
             }
         // Now Playing with nothing playing has nothing to show.
         .onChange(of: player.current == nil) { _, stopped in
@@ -172,12 +184,12 @@ struct EpisodeScreen: View {
             HStack(alignment: .firstTextBaseline) {
                 Text("Playing from \(sourceName)").eyebrow().lineLimit(1)
                 Spacer(minLength: 8)
-                if player.skipAdsEnabled, episode.skipsAdsEnabled { SkippedBadge(ads: ads) }
+                SkippedBadge(spans: outline.spans)
             }
 
             ArcTimeline(duration: max(player.duration, episode.duration),
                         chapterStarts: sortedChapters.map(\.start),
-                        ads: ads) { time in
+                        spans: outline.spans) { time in
                 // This fires at 4 Hz; assign only on a real change so
                 // the screen is not rebuilt with every tick.
                 let next = chapter(at: time)
@@ -185,23 +197,45 @@ struct EpisodeScreen: View {
             }
 
             if let chapter = currentChapter {
-                Button {
-                    withAnimation { proxy.scrollTo(Anchor.chapters, anchor: .top) }
-                } label: {
-                    Text(chapter.title)
-                        .font(.footnote.weight(.semibold))
-                        .foregroundStyle(Palette.secondary)
-                        .lineLimit(1)
-                }
-                .buttonStyle(.plain)
-                .accessibilityHint("Shows all chapters")
-                .padding(.top, -6)
+                currentChapterRow(chapter, proxy: proxy)
+                    .padding(.top, -6)
             }
 
             controls
             notices(episode)
         }
         .frame(maxWidth: .infinity)
+    }
+
+    /// The chapter playing, with its type, between previous and next.
+    private func currentChapterRow(_ chapter: Chapter, proxy: ScrollViewProxy) -> some View {
+        HStack(spacing: 4) {
+            Button { player.seekToPreviousChapter() } label: {
+                Image(systemName: "chevron.backward").frame(width: 32, height: 32)
+            }
+            .accessibilityLabel("Previous chapter")
+            Spacer(minLength: 0)
+            Button {
+                withAnimation { proxy.scrollTo(Anchor.chapters, anchor: .top) }
+            } label: {
+                HStack(spacing: 6) {
+                    Text(chapter.displayTitle)
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(Palette.secondary)
+                        .lineLimit(1)
+                    if chapter.kind != .content { ChapterKindBadge(kind: chapter.kind) }
+                }
+            }
+            .accessibilityHint("Shows all chapters")
+            Spacer(minLength: 0)
+            Button { player.seekToNextChapter() } label: {
+                Image(systemName: "chevron.forward").frame(width: 32, height: 32)
+            }
+            .accessibilityLabel("Next chapter")
+        }
+        .font(.footnote.weight(.semibold))
+        .foregroundStyle(Palette.secondary)
+        .buttonStyle(.plain)
     }
 
     /// Speed and sleep flank the transport, so they cost no height.
@@ -295,14 +329,11 @@ struct EpisodeScreen: View {
         }
     }
 
-    /// "38 min · 2 ads · 34 min without".
+    /// "38 min · 31 min with skips".
     private func lengthLine(_ episode: Episode) -> String {
         var parts = [formatDurationShort(episode.duration)].filter { !$0.isEmpty }
-        let ads = episode.activeAdSegments
-        if !ads.isEmpty {
-            parts.append("\(ads.count) ad\(ads.count == 1 ? "" : "s")")
-            let skipped = ads.reduce(0.0) { $0 + max(0, $1.end - $1.start) }
-            parts.append("\(formatDurationShort(max(0, episode.duration - skipped))) without")
+        if outline.skippedSeconds >= 1, episode.duration > 0 {
+            parts.append("\(formatDurationShort(max(0, episode.duration - outline.skippedSeconds))) with skips")
         }
         return parts.joined(separator: " · ")
     }
@@ -385,9 +416,10 @@ struct EpisodeScreen: View {
             .accessibilityAction(named: showingSteps ? "Hide steps" : "Show steps") {
                 showingSteps.toggle()
             }
-            if episode.processing == .ready,
-               episode.analysisDegradation != nil || episode.analysisModelVersion == "model-none" {
-                Text("Ads were found with the transcript alone. Find ads again from ⋯ to retry the full pass.")
+            if episode.processing == .ready, let degradation = episode.analysisDegradation {
+                Text(degradation == "unsupported_language"
+                     ? "Chapters and ad skipping need an English transcript."
+                     : "Finding chapters and ads stopped early. Find them again from ⋯.")
                     .font(.footnote)
                     .foregroundStyle(Palette.secondary)
             }
@@ -426,38 +458,133 @@ struct EpisodeScreen: View {
         }
     }
 
+    /// One row of the outline: a chapter, or back-to-back ads as one break.
+    private struct OutlineRow: Identifiable {
+        let chapters: [Chapter]
+        let start: Double
+        let end: Double
+        var id: Double { start }
+        var kind: ChapterKind { chapters[0].kind }
+
+        var title: String { kind == .ad ? "Ad break" : chapters[0].displayTitle }
+        /// The sponsors in an ad break.
+        var detail: String? {
+            guard kind == .ad else { return nil }
+            var seen = Set<String>()
+            let names = chapters.map(\.title).filter { !$0.isEmpty && seen.insert($0).inserted }
+            return names.isEmpty ? nil : names.joined(separator: ", ")
+        }
+    }
+
+    private func outlineRows(_ episode: Episode) -> [OutlineRow] {
+        var groups: [[Chapter]] = []
+        for chapter in sortedChapters {
+            if chapter.kind == .ad, let last = groups.last?.last, last.kind == .ad {
+                groups[groups.count - 1].append(chapter)
+            } else {
+                groups.append([chapter])
+            }
+        }
+        let duration = max(player.duration, episode.duration)
+        return groups.indices.map { index in
+            let end = index + 1 < groups.count ? groups[index + 1][0].start : duration
+            return OutlineRow(chapters: groups[index], start: groups[index][0].start,
+                              end: max(groups[index][0].start, end))
+        }
+    }
+
     private func chapterList(_ episode: Episode) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Chapters").eyebrow()
-            DividedRows(items: sortedChapters) { chapter in
-                let playing = isCurrent && chapter === currentChapter
+            DividedRows(items: outlineRows(episode)) { row in
+                let playing = isCurrent && currentChapter.map { current in
+                    row.chapters.contains { $0 === current }
+                } == true
+                let skipped = outline.skips(row.start, row.end)
                 Button {
                     if !isCurrent { guard player.load(episode) else { return } }
-                    player.seek(to: chapter.start)
+                    player.seek(to: row.start)
                 } label: {
-                    HStack(alignment: .firstTextBaseline, spacing: 12) {
-                        Text(formatTime(chapter.start))
-                            .font(.meta(.caption))
-                            .foregroundStyle(Palette.secondary)
-                            .frame(minWidth: 44, alignment: .leading)
-                        Text(chapter.title)
-                            .font(.subheadline.weight(playing ? .semibold : .regular))
-                            .foregroundStyle(Palette.text)
-                            .multilineTextAlignment(.leading)
-                        Spacer(minLength: 0)
-                        if playing {
-                            Image("GlyphArcSkip").renderingMode(.template)
-                                .foregroundStyle(Palette.tint)
-                                .accessibilityLabel("Now playing")
-                        }
-                    }
-                    .padding(.vertical, 10)
-                    .contentShape(Rectangle())
+                    outlineRowLabel(row, playing: playing, skipped: skipped)
                 }
                 .buttonStyle(.plain)
-                .accessibilityHint("Plays from this chapter")
+                .accessibilityHint(skipped ? "Plays this skipped chapter" : "Plays from this chapter")
+                .contextMenu { rowMenu(row, episode: episode, skipped: skipped) }
             }
             .card()
+        }
+    }
+
+    private func outlineRowLabel(_ row: OutlineRow, playing: Bool, skipped: Bool) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
+            Text(formatTime(row.start))
+                .font(.meta(.caption))
+                .foregroundStyle(Palette.secondary)
+                .frame(minWidth: 44, alignment: .leading)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(row.title)
+                    .font(.subheadline.weight(playing ? .semibold : .regular))
+                    .foregroundStyle(Palette.text)
+                    .multilineTextAlignment(.leading)
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    if row.kind != .content, row.kind != .ad { ChapterKindBadge(kind: row.kind) }
+                    Text([row.detail, formatTime(row.end - row.start)].compactMap { $0 }.joined(separator: " · "))
+                        .font(.meta(.caption))
+                        .foregroundStyle(Palette.secondary)
+                        .lineLimit(2)
+                }
+            }
+            Spacer(minLength: 0)
+            if playing {
+                Image(systemName: "speaker.wave.2.fill")
+                    .font(.footnote)
+                    .foregroundStyle(Palette.tint)
+                    .accessibilityLabel("Now playing")
+            } else if skipped {
+                Image("GlyphArcSkip").renderingMode(.template)
+                    .foregroundStyle(Palette.secondary)
+                    .accessibilityLabel("Skipped")
+            }
+        }
+        .opacity(skipped && !playing ? 0.55 : 1)
+        .padding(.vertical, 10)
+        .contentShape(Rectangle())
+    }
+
+    @ViewBuilder
+    private func rowMenu(_ row: OutlineRow, episode: Episode, skipped: Bool) -> some View {
+        if skipped, isCurrent {
+            Button { player.hear(from: row.start, to: row.end) } label: {
+                Label("Don't skip this one", systemImage: "play")
+            }
+        }
+        if row.kind != .content, let podcast = episode.podcast {
+            let type = SkipTypes.kind(row.kind.rawValue)
+            let name = SkipTypes.pluralName(row.kind.rawValue).lowercased()
+            // An episode with its own choices keeps them; change those instead.
+            let own = episode.hasOwnSkipTypes
+            let types = own ? episode.skipTypes : podcast.skipTypes
+            let place = own ? "this episode" : "this show"
+            Button {
+                var next = types
+                if types.contains(type) { next.remove(type) } else { next.insert(type) }
+                saveSkipTypes(next, episode: episode, own: own)
+            } label: {
+                Label(types.contains(type) ? "Don't skip \(name) in \(place)" : "Skip \(name) in \(place)",
+                      image: "GlyphArcSkip")
+            }
+        }
+    }
+
+    private func saveSkipTypes(_ types: SkipTypes, episode: Episode, own: Bool) {
+        let previous = own ? episode.skipTypesRaw : episode.podcast?.skipTypesRaw
+        if own { episode.setSkipTypes(types) } else { episode.podcast?.skipTypes = types }
+        if Persistence.save(context, operation: "Skip types from chapter", pipeline: pipeline) {
+            WatchSync.shared.sync()
+        } else if own {
+            episode.skipTypesRaw = previous
+        } else {
+            episode.podcast?.skipTypesRaw = previous
         }
     }
 
@@ -535,28 +662,15 @@ struct EpisodeScreen: View {
                         Label("Go to show", systemImage: "square.stack")
                     }
                 }
-                // Separate from the show's setting in its settings. With the
-                // show's off, this shows checked and cannot be changed.
-                Toggle(isOn: Binding(
-                    get: { !episode.skipsAdsEnabled },
-                    set: { dontSkip in
-                        let previous = episode.skipsAds
-                        episode.skipsAds = dontSkip ? false : nil
-                        if Persistence.save(context, operation: "Skip ads for episode", pipeline: pipeline) {
-                            WatchSync.shared.sync()
-                        } else {
-                            episode.skipsAds = previous
-                        }
-                    })) {
-                    Label("Don't skip ads for this episode", systemImage: "forward")
+                Button { choosingSkips = true } label: {
+                    Label("Skip in this episode…", image: "GlyphArcSkip")
                 }
-                .disabled(!(episode.podcast?.skipsAdsEnabled ?? true))
                 Divider()
                 Group {
                     Button {
                         pipeline.reprocess(episode, from: .adDetection)
                     } label: {
-                        Label("Find ads again", systemImage: "arrow.triangle.2.circlepath")
+                        Label("Find chapters and ads again", systemImage: "arrow.triangle.2.circlepath")
                     }
                     Button { confirmingTranscription = true } label: {
                         Label("Transcribe again…", systemImage: "waveform")
@@ -592,17 +706,13 @@ struct EpisodeScreen: View {
         pipeline.reprocess(episode, from: stage)
     }
 
-    private func rebuildAds() {
+    private func rebuildOutline() {
         guard let episode else {
-            ads = []
+            outline = .empty
             return
         }
-        let active = Set(episode.activeAdSegments.map(\.persistentModelID))
-        ads = episode.adSegments
-            .filter { $0.override != .notAnAd && $0.start.isFinite && $0.end > $0.start }
-            .sorted { $0.start < $1.start }
-            .map { TimelineAd(start: $0.start, end: $0.end,
-                              skipped: active.contains($0.persistentModelID)) }
+        outline = EpisodeOutline.of(episode, skipAdsEnabled: player.skipAdsEnabled,
+                                    heard: isCurrent ? player.heardSpans : [])
     }
 
     private func chapter(at time: Double) -> Chapter? {
@@ -621,19 +731,21 @@ struct EpisodeScreen: View {
     }
 }
 
-/// "2 ads skipped" so far, or how many are still ahead. Observes the playhead,
-/// so it is its own view.
+/// Time saved by skips so far, or still to be saved. Observes the
+/// playhead, so it is its own view.
 private struct SkippedBadge: View {
-    let ads: [TimelineAd]
+    let spans: [EpisodeOutline.Span]
     @Environment(PlayerService.self) private var player
 
     var body: some View {
-        let skippable = ads.filter(\.skipped)
-        let passed = skippable.filter { $0.end <= player.time + 0.5 }.count
-        if !skippable.isEmpty {
-            Text(passed > 0 ? "\(passed) ad\(passed == 1 ? "" : "s") skipped"
-                            : "\(skippable.count) ad\(skippable.count == 1 ? "" : "s") to skip")
-                .font(.caption.weight(.semibold))
+        let skipped = PlaybackSkipPolicy.merged(spans.filter(\.skipped).map {
+            PlaybackSkipPolicy.Segment(start: $0.start, end: $0.end)
+        })
+        let total = skipped.reduce(0.0) { $0 + $1.duration }
+        let saved = skipped.filter { $0.end <= player.time + 0.5 }.reduce(0.0) { $0 + $1.duration }
+        if total >= 1 {
+            Text(saved > 0 ? "\(formatTime(saved)) saved" : "Skips \(formatTime(total))")
+                .font(.caption.weight(.semibold).monospacedDigit())
                 .foregroundStyle(Palette.secondary)
                 .padding(.horizontal, 10)
                 .padding(.vertical, 6)

@@ -31,8 +31,8 @@ enum Readiness: Equatable, Sendable {
         var current: String {
             if download < 1 { return "Downloading" }
             if transcribe < 1 { return "Transcribing" }
-            if ads < 1 { return "Finding ads" }
-            return "Finding chapters"
+            if ads < 1 { return "Finding chapters and ads" }
+            return "Writing chapter titles"
         }
     }
 

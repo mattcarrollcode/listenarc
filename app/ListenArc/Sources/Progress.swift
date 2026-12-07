@@ -86,7 +86,7 @@ struct PipelineProgress: Sendable, Equatable {
         if let failure { return failure }
         if chapters.isActive { return "Finding chapters" }
         if chapters.phase == .failed { return "Couldn’t finish chapters" }
-        if analyze.isActive { return "Finding ads" }
+        if analyze.isActive { return "Finding chapters and ads" }
         if transcribe.isActive { return "Transcribing" }
         if download.isActive { return "Downloading" }
         if isComplete { return "Ready" }

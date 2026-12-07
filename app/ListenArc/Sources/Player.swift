@@ -32,6 +32,9 @@ final class PlayerService: NSObject {
     private(set) var time: Double = 0
     private(set) var duration: Double = 0
     private(set) var lastSkip: SkipEvent?
+    /// Spans of the current episode the listener chose to hear ("Don't skip
+    /// this one"). They last until another episode loads.
+    private(set) var heardSpans: [ClosedRange<Double>] = []
     private(set) var transportState = PlaybackTransportState()
     private(set) var source: PlaybackSource = .single
     /// The playlist's episodes when playback started from it. A snapshot, so
@@ -221,6 +224,7 @@ final class PlayerService: NSObject {
         transportState.reset()
         interruptionPolicy.reset()
         lastSkip = nil
+        heardSpans = []
         assetDuration = nil
         positionPersistence.resetInterval()
 
@@ -272,6 +276,7 @@ final class PlayerService: NSObject {
         current = nil
         loadedAssetIdentity = nil
         lastSkip = nil
+        heardSpans = []
         playbackSegments = []
         chapterStarts = []
         publishedChapterIndex = nil
@@ -377,6 +382,12 @@ final class PlayerService: NSObject {
         seek(to: target)
     }
 
+    /// Plays a span this time even though its type is skipped.
+    func hear(from start: Double, to end: Double) {
+        guard current != nil, end > start else { return }
+        heardSpans.append(start...end)
+    }
+
     func undoLastSkip() {
         Diagnostics.emit("playback.undo_skip", episode: current?.episodeID)
         guard let event = lastSkip else { return }
@@ -443,8 +454,13 @@ final class PlayerService: NSObject {
         let types = episode.skipTypes
         // Nil while the loaded file is not the analyzed one.
         if let built = chapterSkipTypes, built != types.rawValue { refreshChapterSkips(for: episode) }
-        let ads = skipAdsEnabled && types.contains(.ad) ? playbackSegments : []
-        return chapterSkipSegments.isEmpty ? ads : PlaybackSkipPolicy.merged(ads + chapterSkipSegments)
+        var ads = skipAdsEnabled && types.contains(.ad) ? playbackSegments : []
+        var chapters = chapterSkipSegments
+        if !heardSpans.isEmpty {
+            ads.removeAll { EpisodeOutline.isHeard($0.start, $0.end, heardSpans) }
+            chapters.removeAll { EpisodeOutline.isHeard($0.start, $0.end, heardSpans) }
+        }
+        return chapters.isEmpty ? ads : PlaybackSkipPolicy.merged(ads + chapters)
     }
 
     private func refreshChapters() {

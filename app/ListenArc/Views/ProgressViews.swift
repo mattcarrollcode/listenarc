@@ -1,8 +1,9 @@
 import SwiftUI
 
-/// The four-stage indicator. Every episode has to go through download →
-/// transcribe → find ads → chapters, and the point of showing all four at once is that
-/// the user can see the whole road, not just the step they're on.
+/// The three-stage indicator. Every episode goes through download →
+/// transcribe → chapters and ads (one model pass, then titles), and the point
+/// of showing them all at once is that the user can see the whole road, not
+/// just the step they're on.
 struct PipelineStepsView: View {
     let progress: PipelineProgress
     var compact = false
@@ -22,8 +23,10 @@ struct PipelineStepsView: View {
             }
             StageRow(index: 1, name: "Download", state: progress.download, compact: compact)
             StageRow(index: 2, name: "Transcribe", state: progress.transcribe, compact: compact)
-            StageRow(index: 3, name: "Ads", state: progress.analyze, compact: compact)
-            StageRow(index: 4, name: "Chapters", state: progress.chapters, compact: compact)
+            // The model finds both; the chapter stage then commits them and
+            // writes titles, so it speaks once the pass is done.
+            StageRow(index: 3, name: "Chapters", state: progress.analyze.isDone ? progress.chapters : progress.analyze,
+                     compact: compact)
         }
     }
 }

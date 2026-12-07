@@ -65,16 +65,14 @@ struct PodcastSettingsView: View {
             }
 
             Section {
-                Toggle("Skip ads", isOn: Binding(
-                    get: { podcast.skipsAdsEnabled },
-                    set: { value in
-                        guard save({ podcast.skipsAds = value ? nil : false }) else { return }
-                        WatchSync.shared.sync()
-                    }))
+                SkipChoiceRows(types: podcast.skipTypes) { types in
+                    guard save({ podcast.skipTypes = types }) else { return }
+                    WatchSync.shared.sync()
+                }
             } header: {
-                Text("Ads")
+                Text("Skip")
             } footer: {
-                Text("Turn off to hear this show's ads. They are still found and marked in the transcript.")
+                Text("Applies to every episode of this show unless an episode has its own choices. What is not skipped is still marked in the chapters and transcript.")
             }
 
             Section {
@@ -113,7 +111,7 @@ struct PodcastSettingsView: View {
             } header: {
                 Text("Transcription")
             } footer: {
-                Text("Choose the spoken language when it differs from your device. If on-device speech supports that language, ListenArc can transcribe it. Ad detection is currently tuned for English, so other languages may have fewer detected ads.")
+                Text("Choose the spoken language when it differs from your device. If on-device speech supports that language, ListenArc can transcribe it. Chapters and ad skipping need English.")
             }
 
             Section("Podcast") {
@@ -138,6 +136,7 @@ struct PodcastSettingsView: View {
         Diagnostics.emit("settings.podcast", outcome: saved ? "succeeded" : "failed", fields: [
             "feed_ref": DiagnosticRecorder.shared.reference(podcast.feedURL),
             "auto_queue": "\(podcast.queuesNewEpisodes)", "latest_count": "\(podcast.preparesLatestCount)",
+            "skip_types": "\(podcast.skipTypes.rawValue)",
             "locale": podcast.transcriptLanguageCode ?? "device"])
         return saved
     }

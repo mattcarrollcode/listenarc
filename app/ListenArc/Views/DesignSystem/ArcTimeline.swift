@@ -1,23 +1,17 @@
 import SwiftUI
 
-/// One ad on the timeline. `skipped` is whether playback will skip it, which
-/// depends on the ad's source and the model-skipping setting.
-struct TimelineAd: Equatable, Sendable {
-    let start: Double
-    let end: Double
-    let skipped: Bool
-}
-
-/// The player's timeline: chapter ticks above the line, hatched ads on it, a
-/// dashed arc over the next ad before it happens, the playhead, and the hop
-/// when a skip lands. Colors follow the theme.
+/// The player's timeline: the episode's structure in three groups (content
+/// is the bare line; intros, outros, promos and the like are muted blocks;
+/// ads are solid blocks), chapter ticks above, hatching on whatever will be
+/// skipped, a dashed arc over the next skip before it happens, the playhead,
+/// and the hop when a skip lands. Colors follow the theme.
 ///
 /// This is the only player subtree that observes the 0.25 s playhead;
 /// `ArcTimelineTrack` takes no time input, so its body is not rebuilt per tick.
 struct ArcTimeline: View {
     let duration: Double
     let chapterStarts: [Double]
-    let ads: [TimelineAd]
+    let spans: [EpisodeOutline.Span]
     let onTimeChange: (Double) -> Void
 
     @Environment(PlayerService.self) private var player
@@ -34,9 +28,8 @@ struct ArcTimeline: View {
     var body: some View {
         VStack(spacing: 4) {
             ZStack {
-                ArcTimelineTrack(duration: duration, chapterStarts: chapterStarts, ads: ads)
-                ArcTimelineOverlay(time: displayedTime, duration: duration, ads: ads,
-                                   previewsSkips: player.skipAdsEnabled && (player.current?.skipsAdsEnabled ?? true), hop: hop,
+                ArcTimelineTrack(duration: duration, chapterStarts: chapterStarts, spans: spans)
+                ArcTimelineOverlay(time: displayedTime, duration: duration, spans: spans, hop: hop,
                                    hopProgress: hopProgress, hopOpacity: hopOpacity)
             }
             .frame(height: 44)
@@ -68,7 +61,7 @@ struct ArcTimeline: View {
         .accessibilityAction(named: "Next chapter") { player.seekToNextChapter() }
         .accessibilityAction(named: "Previous chapter") { player.seekToPreviousChapter() }
         .accessibilityAction(named: "Skip past the next ad") {
-            if let next = ads.first(where: { $0.start > displayedTime }) {
+            if let next = spans.first(where: { $0.group == .ad && $0.start > displayedTime }) {
                 player.seek(to: next.end)
             }
         }
@@ -97,11 +90,11 @@ struct ArcTimeline: View {
     }
 }
 
-/// The static layer: line, chapter ticks, and hatched ads.
+/// The static layer: line, chapter ticks, and the structure's blocks.
 private struct ArcTimelineTrack: View {
     let duration: Double
     let chapterStarts: [Double]
-    let ads: [TimelineAd]
+    let spans: [EpisodeOutline.Span]
 
     var body: some View {
         Canvas { context, size in
@@ -123,11 +116,15 @@ private struct ArcTimelineTrack: View {
             context.stroke(ticks, with: .color(Palette.secondary.opacity(0.7)),
                            style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
 
-            for ad in ads {
-                let rect = CGRect(x: x(ad.start), y: baseline - 6,
-                                  width: max(3, x(ad.end) - x(ad.start)), height: 12)
-                let shape = Path(roundedRect: rect, cornerRadius: 3)
-                context.fill(shape, with: .color(Palette.field))
+            // Ads draw last so one overlapping a muted chapter stays visible.
+            for span in spans.sorted(by: { ($0.group == .ad ? 1 : 0) < ($1.group == .ad ? 1 : 0) }) {
+                let ad = span.group == .ad
+                let height: CGFloat = ad ? 12 : 8
+                let rect = CGRect(x: x(span.start), y: baseline - height / 2,
+                                  width: max(3, x(span.end) - x(span.start)), height: height)
+                let shape = Path(roundedRect: rect, cornerRadius: ad ? 3 : 2)
+                context.fill(shape, with: .color(ad ? Palette.field : Palette.rule.opacity(0.9)))
+                guard ad || span.skipped else { continue }
                 context.drawLayer { layer in
                     layer.clip(to: shape)
                     var stripes = Path()
@@ -137,8 +134,8 @@ private struct ArcTimelineTrack: View {
                         stripes.addLine(to: CGPoint(x: stripe + rect.height, y: rect.minY))
                         stripe += 5
                     }
-                    layer.stroke(stripes, with: .color(Palette.hatch.opacity(ad.skipped ? 1 : 0.5)),
-                                 lineWidth: 1.8)
+                    layer.stroke(stripes, with: .color(Palette.hatch.opacity(span.skipped ? 1 : 0.5)),
+                                 lineWidth: ad ? 1.8 : 1.4)
                 }
             }
         }
@@ -151,8 +148,7 @@ private struct ArcTimelineTrack: View {
 private struct ArcTimelineOverlay: View {
     let time: Double
     let duration: Double
-    let ads: [TimelineAd]
-    let previewsSkips: Bool
+    let spans: [EpisodeOutline.Span]
     let hop: PlayerService.SkipEvent?
     let hopProgress: CGFloat
     let hopOpacity: Double
@@ -170,8 +166,7 @@ private struct ArcTimelineOverlay: View {
                 }
                 .stroke(Palette.text, style: StrokeStyle(lineWidth: 4, lineCap: .round))
 
-                if previewsSkips,
-                   let next = ads.first(where: { $0.skipped && $0.start > time + 0.5 }) {
+                if let next = spans.first(where: { $0.skipped && $0.start > time + 0.5 }) {
                     HopArc(from: x(next.start) - 3, to: x(next.end) + 3, baseline: baseline,
                            progress: 1)
                         .stroke(Palette.highlighter.opacity(0.7),
