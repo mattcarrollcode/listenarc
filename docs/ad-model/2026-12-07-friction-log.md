@@ -50,8 +50,8 @@ need this working
 ## The biggest problem: getting and holding a TPU
 
 The worst part of the weekend was getting a TPU and keeping it. It burned the
-better part of a day. On Monday I did
-the GPU half of my comparison on RunPod, and the difference was stark.
+better part of a day. On Monday I did the GPU half of my comparison on
+RunPod, and the difference was stark.
 
 **On RunPod** the console shows what's in stock for each GPU. H100 SXM was
 listed as high stock and H200 as medium. I picked one, and since it was
@@ -74,11 +74,22 @@ know where I stand.
   sometimes didn't take, and that TPU went ACTIVE and billed anyway. It
   happened three times. I ended up writing code that resends deletes every
   minute, plus an overnight guard script to catch strays in any zone.
-- **Lose spot TPUs mid-run.**
+- **Settle for spot.** Most of the time I couldn't get an on-demand TPU at
+  all. My queue asked for on-demand v6e-4 in three zones alongside the spot
+  requests, and spot was what came through. For the labeling run, spot was
+  the only way to get a machine. The one on-demand TPU I got all weekend was a
+  single v6e-1 for training.
+- **Get preempted, over and over.** This was the most annoying part. Spot
+  meant any TPU I did get could be taken back mid-run, and they were:
   - a v5p-8 after about 50 minutes;
   - another v5p-8 within a minute;
   - a v6e-8 after two minutes;
   - a v6e-1 three times in the first hour of training.
+
+  Every preemption meant requeueing and waiting for capacity again. Then came
+  another 11–13 minutes of startup before vLLM was serving, or about 3.5
+  minutes before training restarted. I had to build resume logic just so a
+  preemption wouldn't throw away finished work.
 - **Wait with no signal.** v5p was gone for five hours on Saturday in all
   three zones I tried, for spot and Flex-start alike. Nothing told me whether
   it was coming back.
