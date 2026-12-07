@@ -7,7 +7,8 @@ on-device model does all of it: it reads the transcript and returns, for every w
 chance that a chapter starts there, and writes a short title for each chapter.
 
 This document covers how the model and the app fit together and why each
-piece is the way it is. The run reports have the full numbers:
+piece is the way it is. [structure-model-architecture.md](structure-model-architecture.md)
+covers the network and its fine-tuning. The run reports have the full numbers:
 [labeling](ad-model/2026-12-05-structure-labeling-run.md),
 [training and evaluation](ad-model/2026-12-06-structure-model-first-run.md),
 [TPU against GPU](ad-model/2026-12-07-runpod-comparison.md).
