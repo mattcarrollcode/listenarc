@@ -4,8 +4,9 @@ Status: superseded for the model, still in force for its rules. ModernBERT
 (timing-v1) left the app in December 2026, replaced by the structure model:
 [its training plan](../plans/archive/STRUCTURE-MODEL-FROM-822.md), [first-run
 report](2026-12-06-structure-model-first-run.md) and [app
-integration](../plans/STRUCTURE-MODEL-APP.md). The code is under the git tag
-`archive/modernbert-and-fm-chapters`. What still governs every ad model:
+integration](../plans/STRUCTURE-MODEL-APP.md). The app code is under the git tag
+`archive/modernbert-and-fm-chapters`, the training code under
+`archive/modernbert-training`. What still governs every ad model:
 
 - the data boundary (§1) and role isolation (§4);
 - the human32 grade (§8): graded once per frozen candidate, predictions

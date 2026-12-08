@@ -9,7 +9,8 @@ Start with [README.md](README.md) (map, build, release) and [docs/](docs/README.
   The structure model's runtime is `app/ListenArc/Sources/StructureModel/`; its
   pure inputs (tokenizer, time features, window math) are
   `app/Packages/AdDetectionCore`.
-- Ad model training/grading: `ad-detection-model/` (Python package `text_ads`).
+- Structure model labeling, training and grading: `ad-detection-model/`
+  (`structure_labels`, `structure_model`, and the shared `text_ads`).
 - Docs: reference docs in `docs/`; active plans at the top of `docs/plans/`
   (indexed in its README); finished plans move to `docs/plans/archive/`.
 - Brand assets, App Store art and the website: `brand/`.
@@ -24,8 +25,10 @@ xcodegen generate --spec app/project.yml --project app
 PATH="$PWD/ad-detection-model/.venv/bin:$PATH" scripts/verify.sh all
 ```
 
-- `verify.sh` fast tier runs Python tests with the first `python3` on `PATH`; it
-  needs numpy/torch/transformers **and** pytest (`scripts/requirements-test.txt`).
+- `verify.sh` fast tier runs Python tests with the first `python3` on `PATH`: the
+  one model environment, `ad-detection-model/.venv` (`requirements.txt` plus
+  `scripts/requirements-test.txt`).
+- There is no CI: run the relevant tier locally.
 - The native test scripts delete `app/ListenArc.xcodeproj`; rerun `xcodegen generate`.
 - Model tests alone: `cd ad-detection-model && .venv/bin/python -B -m unittest discover -s tests`.
 - Test on the simulator. Don't drive a physical iPhone unless asked for that run.

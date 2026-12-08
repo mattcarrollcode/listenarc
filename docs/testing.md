@@ -13,10 +13,9 @@ LISTENARC_DEVICE_ID=<uuid> scripts/verify.sh device
 scripts/verify.sh all
 ```
 
-The fast tier's Python runs with whatever `python3` is first on `PATH`. That
-interpreter needs the model packages (numpy, torch, transformers) and `pytest`.
-Use `ad-detection-model/.venv` with `scripts/requirements-test.txt` installed
-into it.
+The fast tier's Python runs with whatever `python3` is first on `PATH`. Use
+`ad-detection-model/.venv`, the one model environment
+([setup](../ad-detection-model/README.md#setup-and-tests)); there is no CI.
 
 The corpus tier validates all preserved input hashes and identities offline. Native harnesses use actual app sources with platform-boundary shims, not iOS/WatchConnectivity simulation. Simulator verification discovers an installed iPhone runtime or uses `LISTENARC_SIMULATOR_DESTINATION`; SDK verification needs iOS/watchOS SDKs but no runtime. Signing, TestFlight, training and Core ML export are separate operations.
 

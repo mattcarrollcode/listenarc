@@ -1,4 +1,4 @@
-"""Timing features, timed architecture, microbatching and resumable CPU training.
+"""Timing features, windows and the timed architecture that the human32 grader loads.
 
 Uses a tiny randomly initialized ModernBERT (no backbone download) and the
 cached pinned tokenizer; tests needing the tokenizer skip when it is absent.
@@ -10,12 +10,9 @@ import hashlib
 import json
 import math
 from pathlib import Path
-import random
 import sys
 import tempfile
-from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
 
 import numpy as np
 import torch
@@ -23,11 +20,12 @@ from safetensors.torch import save_file
 from transformers import ModernBertConfig, ModernBertModel
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from text_ads import model as model_module, selection, time_features, train
+from text_ads import model as model_module, time_features
 from text_ads.data import Episode, Word
 from text_ads.model import (TEXT_SCHEMA, TIMED_SCHEMA, ModernBertAdModel, checkpoint_schema,
                             require_full_fine_tuning, window_losses)
 from text_ads.windows import fuse_word_logits, make_windows, overlap_weights, pack_windows
+from structure_model.data import WindowTokenizer
 
 GOLDEN = Path(__file__).resolve().parent / "fixtures" / "time-features-golden.json"
 
@@ -108,8 +106,10 @@ class TimeFeatureTests(unittest.TestCase):
 
 
 class WindowFeatureTests(unittest.TestCase):
-    def test_overlapping_windows_subwords_specials_and_fusion(self):
-        tokenizer = cached_tokenizer()
+    def test_overlapping_windows_subwords_and_fusion(self):
+        # The structure model's wrapper: transformers 5 dropped the
+        # special-token hook that make_windows calls.
+        tokenizer = WindowTokenizer(cached_tokenizer())
         texts = ["Sponsorship", "unbelievably", "a", "b", "extraordinarily", "the"] * 8
         ep = episode("e", texts, duration=60.0)
         windows = make_windows(ep, tokenizer, max_length=24, overlap=8)
@@ -230,115 +230,6 @@ class ArchitectureTests(unittest.TestCase):
         batched = gradients([[0, 1, 2]])
         for name in one:
             torch.testing.assert_close(one[name], batched[name], rtol=1e-4, atol=1e-6)
-
-
-class OrderTests(unittest.TestCase):
-    def test_each_seed_has_its_own_order_every_epoch(self):
-        cache = SimpleNamespace(count=lambda eid: 3)
-        ids = [f"e{i}" for i in range(50)]
-        orders = {(seed, epoch): [eid for eid, _ in train._epoch_sequence(ids, cache, seed, epoch)][::3]
-                  for seed in (20260924, 20260925, 20260926) for epoch in range(5)}
-        self.assertEqual(len({tuple(order) for order in orders.values()}), len(orders))
-        self.assertEqual(train._epoch_sequence(ids, cache, 20260924, 1),
-                         train._epoch_sequence(ids, cache, 20260924, 1))
-
-    def test_campaign_derived_values_are_keyed_by_their_inputs(self):
-        from text_ads.window_cache import WindowCache
-        with tempfile.TemporaryDirectory() as directory:
-            cache = object.__new__(WindowCache)
-            cache.root = Path(directory)
-            calls = []
-            compute = lambda: calls.append(1) or {"value": len(calls)}
-            self.assertEqual(cache.derived("audit", {"code": "a"}, compute), {"value": 1})
-            self.assertEqual(cache.derived("audit", {"code": "a"}, compute), {"value": 1})
-            self.assertEqual(cache.derived("audit", {"code": "b"}, compute), {"value": 2})
-            self.assertEqual(len(calls), 2)
-
-    def test_edge_region(self):
-        self.assertEqual(selection._edge_region(1000.0), [(0.0, 120.0), (880.0, 1000.0)])
-        self.assertEqual(selection._edge_region(200.0), [(0.0, 200.0)])
-
-
-class FakeCatalog:
-    manifest_sha256 = "m" * 64
-    inventory_sha256 = "i" * 64
-    benchmark_manifest_sha256 = "b" * 64
-
-    def __init__(self, episodes):
-        self.episodes = {ep.episode_id: ep for ep in episodes}
-        self.rows = {eid: {"files": {"transcript": {"sha256": eid * 2}}} for eid in self.episodes}
-
-    def episode(self, episode_id, *, role):
-        found = self.episodes[episode_id]
-        if found.role != role:
-            raise ValueError("role mismatch")
-        return found
-
-
-class ResumableTrainingTests(unittest.TestCase):
-    """Tiny CPU runs: an interrupted-then-resumed run equals an uninterrupted one."""
-
-    def setUp(self):
-        self.tokenizer = cached_tokenizer()
-        vocabulary = ("this episode is sponsored by acme use code listen for twenty percent off "
-                      "now back to the interview about history science and music").split()
-        rng = random.Random(5)
-        def texts(n):
-            return [rng.choice(vocabulary) for _ in range(n)]
-        self.episodes = [episode("t1", texts(200), duration=210.0, ads=[(5, 15)]),
-                         episode("t2", texts(150), duration=160.0, ads=[(30, 40)]),
-                         episode("s1", texts(40), duration=45.0, ads=[(2, 10)], role="selection"),
-                         episode("s2", texts(30), duration=400.0, role="selection")]
-        self.split = {"corpus_manifest_sha256": FakeCatalog.manifest_sha256,
-                      "eligible_roles": {"train": ["t1", "t2"], "selection": ["s1", "s2"],
-                                         "calibration": []}, "excluded": {}}
-
-    def run_training(self, directory: Path, name: str, *, fail_at_step=None, resume=False):
-        backbone = directory / "backbone"
-        backbone.mkdir(exist_ok=True)
-        for file in ("config.json", "model.safetensors", "tokenizer.json"):
-            (backbone / file).write_text(file)
-        steps = {"count": 0}
-        original_step = train._optimizer_step
-        def step(*args, **kwargs):
-            steps["count"] += 1
-            if fail_at_step is not None and steps["count"] == fail_at_step:
-                raise KeyboardInterrupt("simulated Pod loss")
-            return original_step(*args, **kwargs)
-        with patch.object(train, "Catalog", return_value=FakeCatalog(self.episodes)), \
-                patch.object(train, "audit", return_value=self.split), \
-                patch.object(train, "load_tokenizer", return_value=self.tokenizer), \
-                patch.object(train, "cached_backbone_path", return_value=backbone), \
-                patch.object(train, "source_commit", return_value="0" * 40), \
-                patch.object(train, "_progress"), patch("builtins.print"), \
-                patch.object(train, "_optimizer_step", side_effect=step), \
-                patch.object(train.ModernBertAdModel, "from_pretrained",
-                             side_effect=lambda **kw: tiny_model(timing=kw["timing"])):
-            return train.train(root=directory, run=directory / name, epochs=2, max_length=32,
-                               overlap=8, effective_batch=4, checkpoint_every_windows=4,
-                               microbatch=2, resume=resume, device="cpu", learning_rate=1e-3,
-                               cache_dir=directory / "window-cache")
-
-    def test_interrupted_resume_matches_uninterrupted(self):
-        with tempfile.TemporaryDirectory() as directory:
-            directory = Path(directory)
-            expected = self.run_training(directory, "straight")
-            steps_per_epoch = math.ceil(expected["history"][0]["windows"] / 4)
-            self.assertGreaterEqual(steps_per_epoch, 4)
-            with self.assertRaises(KeyboardInterrupt):  # mid-epoch 2, after a checkpoint
-                self.run_training(directory, "resumed", fail_at_step=steps_per_epoch + 3)
-            self.assertTrue((directory / "resumed/training-state.pt").exists())
-            resumed = self.run_training(directory, "resumed", resume=True)
-            self.assertEqual(expected["checkpoint_sha256"], resumed["checkpoint_sha256"])
-            strip = lambda rows: [{k: v for k, v in row.items() if not k.endswith("seconds")}
-                                  for row in rows]
-            self.assertEqual(strip(expected["history"]), strip(resumed["history"]))
-            metrics = expected["history"][0]["selection_metrics"]
-            self.assertEqual(metrics["ad_free_episodes"], 1)
-            self.assertAlmostEqual(metrics["ad_free_edge_seconds"], 240.0)
-            self.assertEqual(checkpoint_schema(directory / "straight/best-model.safetensors"), TIMED_SCHEMA)
-            config = json.loads((directory / "straight/config.json").read_text())
-            self.assertEqual(config["time_features"]["digest"], time_features.DIGEST)
 
 
 if __name__ == "__main__":

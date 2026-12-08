@@ -34,8 +34,8 @@ Apache License 2.0, as its section 5 describes. There is no CLA.
 For the Python tests, make the model environment:
 
 ```sh
-python3.12 -m venv ad-detection-model/.venv
-ad-detection-model/.venv/bin/pip install -r ad-detection-model/requirements.txt -r scripts/requirements-test.txt
+uv venv --seed --python 3.12 ad-detection-model/.venv
+uv pip install --python ad-detection-model/.venv/bin/python -r ad-detection-model/requirements.txt -r scripts/requirements-test.txt
 ```
 
 ## Test

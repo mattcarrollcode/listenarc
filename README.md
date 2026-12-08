@@ -11,7 +11,7 @@ the ad-model training code and data, and the project website.
 - macOS with Xcode 27 or later and an iPhone simulator runtime. The app supports iOS 26 and watchOS 26.
 - The watchOS platform (Xcode → Settings → Components); the `ListenArc` scheme embeds the Watch app.
 - [XcodeGen](https://github.com/yonaskolb/XcodeGen). The bundled structure model (~500 MB) is not in Git: `scripts/fetch-model.sh` downloads it from a GitHub Release.
-- Python 3.12. The test tiers need the model environment (`ad-detection-model/.venv`) plus `pytest` from `scripts/requirements-test.txt`.
+- Python 3.12. The test tiers need the one model environment, `ad-detection-model/.venv`, built from `ad-detection-model/requirements.txt` and `scripts/requirements-test.txt` ([setup](ad-detection-model/README.md#setup-and-tests)).
 - For device work: a connected, unlocked, trusted iPhone, and your own team and identifiers in `app/Config/Local.xcconfig` (copy `Local.xcconfig.example`). Releases are made by the maintainer with the project's App Store Connect key.
 
 ## Repository map

@@ -1,6 +1,6 @@
 """The JAX T5Gemma 2 matches Hugging Face's on a tiny random model.
 
-Runs in ``.venv-structure`` (JAX and transformers 5); skipped elsewhere.
+Needs JAX and transformers 5 (the `.venv` from requirements.txt); skipped elsewhere.
 """
 
 import importlib.util
@@ -42,7 +42,7 @@ def tiny_hf():
     return model
 
 
-@unittest.skipUnless(HAVE, "needs .venv-structure")
+@unittest.skipUnless(HAVE, "needs JAX and transformers 5")
 class ParityTests(unittest.TestCase):
     def test_encoder_and_decoder_match(self):
         import jax.numpy as jnp
