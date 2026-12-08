@@ -69,14 +69,14 @@ website-hosting and other-builds sections in the privacy policy. Until step
 Left, in order (owner):
 
 1. Decide D8, D10 and D11 below.
-2. Rename this GitHub repository (for example to `listenarc-archive`) and
-   create the empty public `mattcarrollcode/listenarc`, the URL that
-   `scripts/structure-model.json` and `brand/website/vercel.json` assume.
-3. Create its release `structure-7da1ba84a66e5199e5c4-fp16` and upload the
-   asset from `scripts/package-model.sh`.
-4. Run the rewrite on the then-current `main` and push its `main` and
-   `archive/*` tags to the new repository; turn on secret scanning, push
-   protection and private vulnerability reporting.
+2. Done December 7: this repository is now `listenarc-archive` (private),
+   and the public `mattcarrollcode/listenarc` exists.
+3. Done December 7: release `structure-7da1ba84a66e5199e5c4-fp16` with the
+   `scripts/package-model.sh` asset; `scripts/fetch-model.sh` downloads it.
+4. First push done December 7 (rewritten `main` and the five `archive/*`
+   tags; secret scanning and push protection on). Rerun the rewrite before
+   step 5 so later commits reach it, and turn on private vulnerability
+   reporting, which `SECURITY.md` names and which is still off.
 5. Re-clone (copying `.env`, `.secrets/` and `ad-detection-model/data/`).
 6. Add the Gemma Terms to the app's Acknowledgements and the App Store
    custom licence agreement (already in `STRUCTURE-MODEL-APP.md`).
