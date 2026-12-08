@@ -1,0 +1,127 @@
+{
+  "code": {
+    "ad-detection-model/structure_model/data.py": "d10677243f392f4a53a31c918a611677de443a308568feba069f36c8c303e627",
+    "ad-detection-model/structure_model/grade.py": "c793eb9a6de2c36935cb9fc008fd2d37e23d112fef619e139f338efeaf8c9caa",
+    "ad-detection-model/structure_model/model.py": "1ac75f9a790082e89c5aeb1fa28c58c6e06fca5038d14da766924699cadf3c3e",
+    "ad-detection-model/structure_model/prune.py": "a17399557d3b3dae07048b5588e985c9fe876befb5402f58333389b3dfccb5ba",
+    "ad-detection-model/structure_model/t5gemma2.py": "91058f2bbb7c165a5919de45a6945db059746b7378b5be76b5c792c01ca7c6eb",
+    "ad-detection-model/structure_model/torch_mirror.py": "760cd64c816172f573024f4483b01df83203729d921820337ed5a5e4ebdd2d7c",
+    "ad-detection-model/text_ads/calibrate.py": "a978ea7b8eb05e9d651495ad8db00aca1590ed9b28a337cf7779f2c2112851a8",
+    "ad-detection-model/text_ads/decode.py": "95572667249dc322d23663d50bd81f79912cdd1ffd400af580ef49008ba5b9a4",
+    "ad-detection-model/text_ads/evaluate.py": "360605ecb15769396b41931f92eee58dbd944a654c8a9986e9507049d35cbb57",
+    "ad-detection-model/text_ads/grade.py": "ae15915624f51444a31235177b13eea3912f39e2069c77ac6c06ac31b0411b6f",
+    "ad-detection-model/text_ads/time_features.py": "51bb83ad4854feaee04d9711d89be15297094ed64e96a9bb1a296d3a9873f1a7",
+    "ad-detection-model/text_ads/windows.py": "248e80260400df39c88f0fba282b516b2bf5f00e6116317e1ef5fd26e55472f9"
+  },
+  "decoder_config": {
+    "boundary_weight": 0.5,
+    "duration_weight": 0.15,
+    "hysteresis_off": 0.35,
+    "hysteresis_on": 0.65,
+    "max_gap_seconds": 3.0,
+    "max_seconds": 300.0,
+    "max_words": 700,
+    "min_seconds": 0.1,
+    "segment_penalty": 2.0,
+    "temperature": 1.25,
+    "threshold": -0.5
+  },
+  "frozen": true,
+  "historically_exposed": true,
+  "inference": {
+    "device": "mps",
+    "manual_reviews_opened_before_freeze": false,
+    "max_length": 4096,
+    "overlap": 1024,
+    "path": "PyTorch mirror"
+  },
+  "inputs": {
+    "base_config": {
+      "path": "ad-detection-model/runs/structure-model/base/config.json",
+      "sha256": "ef3b19fc0c6219dd0583cd0a1ab6c4225ca196d4ec88a5c622c5733966431f6c"
+    },
+    "benchmark_manifest": {
+      "path": "ad-detection-model/data/human32/manifest.json",
+      "sha256": "749c97c724052d49bf441c492afc2dc2340c52ec1a47b5f313eacf1301305acc"
+    },
+    "calibration_receipt": {
+      "path": "ad-detection-model/runs/structure-model/eval-1/ads/calibration.json",
+      "sha256": "c8a141b175c9d28caf5e90c6630257430fcb81c371747f3dee2a7c3352615d6d"
+    },
+    "checkpoint": {
+      "path": "ad-detection-model/runs/structure-model/sweep-1/bucket/jobs/sweep-1/runs/lr2e-06-t0.3-s1-e2-4k-seed0/params.npz",
+      "sha256": "7da1ba84a66e5199e5c49775044ce640763db4b9ae67e8c30eb6ab24a9508e91"
+    },
+    "corpus_manifest": {
+      "path": "ad-detection-model/data/text-corpus-v1/manifest.json",
+      "sha256": "316df8b2be0fcb6ce37428ceadf2e499503fde53d86d712292b09aef92e1b0d2"
+    },
+    "duration_prior": {
+      "path": "ad-detection-model/runs/structure-model/eval-1/ads/duration-prior.json",
+      "sha256": "09d4fa7ece4df6535d3a0f748d223c51841fef35ceeb7b1f78e44b70b817afa2"
+    },
+    "export": {
+      "path": "ad-detection-model/runs/structure-model/eval-1/ads/export-status.json",
+      "sha256": "67f2cb5d56a0aab2339a5990476babd1df710c48ce4e388b456b4c40ed72e3d3"
+    },
+    "predictions": {
+      "path": "ad-detection-model/runs/structure-model/eval-1/ads/predictions.json",
+      "sha256": "41de3e585bd4a5c118c1462fc72950dac0898a73b12df2e7111b46769dfa27af"
+    },
+    "role_receipt": {
+      "path": "ad-detection-model/runs/structure-model/eval-1/ads/roles.json",
+      "sha256": "ad3911e827f9b98afd144cbefa352562dea2aa9a713a87a505f699620111e9d6"
+    },
+    "split_audit": {
+      "path": "ad-detection-model/runs/timing-v1-final/8fb4de3cc7a443eaa9bdc9d880936416-timed-seed-20260926-lr-2e-05-epoch-5/split-audit.json",
+      "sha256": "7f5b9df901f1d2d3262c89d92328738701b2a08780fa44b21476a6c079c946aa"
+    },
+    "tokenizer": {
+      "path": "~/.cache/huggingface/hub/models--google--t5gemma-2-270m-270m/snapshots/7c38f16641f455ef0685b18431faf1b17722d5a1/tokenizer.json",
+      "sha256": "4c76318660cc87c3029535cc1596717df67132d231ce4ecf088ba2a8ec07c098"
+    },
+    "training_result": {
+      "path": "ad-detection-model/runs/structure-model/sweep-1/bucket/jobs/sweep-1/runs/lr2e-06-t0.3-s1-e2-4k-seed0/result.json",
+      "sha256": "a2037307c868c94dec773af1b335dd9de32825314e9829e2e68c20606c30d331"
+    },
+    "vocab": {
+      "path": "ad-detection-model/runs/structure-model/sweep-1/bucket/jobs/sweep-1/runs/lr2e-06-t0.3-s1-e2-4k-seed0/vocab.json",
+      "sha256": "f7e61ac423398720f6dde21239fcbf350c0978011eb6b526c047a1f6e1b6d830"
+    }
+  },
+  "prediction_ids": [
+    "r001-the-daily-1200361736",
+    "r006-mick-unplugged-1731755953",
+    "r007-up-first-from-npr-1222114325",
+    "r008-dateline-nbc-1464919521",
+    "r012-pod-save-america-1192761536",
+    "r014-the-dylan-gemelli-podcast-1780873400",
+    "r019-real-af-with-andy-frisella-1012570406",
+    "r021-what-happened-to-the-mcstays-6791300569",
+    "r024-habits-and-hustle-1451897026",
+    "r027-mrballen-podcast-strange-dark-mysterious-stories-1608813794",
+    "r030-the-megyn-kelly-show-1532976305",
+    "r032-the-bible-in-a-year-with-fr-mike-schmitz-1539568321",
+    "r033-right-about-now-legendary-business-advice-1346054199",
+    "r038-the-jamie-kern-lima-show-1728723635",
+    "r039-the-meidastouch-podcast-1510240831",
+    "r041-my-favorite-murder-with-karen-kilgariff-and-geor-1074507850",
+    "r042-the-level-up-podcast-w-paul-alex-1733135157",
+    "r043-on-the-line-with-jim-pyne-6794668286",
+    "r046-tony-mantor-why-not-me-1688757384",
+    "r047-conan-obrien-needs-a-friend-1438054347",
+    "r049-dateline-originals-1721921086",
+    "r054-love-trapped-1878220033",
+    "r057-notes-from-the-edge-1896943121",
+    "r059-snapped-women-who-murder-1145089790",
+    "r063-the-code-to-winning-1743122445",
+    "r068-npr-news-now-121493675",
+    "r069-wait-wait-don-t-tell-me-121493804",
+    "r072-3-takeaways-1526080983",
+    "r076-live-free-with-josh-howerton-1669321198",
+    "r077-rotten-mango-1517954480",
+    "r097-fresh-air-214089682",
+    "r100-modern-wisdom-1347973549"
+  ],
+  "schema_version": 1
+}

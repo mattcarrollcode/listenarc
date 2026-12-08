@@ -1,0 +1,784 @@
+[
+  {
+    "episode_id": "r001-the-daily-1200361736",
+    "spans": [
+      {
+        "end": 29.64,
+        "start": 0
+      },
+      {
+        "end": 797.94,
+        "start": 766.56
+      },
+      {
+        "end": 827.58,
+        "start": 798
+      },
+      {
+        "end": 857.22,
+        "start": 828.66
+      },
+      {
+        "end": 1365.6,
+        "start": 1337.7
+      },
+      {
+        "end": 1397.1,
+        "start": 1365.66
+      },
+      {
+        "end": 1438.26,
+        "start": 1397.16
+      },
+      {
+        "end": 1620.96,
+        "start": 1585.44
+      }
+    ],
+    "transcript_sha256": "f3965ea1ff75fdbd82a3bc7b3d79191636250798eefde8de952914dbac848f12"
+  },
+  {
+    "episode_id": "r006-mick-unplugged-1731755953",
+    "spans": [
+      {
+        "end": 1038.66,
+        "start": 966.06
+      },
+      {
+        "end": 1442.4,
+        "start": 1368.18
+      }
+    ],
+    "transcript_sha256": "7cea461e19e7590793a42e4e9232e4887ee33d2d34a9a5a70d2406b3ca0002bc"
+  },
+  {
+    "episode_id": "r007-up-first-from-npr-1222114325",
+    "spans": [
+      {
+        "end": 50.7,
+        "start": 49.14
+      },
+      {
+        "end": 93.72,
+        "start": 56.82
+      },
+      {
+        "end": 123.12,
+        "start": 93.78
+      },
+      {
+        "end": 910.38,
+        "start": 844.32
+      }
+    ],
+    "transcript_sha256": "e7abd3b5d634fd660c15708cd623c680f0959a5a6d44c5695daaf5b6b93c1bf6"
+  },
+  {
+    "episode_id": "r008-dateline-nbc-1464919521",
+    "spans": [
+      {
+        "end": 28.74,
+        "start": 0
+      },
+      {
+        "end": 79.86,
+        "start": 28.8
+      },
+      {
+        "end": 253.98,
+        "start": 225.24
+      }
+    ],
+    "transcript_sha256": "ba378466b7f1a5456a08f91e80e7081c618dc85cbd3137a9890358a2f62adc92"
+  },
+  {
+    "episode_id": "r012-pod-save-america-1192761536",
+    "spans": [
+      {
+        "end": 61.02,
+        "start": 0
+      },
+      {
+        "end": 95.76,
+        "start": 61.14
+      },
+      {
+        "end": 1224.72,
+        "start": 1089.6
+      },
+      {
+        "end": 1307.22,
+        "start": 1224.78
+      },
+      {
+        "end": 2432.82,
+        "start": 2362.68
+      },
+      {
+        "end": 2472.6,
+        "start": 2432.88
+      },
+      {
+        "end": 2496.3,
+        "start": 2491.2
+      },
+      {
+        "end": 2535.06,
+        "start": 2496.36
+      },
+      {
+        "end": 3329.82,
+        "start": 3250.56
+      },
+      {
+        "end": 3389.1,
+        "start": 3329.88
+      },
+      {
+        "end": 4799.58,
+        "start": 4732.38
+      }
+    ],
+    "transcript_sha256": "7821fe23a1fc121d7a927981ccd94842a37a7960656223a1426b99b57606c6a4"
+  },
+  {
+    "episode_id": "r014-the-dylan-gemelli-podcast-1780873400",
+    "spans": [
+      {
+        "end": 73.08,
+        "start": 12
+      }
+    ],
+    "transcript_sha256": "89c9c6158069720f5e13bbb480072705f8d2a8469f627ff8e218af207ce0921d"
+  },
+  {
+    "episode_id": "r019-real-af-with-andy-frisella-1012570406",
+    "spans": [],
+    "transcript_sha256": "9c7181215969cb507281c658ff421dd86a8d7ac71117009e3c57ebd10ca622b1"
+  },
+  {
+    "episode_id": "r021-what-happened-to-the-mcstays-6791300569",
+    "spans": [
+      {
+        "end": 45.42,
+        "start": 13.8
+      },
+      {
+        "end": 882.36,
+        "start": 850.98
+      },
+      {
+        "end": 912.18,
+        "start": 882.48
+      },
+      {
+        "end": 928.98,
+        "start": 912.24
+      },
+      {
+        "end": 1432.5,
+        "start": 1403.22
+      },
+      {
+        "end": 1447.08,
+        "start": 1432.62
+      },
+      {
+        "end": 1474.98,
+        "start": 1447.2
+      },
+      {
+        "end": 1833.84,
+        "start": 1800.6
+      },
+      {
+        "end": 1864.5,
+        "start": 1833.9
+      },
+      {
+        "end": 1874.64,
+        "start": 1864.56
+      }
+    ],
+    "transcript_sha256": "17eb95452b96bbc7fdcf9b5b158380c15e138388d7789d840a3fe1945ae08a03"
+  },
+  {
+    "episode_id": "r024-habits-and-hustle-1451897026",
+    "spans": [
+      {
+        "end": 2.58,
+        "start": 0
+      },
+      {
+        "end": 85.38,
+        "start": 5.16
+      }
+    ],
+    "transcript_sha256": "15ce9e942dc37e802ba254ad09dab27043530a6b32e73a21a634dce7b6eaa4c1"
+  },
+  {
+    "episode_id": "r027-mrballen-podcast-strange-dark-mysterious-stories-1608813794",
+    "spans": [
+      {
+        "end": 58.38,
+        "start": 34.68
+      },
+      {
+        "end": 106.68,
+        "start": 76.5
+      },
+      {
+        "end": 139.8,
+        "start": 106.8
+      },
+      {
+        "end": 880.62,
+        "start": 802.92
+      },
+      {
+        "end": 956.52,
+        "start": 880.68
+      },
+      {
+        "end": 984.66,
+        "start": 956.64
+      },
+      {
+        "end": 1672.26,
+        "start": 1637.46
+      },
+      {
+        "end": 1701.42,
+        "start": 1672.38
+      },
+      {
+        "end": 2368.8,
+        "start": 2337.48
+      },
+      {
+        "end": 2398.92,
+        "start": 2368.86
+      }
+    ],
+    "transcript_sha256": "058e0e07c4e0bf620b301ebbb605e6bbc9e398cb6edb26b682fac33291c5392c"
+  },
+  {
+    "episode_id": "r030-the-megyn-kelly-show-1532976305",
+    "spans": [
+      {
+        "end": 29.64,
+        "start": 0
+      },
+      {
+        "end": 139.8,
+        "start": 86.4
+      },
+      {
+        "end": 653.52,
+        "start": 595.74
+      },
+      {
+        "end": 1064.58,
+        "start": 1032.48
+      }
+    ],
+    "transcript_sha256": "842ac586f4997c7801e1905794410733ce1fd7126c0ee4a24715e3c96f8ed709"
+  },
+  {
+    "episode_id": "r032-the-bible-in-a-year-with-fr-mike-schmitz-1539568321",
+    "spans": [
+      {
+        "end": 21.96,
+        "start": 10.74
+      }
+    ],
+    "transcript_sha256": "f66c193bffef22555f980c4cfa256ec7aef17a2333d4a7a4ef2646510eb0554e"
+  },
+  {
+    "episode_id": "r033-right-about-now-legendary-business-advice-1346054199",
+    "spans": [
+      {
+        "end": 443.16,
+        "start": 365.4
+      },
+      {
+        "end": 2146.98,
+        "start": 2113.98
+      }
+    ],
+    "transcript_sha256": "ee829999cdde3a2cff949b9ae3f7a0b4f4b236e59d2420f33b28cc57735bd90d"
+  },
+  {
+    "episode_id": "r038-the-jamie-kern-lima-show-1728723635",
+    "spans": [],
+    "transcript_sha256": "622f7f4e44e91601be878f2dc5e29191fccb706e04e084c01654b45f5997f5f2"
+  },
+  {
+    "episode_id": "r039-the-meidastouch-podcast-1510240831",
+    "spans": [
+      {
+        "end": 23.04,
+        "start": 0
+      },
+      {
+        "end": 659.7,
+        "start": 577.44
+      }
+    ],
+    "transcript_sha256": "ffef314df9096896804b2f82f3263d067932f8072da7e262a78855ef30aaf42b"
+  },
+  {
+    "episode_id": "r041-my-favorite-murder-with-karen-kilgariff-and-geor-1074507850",
+    "spans": [
+      {
+        "end": 35.88,
+        "start": 0
+      },
+      {
+        "end": 65.94,
+        "start": 36
+      },
+      {
+        "end": 87.24,
+        "start": 66
+      },
+      {
+        "end": 96.3,
+        "start": 87.3
+      },
+      {
+        "end": 612.06,
+        "start": 581.4
+      },
+      {
+        "end": 676.26,
+        "start": 612.18
+      },
+      {
+        "end": 1163.1,
+        "start": 1132.44
+      },
+      {
+        "end": 1227.06,
+        "start": 1163.64
+      },
+      {
+        "end": 1888.5,
+        "start": 1859.22
+      },
+      {
+        "end": 1918.26,
+        "start": 1888.62
+      },
+      {
+        "end": 1947.48,
+        "start": 1918.32
+      }
+    ],
+    "transcript_sha256": "155d6ce5b6a45592bd82757823f28965efc5249d799a98f8aa5c97bd27754797"
+  },
+  {
+    "episode_id": "r042-the-level-up-podcast-w-paul-alex-1733135157",
+    "spans": [],
+    "transcript_sha256": "fbbb992075bcf30a48235975a115ae071847d0b2bd61117568ecea773829e51a"
+  },
+  {
+    "episode_id": "r043-on-the-line-with-jim-pyne-6794668286",
+    "spans": [
+      {
+        "end": 8.76,
+        "start": 3.72
+      }
+    ],
+    "transcript_sha256": "79f4d97ca24409b9315385cad640c34bb17247c960e9b4da9d09152855290bcc"
+  },
+  {
+    "episode_id": "r046-tony-mantor-why-not-me-1688757384",
+    "spans": [
+      {
+        "end": 29.1,
+        "start": 0
+      },
+      {
+        "end": 59.7,
+        "start": 29.16
+      },
+      {
+        "end": 81.06,
+        "start": 59.76
+      },
+      {
+        "end": 89.94,
+        "start": 81.12
+      },
+      {
+        "end": 117.18,
+        "start": 96.12
+      },
+      {
+        "end": 966.12,
+        "start": 962.28
+      },
+      {
+        "end": 1026.12,
+        "start": 966.18
+      },
+      {
+        "end": 1109.94,
+        "start": 1078.5
+      },
+      {
+        "end": 1139.52,
+        "start": 1110
+      },
+      {
+        "end": 2122.92,
+        "start": 2089.5
+      },
+      {
+        "end": 2150.94,
+        "start": 2123.04
+      },
+      {
+        "end": 2212.62,
+        "start": 2151
+      },
+      {
+        "end": 2239.5,
+        "start": 2212.68
+      }
+    ],
+    "transcript_sha256": "c567f54629f0f2ca8ac3dbcda5b004b255bfaec7439d9db4a091c139dd7ebab9"
+  },
+  {
+    "episode_id": "r047-conan-obrien-needs-a-friend-1438054347",
+    "spans": [
+      {
+        "end": 36.48,
+        "start": 0
+      },
+      {
+        "end": 82.62,
+        "start": 36.54
+      },
+      {
+        "end": 1323.24,
+        "start": 1312.32
+      },
+      {
+        "end": 1354.98,
+        "start": 1323.24
+      },
+      {
+        "end": 1381.62,
+        "start": 1355.1
+      },
+      {
+        "end": 1418.52,
+        "start": 1381.68
+      },
+      {
+        "end": 3287.4,
+        "start": 3240.06
+      },
+      {
+        "end": 3324.9,
+        "start": 3287.52
+      },
+      {
+        "end": 3396.3,
+        "start": 3324.96
+      },
+      {
+        "end": 4419.06,
+        "start": 4379.76
+      },
+      {
+        "end": 4449.24,
+        "start": 4419.12
+      }
+    ],
+    "transcript_sha256": "0d8a4fa8038009173e5384d49299b48f18607d52270765dddca4ccd88ab8a3b1"
+  },
+  {
+    "episode_id": "r049-dateline-originals-1721921086",
+    "spans": [
+      {
+        "end": 29.94,
+        "start": 0
+      },
+      {
+        "end": 60.06,
+        "start": 30
+      },
+      {
+        "end": 602.16,
+        "start": 568.68
+      },
+      {
+        "end": 634.32,
+        "start": 602.28
+      },
+      {
+        "end": 667.86,
+        "start": 634.44
+      },
+      {
+        "end": 1362.3,
+        "start": 1327.08
+      },
+      {
+        "end": 1376.76,
+        "start": 1362.42
+      },
+      {
+        "end": 1404.9,
+        "start": 1376.82
+      },
+      {
+        "end": 2351.16,
+        "start": 2320.44
+      }
+    ],
+    "transcript_sha256": "b9dfb3b0d2bea6201a3b0a295eb8d2460b98099c56571613814ee31a3c99c225"
+  },
+  {
+    "episode_id": "r054-love-trapped-1878220033",
+    "spans": [
+      {
+        "end": 1236.54,
+        "start": 1203.96
+      },
+      {
+        "end": 1265.58,
+        "start": 1236.6
+      },
+      {
+        "end": 1295.64,
+        "start": 1265.64
+      },
+      {
+        "end": 1326,
+        "start": 1295.76
+      }
+    ],
+    "transcript_sha256": "e2cb3e8a7b17dc72c6cc33df9b451529dc1b8edb60594a7c5b48a5a8afb4b048"
+  },
+  {
+    "episode_id": "r057-notes-from-the-edge-1896943121",
+    "spans": [
+      {
+        "end": 1341.84,
+        "start": 1280.82
+      }
+    ],
+    "transcript_sha256": "8a4d6cbcf3a5f16175de748acc0b780acfa1814d4bdfb554fc25933573831fe2"
+  },
+  {
+    "episode_id": "r059-snapped-women-who-murder-1145089790",
+    "spans": [],
+    "transcript_sha256": "a9667828e30e4309e00b14cca7659f09951507ea206a8ba41725e02c8bbdb930"
+  },
+  {
+    "episode_id": "r063-the-code-to-winning-1743122445",
+    "spans": [],
+    "transcript_sha256": "cb51865cef1eff2927b44f6c07a4d0ff67b0a680ed75eed239d867e0dbd97d7a"
+  },
+  {
+    "episode_id": "r068-npr-news-now-121493675",
+    "spans": [
+      {
+        "end": 24.84,
+        "start": 0
+      }
+    ],
+    "transcript_sha256": "9e5fc2b7f4dafb846f18eae4ac6d74c218386a41802ee1bfde88f969496f257c"
+  },
+  {
+    "episode_id": "r069-wait-wait-don-t-tell-me-121493804",
+    "spans": [
+      {
+        "end": 18,
+        "start": 0
+      },
+      {
+        "end": 761.34,
+        "start": 731.46
+      },
+      {
+        "end": 802.62,
+        "start": 761.4
+      },
+      {
+        "end": 818.04,
+        "start": 802.68
+      },
+      {
+        "end": 1914.96,
+        "start": 1887.42
+      },
+      {
+        "end": 1956.06,
+        "start": 1915.02
+      },
+      {
+        "end": 2410.98,
+        "start": 2379.72
+      },
+      {
+        "end": 2452.08,
+        "start": 2411.04
+      },
+      {
+        "end": 3152.76,
+        "start": 3089.94
+      }
+    ],
+    "transcript_sha256": "46fb924982a287b7bd7f95b017d01266970f7efcd64b6a1392f2b185eeeb4249"
+  },
+  {
+    "episode_id": "r072-3-takeaways-1526080983",
+    "spans": [],
+    "transcript_sha256": "69cee33b0eb2fd7f57c2a852331885b63d89d4dddaf138155ddd4b546e37b987"
+  },
+  {
+    "episode_id": "r076-live-free-with-josh-howerton-1669321198",
+    "spans": [
+      {
+        "end": 68.46,
+        "start": 18.96
+      }
+    ],
+    "transcript_sha256": "045c1288d96883e38250a3a8a933a53cc648737dcfbb5e84c3cbb3dc5f06c2f6"
+  },
+  {
+    "episode_id": "r077-rotten-mango-1517954480",
+    "spans": [
+      {
+        "end": 24.66,
+        "start": 0
+      },
+      {
+        "end": 62.88,
+        "start": 24.72
+      },
+      {
+        "end": 83.04,
+        "start": 62.94
+      },
+      {
+        "end": 1295.58,
+        "start": 1261.14
+      },
+      {
+        "end": 1324.14,
+        "start": 1295.64
+      },
+      {
+        "end": 1343.52,
+        "start": 1324.2
+      },
+      {
+        "end": 2110.38,
+        "start": 2046.06
+      },
+      {
+        "end": 2129.7,
+        "start": 2110.44
+      },
+      {
+        "end": 2158.14,
+        "start": 2129.76
+      },
+      {
+        "end": 2189.04,
+        "start": 2158.2
+      },
+      {
+        "end": 2945.94,
+        "start": 2915.4
+      },
+      {
+        "end": 2976.06,
+        "start": 2946
+      }
+    ],
+    "transcript_sha256": "6d950811781f345d41b66b50ab0145d82802daac3efcff911001d5e27851f3a2"
+  },
+  {
+    "episode_id": "r097-fresh-air-214089682",
+    "spans": [
+      {
+        "end": 14.64,
+        "start": 0
+      },
+      {
+        "end": 93,
+        "start": 66.48
+      },
+      {
+        "end": 122.22,
+        "start": 93.06
+      },
+      {
+        "end": 156.12,
+        "start": 122.28
+      },
+      {
+        "end": 887.88,
+        "start": 853.38
+      },
+      {
+        "end": 918.06,
+        "start": 887.94
+      },
+      {
+        "end": 2035.02,
+        "start": 2007.84
+      },
+      {
+        "end": 2065.5599375,
+        "start": 2035.08
+      },
+      {
+        "end": 2080.8599375,
+        "start": 2065.62
+      },
+      {
+        "end": 3202.2,
+        "start": 3175.74
+      },
+      {
+        "end": 3231.18,
+        "start": 3202.32
+      }
+    ],
+    "transcript_sha256": "521cf34abea10c54629f0238a3d7f16903adc8ba78ca00a438f291c5a9bfa3e2"
+  },
+  {
+    "episode_id": "r100-modern-wisdom-1347973549",
+    "spans": [
+      {
+        "end": 1239.78,
+        "start": 1184.76
+      },
+      {
+        "end": 2151.42,
+        "start": 2085.42
+      },
+      {
+        "end": 3282.48,
+        "start": 3231.36
+      },
+      {
+        "end": 4168.56,
+        "start": 4110.66
+      },
+      {
+        "end": 7562.64,
+        "start": 7532.7
+      }
+    ],
+    "transcript_sha256": "c816eed9c35c647ca3c9de579cbbc32c18a3ad719b0d367fee7de7c16a509e7d"
+  }
+]

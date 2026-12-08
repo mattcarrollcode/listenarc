@@ -1,0 +1,268 @@
+{
+ "code": {
+  "ad-detection-model/structure_model/swift_grade.py": "01d751410826be58a5022913fd424a945ac2ae7b628d60519bdc7a282141cac8",
+  "ad-detection-model/text_ads/evaluate.py": "360605ecb15769396b41931f92eee58dbd944a654c8a9986e9507049d35cbb57",
+  "ad-detection-model/text_ads/grade.py": "ae15915624f51444a31235177b13eea3912f39e2069c77ac6c06ac31b0411b6f",
+  "app/ListenArc/Sources/StructureModel/ModelTranscript.swift": "ab41061de7e769c3f1171982e2a7baef18cfe4842ee9c37c6018a0da2b30ef8c",
+  "app/ListenArc/Sources/StructureModel/StructureModel.swift": "faa339f5750856383205c4fc2d807db86677c670c38c17efd95f60cf12e3053b",
+  "app/Packages/AdDetectionCore/Sources/AdDetectionCore/GemmaTokenizer.swift": "d25fea654e62aaeee1480cd272ab6f8d66c115f73b743e6cae7bcfcaabb94280",
+  "app/Packages/AdDetectionCore/Sources/AdDetectionCore/ModelInput.swift": "ab633f187e12dab2bb1bc551a2ce0d97efcb9bc42f6da2eb9bce9c9e85bb683b",
+  "app/Packages/AdDetectionCore/Sources/AdDetectionCore/StructureInference.swift": "66cb7b63e87005da566d4b3aeee4881b013d0f354f45a4df86398c74ef50e16e",
+  "app/Packages/AdDetectionCore/Sources/AdDetectionCore/TimeFeatures.swift": "ecb32362d301202dd63d8a40dd97b67ffdd548f5ae4f958fd820148e944ce5e8",
+  "app/Tests/StructureHarnessTests.swift": "571a025a0f93cbcc0b15a41e66b16ca605d9f889d0f74333da87a0f7a4e0b270"
+ },
+ "decoder_config": {
+  "boundary_weight": 0.5,
+  "duration_weight": 0.15,
+  "hysteresis_off": 0.35,
+  "hysteresis_on": 0.65,
+  "max_gap_seconds": 3.0,
+  "max_seconds": 300.0,
+  "max_words": 700,
+  "min_seconds": 0.1,
+  "segment_penalty": 2.0,
+  "temperature": 1.25,
+  "threshold": -0.5
+ },
+ "frozen": true,
+ "historically_exposed": true,
+ "inference": {
+  "manual_reviews_opened_before_freeze": false,
+  "model_identity": "structure-7da1ba84a66e5199e5c4-fp16-cdcb6ee09bf5",
+  "model_version": "structure-7da1ba84a66e5199e5c4-fp16",
+  "path": "Swift/CoreML structure model",
+  "runtime": "iOS Simulator",
+  "seconds": 2074.9,
+  "swift_episodes": {
+   "r001-the-daily-1200361736": {
+    "path": "ad-detection-model/runs/structure-model/swift-human32/swift/r001-the-daily-1200361736.json",
+    "sha256": "69368fb75a55e84ad348852d675fe57f7f84a4d9d099db5debd9fbe911ba47ba"
+   },
+   "r006-mick-unplugged-1731755953": {
+    "path": "ad-detection-model/runs/structure-model/swift-human32/swift/r006-mick-unplugged-1731755953.json",
+    "sha256": "21277e69b1058569e4ee94d793b3378df1cf72063eb70cf1196b8fa699549cd1"
+   },
+   "r007-up-first-from-npr-1222114325": {
+    "path": "ad-detection-model/runs/structure-model/swift-human32/swift/r007-up-first-from-npr-1222114325.json",
+    "sha256": "68a0e0ba6af8b94e90ed04a97a333378b05dde075903053973b5073230b41666"
+   },
+   "r008-dateline-nbc-1464919521": {
+    "path": "ad-detection-model/runs/structure-model/swift-human32/swift/r008-dateline-nbc-1464919521.json",
+    "sha256": "99c49e8569566236b6b00992601e3db0cda4051e5974632d5c874dc7de641d0f"
+   },
+   "r012-pod-save-america-1192761536": {
+    "path": "ad-detection-model/runs/structure-model/swift-human32/swift/r012-pod-save-america-1192761536.json",
+    "sha256": "c4b256a747527751a92ba598901c3a77adc5ee9225e6648a22c0c8531db65a16"
+   },
+   "r014-the-dylan-gemelli-podcast-1780873400": {
+    "path": "ad-detection-model/runs/structure-model/swift-human32/swift/r014-the-dylan-gemelli-podcast-1780873400.json",
+    "sha256": "681dac0c9af117a76cb47ced2a2e3e1b57a83ffed38970bbe665bceec1745a27"
+   },
+   "r019-real-af-with-andy-frisella-1012570406": {
+    "path": "ad-detection-model/runs/structure-model/swift-human32/swift/r019-real-af-with-andy-frisella-1012570406.json",
+    "sha256": "110b53681eacad6ccd1694c483ead3ce317517c43709e7ec5fd9ff7d419400ba"
+   },
+   "r021-what-happened-to-the-mcstays-6791300569": {
+    "path": "ad-detection-model/runs/structure-model/swift-human32/swift/r021-what-happened-to-the-mcstays-6791300569.json",
+    "sha256": "a5d825454f98e0a7e30177e3dbc752f3808e550089db0a87bb435784614857a7"
+   },
+   "r024-habits-and-hustle-1451897026": {
+    "path": "ad-detection-model/runs/structure-model/swift-human32/swift/r024-habits-and-hustle-1451897026.json",
+    "sha256": "9e718ec4a74b0b2a467f7464480c375d4570da28bb7665d1892c6028eb654a53"
+   },
+   "r027-mrballen-podcast-strange-dark-mysterious-stories-1608813794": {
+    "path": "ad-detection-model/runs/structure-model/swift-human32/swift/r027-mrballen-podcast-strange-dark-mysterious-stories-1608813794.json",
+    "sha256": "740f0e6acdc87157dab8aed04607d2add5036bb1fb3a24fbfd4637795bba06be"
+   },
+   "r030-the-megyn-kelly-show-1532976305": {
+    "path": "ad-detection-model/runs/structure-model/swift-human32/swift/r030-the-megyn-kelly-show-1532976305.json",
+    "sha256": "f5a985215615702487d2b637eb5a3463aead7e67483ed1e8fbb48d0817673859"
+   },
+   "r032-the-bible-in-a-year-with-fr-mike-schmitz-1539568321": {
+    "path": "ad-detection-model/runs/structure-model/swift-human32/swift/r032-the-bible-in-a-year-with-fr-mike-schmitz-1539568321.json",
+    "sha256": "94ac34e7a5bbfb6ce907a1726bccd08be64d3c35eaa62127727113697bc18742"
+   },
+   "r033-right-about-now-legendary-business-advice-1346054199": {
+    "path": "ad-detection-model/runs/structure-model/swift-human32/swift/r033-right-about-now-legendary-business-advice-1346054199.json",
+    "sha256": "27c306f63e05d965aacf85592f7cfa7eedb6151d22b1c44fccdf3c3b726802db"
+   },
+   "r038-the-jamie-kern-lima-show-1728723635": {
+    "path": "ad-detection-model/runs/structure-model/swift-human32/swift/r038-the-jamie-kern-lima-show-1728723635.json",
+    "sha256": "3199132925cbeed8591a4dcbd3f3d6c661b7fab37fb59dc33f5ed9a64d3ad3cf"
+   },
+   "r039-the-meidastouch-podcast-1510240831": {
+    "path": "ad-detection-model/runs/structure-model/swift-human32/swift/r039-the-meidastouch-podcast-1510240831.json",
+    "sha256": "1f8cfd1a26e6ec70c22710eb5eb7e20220a71b9f54d309c4693dc733be0a7a3d"
+   },
+   "r041-my-favorite-murder-with-karen-kilgariff-and-geor-1074507850": {
+    "path": "ad-detection-model/runs/structure-model/swift-human32/swift/r041-my-favorite-murder-with-karen-kilgariff-and-geor-1074507850.json",
+    "sha256": "6b01f0f36c860dd6f9378f445a85227c19dece8c7e66c5760f041393c394b3cf"
+   },
+   "r042-the-level-up-podcast-w-paul-alex-1733135157": {
+    "path": "ad-detection-model/runs/structure-model/swift-human32/swift/r042-the-level-up-podcast-w-paul-alex-1733135157.json",
+    "sha256": "cb17deeb8486d61094f164028bf83d78daedbb1bd165c594b03c6d391a90e047"
+   },
+   "r043-on-the-line-with-jim-pyne-6794668286": {
+    "path": "ad-detection-model/runs/structure-model/swift-human32/swift/r043-on-the-line-with-jim-pyne-6794668286.json",
+    "sha256": "88415a28f47ad33b842544d348eb3134525ce4a16e819ef264510f0c1876fa77"
+   },
+   "r046-tony-mantor-why-not-me-1688757384": {
+    "path": "ad-detection-model/runs/structure-model/swift-human32/swift/r046-tony-mantor-why-not-me-1688757384.json",
+    "sha256": "9086ad0ede25a9c75fc5cdebedae6066a17c7442a5042a5b37e4378a7b2892cf"
+   },
+   "r047-conan-obrien-needs-a-friend-1438054347": {
+    "path": "ad-detection-model/runs/structure-model/swift-human32/swift/r047-conan-obrien-needs-a-friend-1438054347.json",
+    "sha256": "312feb2eead44c2ba807f32bca61da260ba027707cd5192e07098a6f3df1e731"
+   },
+   "r049-dateline-originals-1721921086": {
+    "path": "ad-detection-model/runs/structure-model/swift-human32/swift/r049-dateline-originals-1721921086.json",
+    "sha256": "e480a116d7f6aa7efe5fa3cad1076cfbd890a9cacffe1d2f83697c39b6099c85"
+   },
+   "r054-love-trapped-1878220033": {
+    "path": "ad-detection-model/runs/structure-model/swift-human32/swift/r054-love-trapped-1878220033.json",
+    "sha256": "d61ce7e6b2425d359bb18b982a1a849fa15e72ebc3e4293fad8a66fc765b796a"
+   },
+   "r057-notes-from-the-edge-1896943121": {
+    "path": "ad-detection-model/runs/structure-model/swift-human32/swift/r057-notes-from-the-edge-1896943121.json",
+    "sha256": "8582414402c70dab702ad779987cca4b2bdecb6dba1545415bb316de3d1b3924"
+   },
+   "r059-snapped-women-who-murder-1145089790": {
+    "path": "ad-detection-model/runs/structure-model/swift-human32/swift/r059-snapped-women-who-murder-1145089790.json",
+    "sha256": "94947cad4f3d41e0b324949162ac752cab1a30182e5948f20cfdb767bcb30446"
+   },
+   "r063-the-code-to-winning-1743122445": {
+    "path": "ad-detection-model/runs/structure-model/swift-human32/swift/r063-the-code-to-winning-1743122445.json",
+    "sha256": "570a4d86a18aec0289f480f34f9a5e83edd571abbc13ee461a97f1cff0c45c51"
+   },
+   "r068-npr-news-now-121493675": {
+    "path": "ad-detection-model/runs/structure-model/swift-human32/swift/r068-npr-news-now-121493675.json",
+    "sha256": "6b0cd6d98d1365802b76b51242122c92dd90f8642b6c8c71cfdd2cb189e313ec"
+   },
+   "r069-wait-wait-don-t-tell-me-121493804": {
+    "path": "ad-detection-model/runs/structure-model/swift-human32/swift/r069-wait-wait-don-t-tell-me-121493804.json",
+    "sha256": "87def9e78ef18bc6a39423c495bd9d4111358f38c52a86a48442667f63fd6fdf"
+   },
+   "r072-3-takeaways-1526080983": {
+    "path": "ad-detection-model/runs/structure-model/swift-human32/swift/r072-3-takeaways-1526080983.json",
+    "sha256": "758fef637642de7ada75b474d480ef33147a14b220b1a41a47badc1780fe43a7"
+   },
+   "r076-live-free-with-josh-howerton-1669321198": {
+    "path": "ad-detection-model/runs/structure-model/swift-human32/swift/r076-live-free-with-josh-howerton-1669321198.json",
+    "sha256": "b92aafec0392f4ac596d6cdf641ba66e3775f6997cfccfe3cfd10cba99b3edd3"
+   },
+   "r077-rotten-mango-1517954480": {
+    "path": "ad-detection-model/runs/structure-model/swift-human32/swift/r077-rotten-mango-1517954480.json",
+    "sha256": "8c075c27d0431d1fe5f46445b28d2f071afed550f6da454936469e02d1eb9612"
+   },
+   "r097-fresh-air-214089682": {
+    "path": "ad-detection-model/runs/structure-model/swift-human32/swift/r097-fresh-air-214089682.json",
+    "sha256": "0f9c4d8e8a6267f7fa69c5bd0d64e5ec2f51272ab5d60a75de386fdbe7a7b1cc"
+   },
+   "r100-modern-wisdom-1347973549": {
+    "path": "ad-detection-model/runs/structure-model/swift-human32/swift/r100-modern-wisdom-1347973549.json",
+    "sha256": "17a82b88097ff82eff1151a3a8ce76a3697eaa851ccb854c55200176147f99fd"
+   }
+  }
+ },
+ "inputs": {
+  "base_config": {
+   "path": "ad-detection-model/runs/structure-model/base/config.json",
+   "sha256": "ef3b19fc0c6219dd0583cd0a1ab6c4225ca196d4ec88a5c622c5733966431f6c"
+  },
+  "benchmark_manifest": {
+   "path": "ad-detection-model/data/human32/manifest.json",
+   "sha256": "749c97c724052d49bf441c492afc2dc2340c52ec1a47b5f313eacf1301305acc"
+  },
+  "calibration_receipt": {
+   "path": "ad-detection-model/runs/structure-model/eval-1/ads/calibration.json",
+   "sha256": "c8a141b175c9d28caf5e90c6630257430fcb81c371747f3dee2a7c3352615d6d"
+  },
+  "checkpoint": {
+   "path": "ad-detection-model/runs/structure-model/sweep-1/bucket/jobs/sweep-1/runs/lr2e-06-t0.3-s1-e2-4k-seed0/params.npz",
+   "sha256": "7da1ba84a66e5199e5c49775044ce640763db4b9ae67e8c30eb6ab24a9508e91"
+  },
+  "corpus_manifest": {
+   "path": "ad-detection-model/data/text-corpus-v1/manifest.json",
+   "sha256": "316df8b2be0fcb6ce37428ceadf2e499503fde53d86d712292b09aef92e1b0d2"
+  },
+  "duration_prior": {
+   "path": "ad-detection-model/runs/structure-model/eval-1/ads/duration-prior.json",
+   "sha256": "09d4fa7ece4df6535d3a0f748d223c51841fef35ceeb7b1f78e44b70b817afa2"
+  },
+  "export": {
+   "path": "ad-detection-model/runs/structure-model/eval-1/ads/export-status.json",
+   "sha256": "67f2cb5d56a0aab2339a5990476babd1df710c48ce4e388b456b4c40ed72e3d3"
+  },
+  "model_config": {
+   "path": "app/ListenArc/Resources/StructureModel/structure-config.json",
+   "sha256": "7db3e8309ad662388681cb75f2daa837730ed60f8999696c9fcfc5838418fabb"
+  },
+  "model_manifest": {
+   "path": "app/ListenArc/Resources/StructureModel/manifest.json",
+   "sha256": "cdcb6ee09bf5656a00ce611d68682f01e21e24972ea8e8cb2fc5bab3db8c860f"
+  },
+  "predictions": {
+   "path": "ad-detection-model/runs/structure-model/swift-human32/grade/predictions.json",
+   "sha256": "a2d1330d7078a57552572df07ae6f39c95d3085105e5b2b9ae5ae6cadd22662e"
+  },
+  "role_receipt": {
+   "path": "ad-detection-model/runs/structure-model/eval-1/ads/roles.json",
+   "sha256": "ad3911e827f9b98afd144cbefa352562dea2aa9a713a87a505f699620111e9d6"
+  },
+  "source_candidate_receipt": {
+   "path": "ad-detection-model/runs/structure-model/eval-1/ads/candidate-receipt.json",
+   "sha256": "2b3604ac339b9210d3f0605a8c8664108aeb3cf2d9fc2434a30814f365a722c1"
+  },
+  "split_audit": {
+   "path": "ad-detection-model/runs/timing-v1-final/8fb4de3cc7a443eaa9bdc9d880936416-timed-seed-20260926-lr-2e-05-epoch-5/split-audit.json",
+   "sha256": "7f5b9df901f1d2d3262c89d92328738701b2a08780fa44b21476a6c079c946aa"
+  },
+  "tokenizer": {
+   "path": "~/.cache/huggingface/hub/models--google--t5gemma-2-270m-270m/snapshots/7c38f16641f455ef0685b18431faf1b17722d5a1/tokenizer.json",
+   "sha256": "4c76318660cc87c3029535cc1596717df67132d231ce4ecf088ba2a8ec07c098"
+  },
+  "training_result": {
+   "path": "ad-detection-model/runs/structure-model/sweep-1/bucket/jobs/sweep-1/runs/lr2e-06-t0.3-s1-e2-4k-seed0/result.json",
+   "sha256": "a2037307c868c94dec773af1b335dd9de32825314e9829e2e68c20606c30d331"
+  },
+  "vocab": {
+   "path": "ad-detection-model/runs/structure-model/sweep-1/bucket/jobs/sweep-1/runs/lr2e-06-t0.3-s1-e2-4k-seed0/vocab.json",
+   "sha256": "f7e61ac423398720f6dde21239fcbf350c0978011eb6b526c047a1f6e1b6d830"
+  }
+ },
+ "prediction_ids": [
+  "r001-the-daily-1200361736",
+  "r006-mick-unplugged-1731755953",
+  "r007-up-first-from-npr-1222114325",
+  "r008-dateline-nbc-1464919521",
+  "r012-pod-save-america-1192761536",
+  "r014-the-dylan-gemelli-podcast-1780873400",
+  "r019-real-af-with-andy-frisella-1012570406",
+  "r021-what-happened-to-the-mcstays-6791300569",
+  "r024-habits-and-hustle-1451897026",
+  "r027-mrballen-podcast-strange-dark-mysterious-stories-1608813794",
+  "r030-the-megyn-kelly-show-1532976305",
+  "r032-the-bible-in-a-year-with-fr-mike-schmitz-1539568321",
+  "r033-right-about-now-legendary-business-advice-1346054199",
+  "r038-the-jamie-kern-lima-show-1728723635",
+  "r039-the-meidastouch-podcast-1510240831",
+  "r041-my-favorite-murder-with-karen-kilgariff-and-geor-1074507850",
+  "r042-the-level-up-podcast-w-paul-alex-1733135157",
+  "r043-on-the-line-with-jim-pyne-6794668286",
+  "r046-tony-mantor-why-not-me-1688757384",
+  "r047-conan-obrien-needs-a-friend-1438054347",
+  "r049-dateline-originals-1721921086",
+  "r054-love-trapped-1878220033",
+  "r057-notes-from-the-edge-1896943121",
+  "r059-snapped-women-who-murder-1145089790",
+  "r063-the-code-to-winning-1743122445",
+  "r068-npr-news-now-121493675",
+  "r069-wait-wait-don-t-tell-me-121493804",
+  "r072-3-takeaways-1526080983",
+  "r076-live-free-with-josh-howerton-1669321198",
+  "r077-rotten-mango-1517954480",
+  "r097-fresh-air-214089682",
+  "r100-modern-wisdom-1347973549"
+ ],
+ "schema_version": 1
+}
