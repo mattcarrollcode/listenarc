@@ -5,6 +5,7 @@ __pycache__/
 *.pyc
 .pytest_cache/
 .uv-cache/
-# Training checkpoints stay local; the committed ones are at the
-# archive/model-checkpoints tag. The app ships the Core ML package instead.
+# Training checkpoints stay local. The ModernBERT ones once committed at the
+# archive/model-checkpoints tag were given up on December 7, 2026 (the tag
+# keeps only LFS pointers).
 results/**/*.safetensors

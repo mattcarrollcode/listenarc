@@ -12,6 +12,7 @@ __pycache__/
 *.m4a
 *.wav
 .build/
+.swiftpm/
 
 app/.build*/
 app/build/
@@ -24,6 +25,9 @@ app/*.xcodeproj/
 
 # Per-user Xcode state.
 xcuserdata/
+
+# Per-user Claude Code settings.
+.claude/settings.local.json
 
 # Per-checkout signing team and app identifiers (see app/Config/Local.xcconfig.example).
 app/Config/Local.xcconfig
