@@ -11,7 +11,7 @@ import XCTest
 /// cannot run against this fixture, because the sample episode has an empty
 /// `enclosureURL` and no local file, so `PlayerService.load` returns false and
 /// the 0.25 s time observer that caused the 4 Hz invalidation never starts.
-/// Measuring the body-pass cost directly is reproducible, runs in CI, and is
+/// Measuring the body-pass cost directly is reproducible, runs in the simulator tier, and is
 /// the quantity the 4 Hz figure was only ever a multiplier on.
 @MainActor
 final class TranscriptPerformanceTests: XCTestCase {

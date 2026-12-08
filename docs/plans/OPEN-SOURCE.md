@@ -47,8 +47,9 @@ Done on `main` (this repository is still private):
   Prohibited Use Policy, copied December 7, 2026), `TRADEMARKS.md`,
   `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, `SECURITY.md`, `AGENTS.md`;
   README, CLAUDE.md and the model docs updated.
-- §6: `.github/workflows/verify.yml` (fast and simulator tiers on macOS
-  runners; skipped while the repository is private) and Dependabot. The
+- §6: CI (`.github/workflows/verify.yml`) and Dependabot were added, then
+  removed December 7, 2026 by decision: one maintainer, tests run locally
+  with `scripts/verify.sh`. Actions are off on both GitHub repositories. The
   corpus tier skips without the private data.
 - §1.4: `scripts/open-source/rewrite_history.py` makes and checks the
   rewritten mirror.
@@ -263,6 +264,9 @@ repository before the first push.
 | Should | `ad-detection-model/__pycache__/`, `.pytest_cache/`, `.DS_Store` exist locally (all ignored). | None: ignored files are never in the history. |
 
 ## 6. CI and scripts
+
+Decided December 7, 2026: no CI and no Dependabot. The rows below are
+the original audit.
 
 | Mark | Finding | Action |
 | --- | --- | --- |

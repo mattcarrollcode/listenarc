@@ -60,7 +60,7 @@ launch without ad detection. Measure an export with `--no-upload`:
 exporting a new one, update the hashes in `scripts/structure-model.json` (and
 its `artifact` and `url`), run `scripts/package-model.sh`, and upload the
 printed `.tar` to a GitHub Release tagged with the artifact ID before
-pushing, so `scripts/fetch-model.sh` and CI can find it. Keep old releases:
+pushing, so `scripts/fetch-model.sh` can find it. Keep old releases:
 older commits fetch their own model.
 
 ## Secrets

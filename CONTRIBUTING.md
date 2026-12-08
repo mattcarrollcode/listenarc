@@ -45,8 +45,8 @@ PATH="$PWD/ad-detection-model/.venv/bin:$PATH" scripts/verify.sh fast       # Py
 PATH="$PWD/ad-detection-model/.venv/bin:$PATH" scripts/verify.sh simulator  # app tests on the newest iPhone simulator
 ```
 
-CI runs both on every pull request. [docs/testing.md](docs/testing.md)
-describes every tier.
+There is no CI: run both before you send a pull request.
+[docs/testing.md](docs/testing.md) describes every tier.
 
 ## Rules of the project
 
