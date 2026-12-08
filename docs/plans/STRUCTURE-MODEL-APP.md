@@ -3,7 +3,7 @@
 Status: implemented December 6, 2026, except the iPhone run (step 7) and
 TestFlight (step 9), which are the owner's. Follows
 [the first trained structure model](../ad-model/2026-12-06-structure-model-first-run.md)
-and implements §5 of [One episode-structure model](EPISODE-STRUCTURE-MODEL.md).
+and implements §5 of [One episode-structure model](archive/EPISODE-STRUCTURE-MODEL.md).
 Owner time: one iPhone run and the TestFlight check.
 
 ListenArc today finds ads with ModernBERT (292 MB) plus the frozen lexical
@@ -326,7 +326,7 @@ before code. Screenshots 3 and 5 are recaptured.
     section.
   - [training-spec.md](../ad-model/training-spec.md) is superseded by a
     structure-model spec.
-  - [AD-MODEL-NEXT.md](AD-MODEL-NEXT.md) moves to the archive.
+  - [AD-MODEL-NEXT.md](archive/AD-MODEL-NEXT.md) moves to the archive.
 
 ## 8. Order of work and checks
 

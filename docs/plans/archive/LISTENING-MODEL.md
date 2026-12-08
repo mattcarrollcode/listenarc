@@ -1,7 +1,8 @@
 # Listening model and playback fixes
 
-Status: active, October 1, 2026. Comes before the public beta
-([launch plan](APP-STORE-LAUNCH.md)).
+Status: done October 1, 2026 (the guard in §1.1 and the single-screen design
+in §2). Its last device checks moved to
+[the episode screen plan](../EPISODE-SCREEN.md#progress) on December 7.
 
 ## 1. Bugs
 
@@ -77,7 +78,7 @@ is not known yet.
 
 ### 1.3 Also open
 
-A fully prepared episode once showed only "Downloaded" ([backlog](BACKLOG.md)).
+A fully prepared episode once showed only "Downloaded" ([backlog](../BACKLOG.md)).
 
 ## 2. The listening model
 
@@ -87,7 +88,7 @@ playlists and shows; everything else in sheets; the Queue built by hand and
 rules playlists (All Episodes built in); playback continuing through the list
 it started from, never wrapping; one episode on its own stops at its end; a
 finished episode is never restarted by a generic play. How it works:
-[docs/app.md](../app.md#browsing-and-preparation).
+[docs/app.md](../../app.md#browsing-and-preparation).
 
 Also done October 1: playlists in backup and sync (as preferences),
 hand-built playlists ("Add to Playlist"), per-playlist CarPlay and Apple
@@ -95,4 +96,4 @@ Watch choices, Mark Played, Settings regrouped, AppTab retired.
 
 Still to do: a device check of the pinned section's episode count on an SE
 and a Pro Max, and of Now Playing fitting above its bar on small screens
-(see [the episode screen plan](EPISODE-SCREEN.md)).
+(see [the episode screen plan](../EPISODE-SCREEN.md)).

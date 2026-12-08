@@ -1,6 +1,6 @@
 # Public beta: a full launch rehearsal
 
-Status: active, September 30, 2026. Progress on §1–§6 as of October 3 is under [Progress](#progress); what is left there needs a person, a second iPhone, or an outward step.
+Status: active since September 30, 2026; [Progress](#progress) last updated December 6. What is left needs a person, a second iPhone, or an outward step.
 
 The public TestFlight beta is run as the real launch: everything the App
 Store release needs is done before the public link opens, so the beta tests

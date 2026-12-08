@@ -1,6 +1,6 @@
 # A ListenArc fork for transcripts and chapters, with models trained on TPUs
 
-Status: superseded the same day by [EPISODE-STRUCTURE-MODEL](../EPISODE-STRUCTURE-MODEL.md) (keep ListenArc; one model for chapters and sponsor segments). Never started.
+Status: superseded the same day by [EPISODE-STRUCTURE-MODEL](EPISODE-STRUCTURE-MODEL.md) (keep ListenArc; one model for chapters and sponsor segments). Never started.
 Originally proposed December 4, 2026. Superseded the ad-model TPU plan
 ([TPU-MODEL-LIFECYCLE.md](TPU-MODEL-LIFECYCLE.md)) as the
 showcase for TPU work (Cloud TPU, JAX, PyTorch, MaxText, Tunix, vLLM). ListenArc itself is unchanged by this plan.

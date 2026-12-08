@@ -2,10 +2,10 @@
 
 Status: §2–5 done, December 6, 2026: the first trained model beats
 timing-v1 on human32 ads except complete breaks; results in
-[the first-run report](../ad-model/2026-12-06-structure-model-first-run.md).
-Next: [the app integration and redesign](STRUCTURE-MODEL-APP.md). This continues
+[the first-run report](../../ad-model/2026-12-06-structure-model-first-run.md).
+Next: [the app integration and redesign](../STRUCTURE-MODEL-APP.md). This continues
 [One episode-structure model](EPISODE-STRUCTURE-MODEL.md) from where the
-[full labeling run](../ad-model/2026-12-05-structure-labeling-run.md) left
+[full labeling run](../../ad-model/2026-12-05-structure-labeling-run.md) left
 it: 822 episodes have voted chapters and no more labeling is planned. Owner
 time: the 15-minute TestFlight check only. TPU spent so far: about $23 of
 $100.

@@ -8,9 +8,9 @@ The timed ModernBERT model (seed 20260926 epoch 5, the lowest development
 false-skip rate; decoder threshold +0.5, temperature 0.75) runs in every build,
 App Store included. The owner-approval file and its TestFlight-only check were
 removed on September 30. How it was trained and graded:
-[the Pod campaign record](archive/AD-DETECTION-MODERNBERT-POD-1-LOCAL.md) (phases 1–4)
+[the Pod campaign record](AD-DETECTION-MODERNBERT-POD-1-LOCAL.md) (phases 1–4)
 and `ad-detection-model/results/`. Data and grading rules:
-[training spec](../ad-model/training-spec.md).
+[training spec](../../ad-model/training-spec.md).
 
 Human32 (PyTorch path, graded once): recall 90.5%, precision 96.5%, content
 wrongly skipped 0.27%, 0 of 4 ad-free episodes touched. The release gates were

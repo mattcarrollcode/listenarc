@@ -1,12 +1,12 @@
 # One episode-structure model: typed, titled chapters
 
 Status: labeling done (822 episodes; see the
-[run report](../ad-model/2026-12-05-structure-labeling-run.md)), the model
-trained ([first run](../ad-model/2026-12-06-structure-model-first-run.md)) and
-built into the app ([STRUCTURE-MODEL-APP.md](STRUCTURE-MODEL-APP.md)). Proposed December 4, 2026. Budget: under $100 of TPU time and under
+[run report](../../ad-model/2026-12-05-structure-labeling-run.md)), the model
+trained ([first run](../../ad-model/2026-12-06-structure-model-first-run.md)) and
+built into the app ([STRUCTURE-MODEL-APP.md](../STRUCTURE-MODEL-APP.md)). Proposed December 4, 2026. Budget: under $100 of TPU time and under
 one hour of the owner's time. Supersedes the
-[fork plan](archive/FORK-TRANSCRIPTS-AND-CHAPTERS.md) and the
-[ad-model TPU plan](archive/TPU-MODEL-LIFECYCLE.md).
+[fork plan](FORK-TRANSCRIPTS-AND-CHAPTERS.md) and the
+[ad-model TPU plan](TPU-MODEL-LIFECYCLE.md).
 
 ## 0. The idea
 
@@ -263,7 +263,7 @@ weights are published.
 ## 7. Open source
 
 - A public repo with fresh history; the recipe is in
-  [archive/TPU-MODEL-LIFECYCLE.md §1](archive/TPU-MODEL-LIFECYCLE.md).
+  [archive/TPU-MODEL-LIFECYCLE.md §1](TPU-MODEL-LIFECYCLE.md).
   Include `NOTICE` and the Gemma terms.
 - The labeling pipeline as a reference implementation: Gemma 4 on vLLM TPU,
   structured outputs, eight-sample voting, a targeted second pass.

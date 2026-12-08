@@ -3,6 +3,9 @@
 Status: first version shipped November 23, 2026 (build 171); the second pass,
 [one layout](#second-pass-one-layout), shipped in build 173; the third pass,
 [vertical space](#third-pass-vertical-space), is implemented with option A.
+Left (December 7): the device and accessibility checks under
+[Still open](#progress) and the [third pass's](#third-pass-vertical-space) checks, and
+recapturing screenshots 3 and 5.
 
 ## Why
 
@@ -119,7 +122,7 @@ Each its own commit; simulator only.
    `brand/app-store/capture.sh`.
 6. **Docs**: `docs/app.md` (browsing paragraph), `docs/design-system.md`;
    drop the "Now Playing fitting above its bar" check from
-   [LISTENING-MODEL](LISTENING-MODEL.md) into step 7.
+   [LISTENING-MODEL](archive/LISTENING-MODEL.md) into step 7.
 
 ## Checking it
 
@@ -171,6 +174,9 @@ Still open:
 - At the largest Dynamic Type sizes the Now Playing top (title row, badge,
   fixed bar) is cramped, as it was before this change.
 - VoiceOver pass over the merged screen.
+- From the [listening model](archive/LISTENING-MODEL.md) (December 7): on an
+  SE and a Pro Max, how many episodes the pinned section shows, and whether
+  Now Playing fits above its bar on small screens.
 
 ## Second pass: one layout
 

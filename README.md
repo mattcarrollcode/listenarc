@@ -21,10 +21,10 @@ the ad-model training code and data, and the project website.
 | `app/project.yml` | Authoritative XcodeGen spec; `app/ListenArc.xcodeproj` is generated. |
 | `app/ListenArc` | iOS app: playback, feeds, transcription, preparation, structure model runtime, UI. |
 | `app/Watch`, `app/Widgets`, `app/Shared` | Watch app, widgets, and code/assets they share with the app. |
-| `app/Packages/AdDetectionCore` | Pure detection library (engine, rules, decoder, timing features) and `ad-engine-replay`. |
+| `app/Packages/AdDetectionCore` | The structure model's pure inputs and outputs: Gemma tokenizer, model input windows, time features, and structure inference (chapter and ad decoding). |
 | `app/Packages/LibraryTransferCore` | Portable library schema, encrypted archives, sync registers. |
 | `app/Tests` | Hosted app, persistence, integration, migration and model contract tests. |
-| `ad-detection-model` | Ad-model training, grading and export, with its corpus and results ([README](ad-detection-model/README.md)). |
+| `ad-detection-model` | Structure-model labeling, training, export and grading, with its corpus and results ([README](ad-detection-model/README.md)). |
 | `brand` | Brand identity (icon and color generators), App Store screenshots, mockups, and the project website ([README](brand/README.md)). |
 | `docs` | Reference documentation and plans ([index](docs/README.md)); active plans in `docs/plans/`, finished ones in `docs/plans/archive/`. |
 | `scripts` | Model download, build number, install, release, verification, and the diagnostics reader. |
@@ -77,5 +77,5 @@ the human32 benchmark's labels are
 
 - [How the app works](docs/app.md): preparation, ad detection, chapters, sync, Watch.
 - [Design system](docs/design-system.md).
-- [Ad detection model](ad-detection-model/README.md) and [what's next](docs/plans/AD-MODEL-NEXT.md).
+- [The structure model](docs/structure-model.md) (chapters and ads), its [training code](ad-detection-model/README.md) and [what to explore next](docs/structure-model.md#what-to-explore-next).
 - [Diagnostic logging](docs/diagnostics.md).

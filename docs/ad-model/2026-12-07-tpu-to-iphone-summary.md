@@ -66,10 +66,10 @@ reporting.
   ad".
 
 **Dig in:**
-- [docs/plans/EPISODE-STRUCTURE-MODEL.md](../plans/EPISODE-STRUCTURE-MODEL.md):
+- [docs/plans/EPISODE-STRUCTURE-MODEL.md](../plans/archive/EPISODE-STRUCTURE-MODEL.md):
   §0 the idea, with a table of what each part of the project shows;
   §2 labeling design; §3a model choice; §9 cost.
-- [docs/plans/STRUCTURE-MODEL-FROM-822.md](../plans/STRUCTURE-MODEL-FROM-822.md):
+- [docs/plans/STRUCTURE-MODEL-FROM-822.md](../plans/archive/STRUCTURE-MODEL-FROM-822.md):
   the training plan.
 - [docs/plans/STRUCTURE-MODEL-APP.md](../plans/STRUCTURE-MODEL-APP.md):
   shipping it.
@@ -372,7 +372,7 @@ only.
   - `e6a1d21`: the real weights, with the rotary-scaling and embedding-scale
     fixes.
 - The plan's reasoning:
-  [EPISODE-STRUCTURE-MODEL.md §4](../plans/EPISODE-STRUCTURE-MODEL.md#4-training).
+  [EPISODE-STRUCTURE-MODEL.md §4](../plans/archive/EPISODE-STRUCTURE-MODEL.md#4-training).
 - Upstream:
   - [T5Gemma 2 announcement](https://blog.google/innovation-and-ai/technology/developers-tools/t5gemma-2/)
     and [paper](https://arxiv.org/html/2512.14856v1);
@@ -601,10 +601,10 @@ and what it cost.
 
 | Topic | File |
 | --- | --- |
-| Plan and rationale | [EPISODE-STRUCTURE-MODEL.md](../plans/EPISODE-STRUCTURE-MODEL.md) |
-| Training plan | [STRUCTURE-MODEL-FROM-822.md](../plans/STRUCTURE-MODEL-FROM-822.md) |
+| Plan and rationale | [EPISODE-STRUCTURE-MODEL.md](../plans/archive/EPISODE-STRUCTURE-MODEL.md) |
+| Training plan | [STRUCTURE-MODEL-FROM-822.md](../plans/archive/STRUCTURE-MODEL-FROM-822.md) |
 | App integration and status | [STRUCTURE-MODEL-APP.md](../plans/STRUCTURE-MODEL-APP.md) |
-| RunPod plan | [STRUCTURE-MODEL-RUNPOD.md](../plans/STRUCTURE-MODEL-RUNPOD.md) |
+| RunPod plan | [STRUCTURE-MODEL-RUNPOD.md](../plans/archive/STRUCTURE-MODEL-RUNPOD.md) |
 | Labeling run (TPU) | [2026-12-05-structure-labeling-run.md](2026-12-05-structure-labeling-run.md) |
 | Training, evaluation, Core ML, vLLM problems | [2026-12-06-structure-model-first-run.md](2026-12-06-structure-model-first-run.md) |
 | TPU against GPU | [2026-12-07-runpod-comparison.md](2026-12-07-runpod-comparison.md) |

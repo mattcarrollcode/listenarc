@@ -2,7 +2,7 @@
 
 Gemma 4 labels every non-ad sentence of the 1,000-episode corpus; corpus ads
 stay locked exactly as annotated. The plan is
-docs/plans/EPISODE-STRUCTURE-MODEL.md.
+docs/plans/archive/EPISODE-STRUCTURE-MODEL.md.
 
 ``schema``, ``validate`` and ``serve_client`` use the standard library only:
 they are copied to the TPU VM, which has no corpus and no project venv.

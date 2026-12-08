@@ -1,7 +1,7 @@
 # First trained structure model, December 6, 2026
 
 The fine-tuning sweep and evaluation in
-[Train the structure model on the 822 labeled episodes](../plans/STRUCTURE-MODEL-FROM-822.md)
+[Train the structure model on the 822 labeled episodes](../plans/archive/STRUCTURE-MODEL-FROM-822.md)
 (§5), the Core ML export of the winner, and the problems on the way. Run data
 is in the git-ignored `ad-detection-model/runs/structure-model/`:
 `sweep-1/bucket/jobs/sweep-1/` for the sweep, `eval-1/` for the evaluation.

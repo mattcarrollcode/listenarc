@@ -1,6 +1,6 @@
 # The ad model on TPUs: pre-training, post-training and serving, shipped on an iPhone
 
-Status: superseded the same day by [FORK-TRANSCRIPTS-AND-CHAPTERS](FORK-TRANSCRIPTS-AND-CHAPTERS.md), then by [EPISODE-STRUCTURE-MODEL](../EPISODE-STRUCTURE-MODEL.md), never started. Its training-spec §11 amendment and launch-plan fast path were reverted with it.
+Status: superseded the same day by [FORK-TRANSCRIPTS-AND-CHAPTERS](FORK-TRANSCRIPTS-AND-CHAPTERS.md), then by [EPISODE-STRUCTURE-MODEL](EPISODE-STRUCTURE-MODEL.md), never started. Its training-spec §11 amendment and launch-plan fast path were reverted with it.
 Originally proposed December 4, 2026. Written to show the whole model lifecycle on Cloud TPU (JAX, PyTorch,
 MaxText, Tunix, vLLM), but every phase must also leave ListenArc better or leave an honest negative
 result. Nothing here relaxes the [training spec](../../ad-model/training-spec.md),
@@ -181,7 +181,7 @@ passes. If not, timing-v1 stays and the post is about why.
 - **App**: the new model goes through the same Core ML export, FP16
   comparison, Swift shipping-path check and `grade.py shipping-run`. Measure
   setup, Neural Engine compile, seconds per window and memory on a real iPhone
-  ([AD-MODEL-NEXT §1](../AD-MODEL-NEXT.md), still open) for both models; that
+  ([AD-MODEL-NEXT §1](AD-MODEL-NEXT.md), still open) for both models; that
   before/after is the on-device inference part of the story.
 - **App Store 1.0 ships timing-v1 first** (fast path below).
   The student follows as 1.1 through the normal TestFlight cycle.

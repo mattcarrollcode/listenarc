@@ -1,7 +1,7 @@
 # TPU and GPU compared: the structure model on RunPod, December 7, 2026
 
 This report covers the cut-down run of
-[the RunPod comparison plan](../plans/STRUCTURE-MODEL-RUNPOD.md). It
+[the RunPod comparison plan](../plans/archive/STRUCTURE-MODEL-RUNPOD.md). It
 repeated the TPU sweep's winning training run on one H100, and labeled
 episodes with Gemma 4 31B on vLLM on 2× H200 for one hour. The TPU side is
 from December 4–6: the [labeling run](2026-12-05-structure-labeling-run.md)

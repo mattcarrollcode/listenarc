@@ -1,7 +1,7 @@
 # The structure model on RunPod: a two-hour comparison with TPU
 
 Status: done December 7, 2026; results in
-[the comparison report](../ad-model/2026-12-07-runpod-comparison.md). It was cut down to fit a $45.25 RunPod balance
+[the comparison report](../../ad-model/2026-12-07-runpod-comparison.md). It was cut down to fit a $45.25 RunPod balance
 and a deadline: one full training run and **one hour** of labeling. What
 changed from the draft below:
 - **Labeling:**
@@ -22,8 +22,8 @@ changed from the draft below:
 
 We trained the structure model on Google Cloud TPUs and labeled its episodes
 with Gemma 4 on vLLM TPU, December 4–6. The details are in the
-[labeling-run report](../ad-model/2026-12-05-structure-labeling-run.md) and the
-[first-run report](../ad-model/2026-12-06-structure-model-first-run.md).
+[labeling-run report](../../ad-model/2026-12-05-structure-labeling-run.md) and the
+[first-run report](../../ad-model/2026-12-06-structure-model-first-run.md).
 
 This plan runs both kinds of work on rented RunPod GPUs, side by side, on two
 pods:

@@ -1,7 +1,7 @@
 # Full chapter-labeling run, December 5–6, 2026
 
 The full Gemma 4 labeling run for the
-[episode-structure model](../plans/EPISODE-STRUCTURE-MODEL.md) (§2 step 6),
+[episode-structure model](../plans/archive/EPISODE-STRUCTURE-MODEL.md) (§2 step 6),
 and everything that went wrong in it. Run data is in the git-ignored
 `ad-detection-model/runs/structure/{full,full-retry}/`.
 

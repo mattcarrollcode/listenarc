@@ -2,7 +2,7 @@
 
 Status: superseded for the model, still in force for its rules. ModernBERT
 (timing-v1) left the app in December 2026, replaced by the structure model:
-[its training plan](../plans/STRUCTURE-MODEL-FROM-822.md), [first-run
+[its training plan](../plans/archive/STRUCTURE-MODEL-FROM-822.md), [first-run
 report](2026-12-06-structure-model-first-run.md) and [app
 integration](../plans/STRUCTURE-MODEL-APP.md). The code is under the git tag
 `archive/modernbert-and-fm-chapters`. What still governs every ad model:
